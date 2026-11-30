@@ -2,5 +2,5 @@
 export { audioInfo, decodeWav, encodeWav16, mixDown, standardClip, clipWarnings, WavError } from './wav.js';
 export {
   emptyVoices, voicesOf, newVoiceMeta, consentProblem, voiceProblems, addVoice, updateVoice, addClip, removeClip, setPrimaryClip,
-  setDefaultVoice, removeVoice, voiceSummaries, madeWithProblems, madeWithLicence, ORIGINS, STYLES, VoiceError,
+  setDefaultVoice, removeVoice, voiceSummaries, madeWithProblems, madeWithLicence, wordTimingsDocument, clipTimings, setClipTimings, ORIGINS, STYLES, VoiceError,
 } from './voices.js';

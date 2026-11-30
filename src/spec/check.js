@@ -3,7 +3,8 @@
 //   container    the ZIP and untrusted-input rules (VRMXA §3.2, §3.5): names, sizes, manifest first, inventory, hashes
 //   schemas      every manifest and section document against schemas/ (JSON Schema 2020-12)
 //   references   what the schemas can't see: a published base, the closet's invariants C2–C5 and C7, clips and
-//                pictures present with their hashes, a set's clips in clips, an item's sets requiring its own tags
+//                pictures present with their hashes, a clip's word timings present and valid, a set's clips in clips,
+//                an item's sets requiring its own tags
 //   models       VRMXW §13's rows on an item's model: a GLB without VRMC_vrm, the rig's nodes, skins of worn and
 //                pinned items, state meshes, springs, and (with spec.vrm) the bind matrices against Spec's
 //
@@ -47,6 +48,7 @@ const SECTIONS = {
   'animations.item-requires': ['VRMXW §9, §13 Animations', 'every set an item brings requires one of the item\'s own tags'],
   'voice.clip-missing': ['VRMXA §9.2', 'every clip file is there'],
   'voice.clip-hash': ['VRMXA §9.2', 'a clip\'s sha256 is its file\'s'],
+  'voice.timings-missing': ['VRMXA §9.2, D40', 'a clip\'s timings file is there'],
   'layers.file': ['VRMXA §6.0', 'every picture a layer or state names is there'],
   'eyes.fill': ['VRMXA §6.1', 'a layer\'s fill is in fills'],
   'skin.fill': ['VRMXA §6.3', 'a layer\'s fill is in fills'],
@@ -466,6 +468,12 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
       const b = E.get(cl.file);
       if (!b) F.error('voice.clip-missing', join(where, cl.file), 'the clip file is missing');
       else if (cl.sha256 && sha256(b) !== cl.sha256) F.error('voice.clip-hash', join(where, cl.file), 'does not match the sha256 its record gives');
+      // a clip's word timings (D40): optional, but a named file is there and is a vrmxa-word-timings document
+      if (typeof cl.timings === 'string') {
+        const tb = E.get(cl.timings);
+        if (!tb) F.error('voice.timings-missing', join(where, cl.timings), 'the clip\'s timings file is missing');
+        else schema(F, parse(tb) ?? null, 'vrmxa-word-timings.schema.json', join(where, cl.timings));
+      }
     }
     return F.list;
   }

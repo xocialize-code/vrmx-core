@@ -7,8 +7,11 @@
 //   - A real person's voice is not saved without their consent recorded (HON-3, VOI-5): who, that they agreed, when,
 //     and to what. `consent.record` (where the agreement is kept) is optional.
 //   - Clips are WAV 16-bit mono at their own rate, with their exact transcript (VOI-2); outside 3–20 s is a warning.
+//   - A clip may carry its word timings, for lip sync (§9.2, D40): `voice/clips/<sha12>.timings.json`, format
+//     vrmxa-word-timings version 1, named by the clip's `timings`. It goes with its clip.
 
-import { clone, isPlainObject, newUuid, nowIso } from '../bytes.js';
+import { clone, isPlainObject, jsonBytes, newUuid, nowIso, parseJson } from '../bytes.js';
+import { checkDocument } from '../schema/index.js';
 import { sha12, sha256 } from '../hash.js';
 import { setDocument, setEntry } from '../vrmxa.js';
 import { databaseData, writeDatabase, VRM_LICENCE } from '../character/details.js';
@@ -124,7 +127,32 @@ export function madeWithLicence(l) {
   return { spdx: l.spdx ?? null, commercialUse: l.commercial_use ?? l.commercialUse ?? null, termsUrl: l.terms_url ?? l.termsUrl ?? null, notice: l.notice ?? null, attribution: l.attribution ?? null };
 }
 
-// a clip given as { bytes, transcript, style?, language?, primary? } → its record and bytes, in the standard form
+/**
+ * A clip's word timings as their document (§9.2, D40), from { text, words: [{ text, start, duration }], offset?, source }
+ * (a whole vrmxa-word-timings document is taken too). Refused when it isn't one. → the document
+ */
+export function wordTimingsDocument(t) {
+  if (!isPlainObject(t)) fail('clip.timings', 'word timings are an object: { text, words, offset?, source }');
+  const doc = { ...clone(t), format: 'vrmxa-word-timings', version: 1 };
+  const ordered = { format: doc.format, version: doc.version, text: doc.text, words: doc.words, ...(doc.offset !== undefined ? { offset: doc.offset } : {}), source: doc.source };
+  for (const [k, v] of Object.entries(doc)) if (!(k in ordered)) ordered[k] = v; // kept (rule 5)
+  const errors = checkDocument(ordered, 'wordTimings').filter((f) => f.severity === 'error');
+  if (errors.length) fail('clip.timings', `not word timings (VRMXA §9.2, D40): ${errors.map((f) => f.message).join('; ')}`);
+  return ordered;
+}
+
+const timingsPath = (sha) => `voice/clips/${sha12(sha)}.timings.json`;
+
+/** A clip's word timings document (§9.2, D40), or null when the clip has none. */
+export function clipTimings(bundle, id, sha) {
+  const v = voicesOf(bundle).voices.find((x) => x.id === id);
+  const c = v?.clips?.find((x) => x.sha256 === sha);
+  if (!c?.timings) return null;
+  const b = bundle.entries.get(c.timings);
+  return b ? (parseJson(b).value ?? null) : null;
+}
+
+// a clip given as { bytes, transcript, style?, language?, primary?, timings? } → its record and bytes, in the standard form
 async function takeClip(c, voice) {
   if (!c?.bytes) fail('clip', 'a clip needs its sound (bytes)');
   if (!nonEmpty(c.transcript)) fail('clip.transcript', 'every clip needs its exact transcript (VRMXA §9.1, D8)');
@@ -136,16 +164,23 @@ async function takeClip(c, voice) {
     sha256: h, file, transcript: c.transcript.trim(), language: c.language || voice.language || 'en',
     duration: Math.round(std.duration * 1000) / 1000, sampleRate: std.rate, style: c.style || 'neutral', primary: !!c.primary,
   };
-  return { rec, bytes: std.bytes, changed: std.changed, warnings: clipWarnings({ duration: std.duration, rate: std.rate }) };
+  const add = [[file, std.bytes]];
+  if (c.timings != null) {
+    rec.timings = timingsPath(h);
+    add.push([rec.timings, jsonBytes(wordTimingsDocument(c.timings))]);
+  }
+  return { rec, add, bytes: std.bytes, changed: std.changed, warnings: clipWarnings({ duration: std.duration, rate: std.rate }) };
 }
 
-const usedClips = (doc) => new Set(doc.voices.flatMap((v) => (v.clips || []).map((c) => c.file)));
+// a clip's files: its sound and its word timings
+const clipFiles = (c) => [c.file, ...(c.timings ? [c.timings] : [])];
+const usedClips = (doc) => new Set(doc.voices.flatMap((v) => (v.clips || []).flatMap(clipFiles)));
 
 async function commit(bundle, doc, { add = [], before = null } = {}) {
   for (const [path, bytes] of add) setEntry(bundle, path, bytes);
-  // clips no voice uses any more go (rule 2: named by content, so another voice may share one)
+  // clips (and their timings) no voice uses any more go (rule 2: named by content, so another voice may share one)
   const used = usedClips(doc);
-  const old = before ? before.voices.flatMap((v) => (v.clips || []).map((c) => c.file)) : [];
+  const old = before ? before.voices.flatMap((v) => (v.clips || []).flatMap(clipFiles)) : [];
   for (const p of old) if (!used.has(p)) setEntry(bundle, p, null);
   setDocument(bundle, 'voices', doc.voices.length || doc.default ? doc : null);
 }
@@ -158,7 +193,7 @@ const fillMeta = (meta) => {
 
 /**
  * Add a voice (VOI-1): spec { name, language, origin, design?, realPerson, speaker?, consent?, meta?, listing?, source?,
- * engines?, clips: [{ bytes, transcript, style?, language?, primary? }] }. The first clip is primary unless one says so;
+ * engines?, clips: [{ bytes, transcript, style?, language?, primary?, timings? }] } (timings: wordTimingsDocument's input). The first clip is primary unless one says so;
  * the first voice becomes the default. A real person's voice without recorded consent is refused (HON-3).
  * → { id, voice (its record), warnings: [text], changed: [text] }
  */
@@ -187,7 +222,7 @@ export async function addVoice(bundle, spec, { idFactory = newUuid, now = nowIso
     const t = await takeClip(c, v);
     if (v.clips.some((x) => x.sha256 === t.rec.sha256)) continue;
     v.clips.push(t.rec);
-    add.push([t.rec.file, t.bytes]);
+    add.push(...t.add);
     warnings.push(...t.warnings);
     changed.push(...t.changed);
   }
@@ -231,8 +266,27 @@ export async function addClip(bundle, id, clip) {
   if (t.rec.primary) for (const c of v.clips) c.primary = false;
   v.clips.push(t.rec);
   if (!v.clips.some((c) => c.primary)) v.clips[0].primary = true;
-  await commit(bundle, doc, { add: [[t.rec.file, t.bytes]], before });
+  await commit(bundle, doc, { add: t.add, before });
   return { clip: clone(t.rec), warnings: t.warnings, changed: t.changed };
+}
+
+/**
+ * Give a clip (by sha256) its word timings, replacing any it had, or take them away with null (§9.2, D40).
+ * → the clip's record
+ */
+export async function setClipTimings(bundle, id, sha, timings) {
+  const before = voicesOf(bundle);
+  const doc = clone(before);
+  const v = need(doc, id);
+  const c = v.clips.find((x) => x.sha256 === sha) || fail('clip.missing', 'the voice has no such clip');
+  const add = [];
+  if (timings == null) delete c.timings;
+  else {
+    c.timings = timingsPath(c.sha256);
+    add.push([c.timings, jsonBytes(wordTimingsDocument(timings))]);
+  }
+  await commit(bundle, doc, { add, before });
+  return clone(c);
 }
 
 /** Remove a clip (by sha256) from a voice; a voice keeps at least one. */

@@ -1126,6 +1126,18 @@ async function checkVoices(doc, E, R, where, path) {
         if (w.rate < 24000) R.warn('voice.clip-rate', join(where, cl.file), `is ${w.rate} Hz; the standard is 24 kHz or higher (D8)`);
         if (w.duration < 3 || w.duration > 20) R.warn('voice.clip-length', join(where, cl.file), `is ${w.duration.toFixed(1)} s; outside 3 to 20 s some engines trim or refuse it (§9.1)`);
       }
+      // the clip's word timings (§9.2, D40): optional; a named file is there and is a vrmxa-word-timings document
+      if (cl.timings !== undefined) {
+        if (!str(cl.timings)) R.error('voice.timings', `${cat} → timings`, 'must be the path of its timings file (§9.2)');
+        else if (!E.has(cl.timings)) R.error('voice.timings-missing', join(where, cl.timings), 'the clip\'s timings file is missing');
+        else {
+          const want = `voice/clips/${sha12(h)}.timings.json`;
+          if (cl.timings !== want) R.warn('voice.timings-name', join(where, cl.timings), `a timings file is named by its clip: expected ${want} (VRMXA §9.2)`);
+          let td = null;
+          try { td = JSON.parse(new TextDecoder().decode(E.get(cl.timings))); } catch { R.error('voice.timings', join(where, cl.timings), 'is not JSON'); }
+          if (td !== null) R.schema(td, 'wordTimings', join(where, cl.timings));
+        }
+      }
     }
   }
   if (doc.default !== undefined && doc.default !== null && !ids.has(doc.default)) R.error('voice.default', `${at} → default`, 'names a voice that is not in the document');
