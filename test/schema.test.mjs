@@ -21,7 +21,7 @@ test('there is a schema for every manifest and section document, and each is JSO
     assert.ok(SCHEMAS[f], f);
     assert.equal(SCHEMAS[f].$schema, 'https://json-schema.org/draft/2020-12/schema', f);
   }
-  assert.equal(Object.keys(SCHEMA_FILES).length, 15);
+  assert.equal(Object.keys(SCHEMA_FILES).length, 16);
 });
 
 test('every fixture the library writes passes the schemas (no schema finding at all)', { skip: noSpec, timeout: 60000 }, async () => {

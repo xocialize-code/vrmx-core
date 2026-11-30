@@ -91,6 +91,29 @@ test('an imported clip outside 3–20 s is kept with a warning; voices, clips an
   assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
 });
 
+test('a clip carries its word timings beside it, and they go with it (VRMXA §9.2, D40)', async () => {
+  const b = await full();
+  const words = [{ text: 'A', start: 0.3, duration: 0.1 }, { text: 'tone', start: 0.4, duration: 0.4 }];
+  const r = await v.addVoice(b, { name: 'Timed', origin: 'imported', realPerson: false, source: 'tone.wav',
+    clips: [{ bytes: tone(4, 24000), transcript: 'A tone.', timings: { text: 'A tone.', words, offset: 0.03, source: 'a test' } }] });
+  const c = r.voice.clips[0];
+  assert.equal(c.timings, c.file.replace(/\.wav$/, '.timings.json'), 'named by the clip, beside it');
+  const td = v.clipTimings(b, r.id, c.sha256);
+  assert.deepEqual([td.format, td.version, td.text, td.offset, td.source], ['vrmxa-word-timings', 1, 'A tone.', 0.03, 'a test']);
+  assert.deepEqual(td.words, words);
+  assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
+  await assert.rejects(v.setClipTimings(b, r.id, c.sha256, { text: 'A tone.', source: 'no words' }), /not word timings/);
+  await v.setClipTimings(b, r.id, c.sha256, { text: 'A tone.', words: words.slice(1), source: 'again' });
+  assert.equal(v.clipTimings(b, r.id, c.sha256).words.length, 1, 'replaced');
+  await v.setClipTimings(b, r.id, c.sha256, null);
+  assert.ok(!b.entries.has(c.timings), 'taken away with null');
+  assert.equal(v.clipTimings(b, r.id, c.sha256), null);
+  await v.setClipTimings(b, r.id, c.sha256, { text: 'A tone.', words, source: 'a test' });
+  await v.removeVoice(b, r.id);
+  assert.ok(!b.entries.has(c.timings), 'they go with their clip');
+  assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
+});
+
 test('the persona keeps pointing at a voice that exists', async () => {
   const b = await full();
   await setPersona(b, { voice_id: b.docs.voices.default });

@@ -65,8 +65,8 @@ test('an output that is wrong fails the case it breaks, and only that case', { s
 
 test('the CLI: fixtures list and check, conformance cases and a comparison, validate naming rules', { skip: noSpecRepo, timeout: 180000 }, async () => {
   const cli = (...a) => execFileSync(process.execPath, [join(ROOT, 'bin/vrmxa.mjs'), ...a], { encoding: 'utf8' });
-  assert.match(cli('fixtures', 'list'), /14 valid and 54 invalid files/);
-  assert.match(cli('fixtures', 'check'), /68 of 68 fixtures behave as expected\.json says/);
+  assert.match(cli('fixtures', 'list'), /14 valid and 56 invalid files/);
+  assert.match(cli('fixtures', 'check'), /70 of 70 fixtures behave as expected\.json says/);
   assert.match(cli('conformance', 'cases'), /memory-rule — Nothing a character remembers/);
   const dir = await reference();
   const r = JSON.parse(cli('conformance', dir, '--json'));

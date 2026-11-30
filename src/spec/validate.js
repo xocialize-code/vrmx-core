@@ -28,6 +28,7 @@ export const SCHEMA_FILES = Object.freeze({
   closet: 'vrmxa-closet.schema.json',
   animations: 'vrmxa-animations.schema.json',
   voices: 'vrmxa-voices.schema.json',
+  wordTimings: 'vrmxa-word-timings.schema.json',
   persona: 'vrmxa-persona.schema.json',
   motionEdit: 'vrmxa-motion-edit.schema.json',
   pieces: 'vrmxa-pieces.schema.json',
@@ -47,6 +48,7 @@ export const FORMAT_SCHEMAS = Object.freeze({
   'vrmxa-closet': { file: SCHEMA_FILES.closet, version: 1 },
   'vrmxa-animations': { file: SCHEMA_FILES.animations, version: 1 },
   'vrmxa-voices': { file: SCHEMA_FILES.voices, version: 1 },
+  'vrmxa-word-timings': { file: SCHEMA_FILES.wordTimings, version: 1 },
   'vrmxa-persona': { file: SCHEMA_FILES.persona, version: 1 },
   'vrmxa-motion-edit': { file: SCHEMA_FILES.motionEdit, version: 1 },
   'vrmxa-bases': { file: SCHEMA_FILES.bases, version: 1 },
@@ -58,6 +60,7 @@ const CODE = {
   'vrmxa-closet.schema.json': 'schema.closet', 'vrmxa-animations.schema.json': 'schema.animations', 'vrmxa-voices.schema.json': 'schema.voices',
   'vrmxa-persona.schema.json': 'schema.persona', 'vrmxa-motion-edit.schema.json': 'schema.motion-edit', 'vrmxa-pieces.schema.json': 'schema.pieces',
   'vrmxa-bases.schema.json': 'schema.bases', 'vrmxa-skin.schema.json': 'schema.skin', 'vrmxa-hidden.schema.json': 'schema.hidden',
+  'vrmxa-word-timings.schema.json': 'schema.word-timings',
 };
 
 // keywords whose failure is only the sum of the failures inside them

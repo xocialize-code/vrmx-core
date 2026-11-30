@@ -310,7 +310,10 @@ const designed = await voices.addVoice(full, {
   design: { model: 'fixture-voice-designer', version: '1', description: 'A soft hum standing in for a calm voice.', seed: 7, text: 'This clip is a synthetic tone, not speech.', params: {} },
   madeWith: [{ model: 'fixture-voice-designer', version: '1', license: { spdx: 'Apache-2.0', commercialUse: true, termsUrl: 'https://www.apache.org/licenses/LICENSE-2.0', notice: null, attribution: null }, seed: 7, prompt: 'A soft hum standing in for a calm voice.', input: null }],
   realPerson: false, meta: { authors: ['Xocialize LLC'], licenseUrl: 'https://vrm.dev/licenses/1.0/', avatarPermission: 'everyone', commercialUsage: 'corporation', creditNotation: 'unnecessary', allowRedistribution: true, modification: 'allowModificationRedistribution' },
-  clips: [{ bytes: hum(4, 24000, 180), transcript: 'This clip is a synthetic tone, not speech.', style: 'neutral' }],
+  clips: [{ bytes: hum(4, 24000, 180), transcript: 'This clip is a synthetic tone, not speech.', style: 'neutral',
+    // word timings for lip sync (VRMXA §9.2, D40): made up for the hum, which says nothing
+    timings: { text: 'This clip is a synthetic tone, not speech.', source: 'made up by scripts/make-spec-fixtures.mjs (the clip is a hum)', offset: 0.03,
+      words: [['This', 0.3, 0.2], ['clip', 0.5, 0.3], ['is', 0.8, 0.15], ['a', 0.95, 0.1], ['synthetic', 1.05, 0.6], ['tone', 1.65, 0.35], ['not', 2.1, 0.3], ['speech', 2.4, 0.5]].map(([text, start, duration]) => ({ text, start, duration })) } }],
 }, { idFactory: () => uuid('voice designed') });
 await voices.addVoice(full, {
   name: 'Recorded stand-in', language: 'en-GB', origin: 'recorded', realPerson: true,
@@ -474,8 +477,10 @@ const voiceFault = async (file, fn, entry) => {
   const v = JSON.parse(JSON.stringify(fv.voices[0]));
   const clipEntry = entriesOf(fullBytes).find((e) => e.name === v.clips[0].file);
   setEntry(b, clipEntry.name, clipEntry.data);
+  const timingsEntry = entriesOf(fullBytes).find((e) => e.name === v.clips[0].timings);
+  setEntry(b, timingsEntry.name, timingsEntry.data);
   const doc = { format: 'vrmxa-voices', version: 1, default: v.id, voices: [v] };
-  fn(v, doc);
+  fn(v, doc, b);
   setEntry(b, 'voice/voices.json', jsonBytes(doc));
   b.manifest.sections.voice = { version: 1, file: 'voice/voices.json' };
   write(`invalid/${file}`, await packed(b));
@@ -485,6 +490,8 @@ await voiceFault('voice-real-person-without-consent.vrmxa', (v) => { v.realPerso
 await voiceFault('voice-clip-without-transcript.vrmxa', (v) => { delete v.clips[0].transcript; }, { rule: 'every clip has its exact transcript', section: 'VRMXA §9.1, D8', codes: ['voice.transcript'], spec: ['schema.voices'] });
 await voiceFault('voice-clip-without-sha256.vrmxa', (v) => { delete v.clips[0].sha256; }, { rule: 'a clip\'s record has its file, its sha256 and its transcript', section: 'VRMXA §9.2, D36', codes: ['voice.clip'], spec: ['schema.voices'] });
 await voiceFault('voice-without-licence.vrmxa', (v) => { delete v.meta; }, { rule: 'a voice says who made it and what they allow (meta)', section: 'VRMXA §9.3, D19', codes: ['licence.missing'], spec: ['schema.voices'] });
+await voiceFault('voice-timings-missing.vrmxa', (v, doc, b) => { setEntry(b, v.clips[0].timings, null); }, { rule: 'a clip\'s timings file is in the bundle', section: 'VRMXA §9.2, D40', codes: ['voice.timings-missing'], spec: ['voice.timings-missing'] });
+await voiceFault('voice-timings-not-word-timings.vrmxa', (v, doc, b) => { const td = json(entriesOf(fullBytes).find((e) => e.name === v.clips[0].timings).data); delete td.words; setEntry(b, v.clips[0].timings, jsonBytes(td)); }, { rule: 'a clip\'s timings file is a vrmxa-word-timings document', section: 'VRMXA §9.2, D40', codes: ['schema.word-timings'], spec: ['schema.word-timings'] });
 await voiceFault('voice-made-with-local-path.vrmxa', (v) => { v.madeWith[0].model = '/Users/someone/models/voice'; }, { rule: 'madeWith never holds a local path', section: 'VRMXA §9.2, D35', codes: ['voice.made-with'], spec: ['schema.voices'] });
 // -- eyes and mouth (VRMXA §6.1, §6.2)
 {
@@ -638,7 +645,7 @@ const expectedOf = async (rel, bytes) => {
 };
 const VALID = {
   'characters/minimal.vrmxa': { what: 'the least a bundle holds: manifest, avatar.vrm (Spec, named "Minimal"), thumbnail. No sections, no database', covers: 'VRMXA §3.3, §4, §5.2, D2, D30' },
-  'characters/full.vrmxa': { what: '"Mira", every section: the edit document (face, body, drawn hair), measurements of the edited body, eye states over the six eye targets (fill, mask, image layers; confused hiding the highlight; squint made from default; smitten, of kind love, given as a finished texture alone), skin layers (a tone on both skin textures, a mark on the body); avatar.vrm carries the default eye set and the layered skin, flattened (§6.0), mouth states (offsets with layers and a baked lip patch recording the skin it was flattened over; shapes), pictures in appearance/layers/ and appearance/baked/, a closet of eight items with a Spec-fitted top and trousers, boots with lift, a sword stowed, a hair piece, fine-tuning, two outfits, a staff that brought its set and clip, a restricted hat as a spare; animations with a corrected clip, its edit document and groundedFor; a designed voice with madeWith and a real-person stand-in with recorded consent; persona, examples, origin and a setting in character.sqlite; details and permissions in avatar.vrm, with every worn piece\'s licence in extras.vrmxaPieces', covers: 'VRMXA §3–§12, D37; CLOSET.md C1–C8; EDITS v7; FITTING §4.5' },
+  'characters/full.vrmxa': { what: '"Mira", every section: the edit document (face, body, drawn hair), measurements of the edited body, eye states over the six eye targets (fill, mask, image layers; confused hiding the highlight; squint made from default; smitten, of kind love, given as a finished texture alone), skin layers (a tone on both skin textures, a mark on the body); avatar.vrm carries the default eye set and the layered skin, flattened (§6.0), mouth states (offsets with layers and a baked lip patch recording the skin it was flattened over; shapes), pictures in appearance/layers/ and appearance/baked/, a closet of eight items with a Spec-fitted top and trousers, boots with lift, a sword stowed, a hair piece, fine-tuning, two outfits, a staff that brought its set and clip, a restricted hat as a spare; animations with a corrected clip, its edit document and groundedFor; a designed voice with madeWith and its clip\'s word timings, and a real-person stand-in with recorded consent; persona, examples, origin and a setting in character.sqlite; details and permissions in avatar.vrm, with every worn piece\'s licence in extras.vrmxaPieces', covers: 'VRMXA §3–§12, D37; CLOSET.md C1–C8; EDITS v7; FITTING §4.5' },
   'items/worn-skinned.vrmxw': { what: 'a worn, skinned top: MToon with a texture, a ribbon on three bones of its own with a spring and a collider, a thumbnail, a listing', covers: 'VRMXW §5.3, §5.5, §11' },
   'items/pinned.vrmxw': { what: 'a hat pinned to the head', covers: 'VRMXW §5.4, §8' },
   'items/states-pinned.vrmxw': { what: 'a sword with two states: held in the right hand, stowed on the upper chest with a matrix; state tags', covers: 'VRMXW §8' },

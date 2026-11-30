@@ -151,6 +151,9 @@ const EXACT = {
   'voice.clip-format': R('VRMXA §9.1, D8', 'a clip is WAV, 16-bit PCM, mono (FLAC is read too)'),
   'voice.clip-rate': R('VRMXA §9.1, D8', 'a clip is at 24 kHz or higher, never upsampled'),
   'voice.clip-length': R('VRMXA §9.1, D8', 'a clip is 3 to 20 s; outside it is valid with a warning'),
+  'voice.timings': R('VRMXA §9.2, D40', 'a clip\'s timings names its file and the file is JSON'),
+  'voice.timings-missing': R('VRMXA §9.2, D40', 'a clip\'s timings file is in the bundle'),
+  'voice.timings-name': R('VRMXA §9.2, D40', 'a timings file is named by its clip, voice/clips/<sha12>.timings.json'),
   // licences (VRMXA §2 rule 6, §5.3; VRMXW §11)
   'licence.missing': R('VRMXA §2 rule 6; VRMXW §11, §13 Licence', 'who made it and what they allow is stated (meta)'),
   'licence.authors': R('VRMXW §11, §13 Licence', 'meta names at least one author'),
