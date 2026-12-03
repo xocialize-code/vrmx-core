@@ -1,15 +1,15 @@
-// The specification's checker for .vrmxi game items (VRMXI §13), with no reference library (Node only):
+// The specification's checker for items beside check.js (VRMX-I §13, VRMX-W §13 World form), Node only:
 //
-//   container    the ZIP and untrusted-input rules (VRMXA §3.2, §3.5), with vrmxi.json first
-//   schema       vrmxi.json against schemas/vrmxi.schema.json (code schema.vrmxi)
-//   model        a GLB without VRMC_vrm, self-contained; unique node names; every name the manifest gives a node's;
-//                implicit shapes only (§5.2); animated colliders kinematic (§5.1)
-//   behaviour    joints, states, verbs, seat and spawn against the model (§6–§8); the type's needs (§2)
-//   takeable     a takeable item's wearable is there, matches its record and is a valid .vrmxw (checked with the
-//                VRMXW checker, its findings prefixed with where it is); an item that can't be taken carries none;
-//                the item's terms are no looser than its wearable's (§9)
+//   .vrmxi       container (VRMX-A §3.2, §3.5) with vrmxi.json first; vrmxi.json against schemas/vrmxi.schema.json
+//                (code schema.vrmxi); the model: a GLB without VRMC_vrm, self-contained, requiring only §5's extensions;
+//                node names unique where the manifest names nodes (item core §5, IC5), and every name it gives a node's;
+//                implicit shapes only (§5.2); animated colliders kinematic (§5.1); joints, states, verbs, seat and spawn
+//                (§6–§8); the type's needs (§2); nothing embedded (§3, I21)
+//   .vrmxw       check.js's checks, unchanged, then the world form (VRMX-W §5.6): world.glb passes the same model and
+//                world-section checks as a .vrmxi's model; without world, no world section; model.glb carries no
+//                physics extension
 //
-// Kept apart from check.js so the VRMXA and VRMXW checker the reference library mirrors byte for byte is unchanged.
+// Kept apart from check.js so the VRMX-A and VRMX-W checker the reference library mirrors byte for byte is unchanged.
 // Each finding: { severity, code, where, rule, section, message }, as check.js reports them.
 
 import { createHash } from 'node:crypto';
@@ -23,34 +23,35 @@ const obj = (v) => (isObj(v) ? v : {});
 const join = (...p) => p.filter((x) => x !== '' && x != null).join(' → ');
 
 export const VRMXI_SCHEMA = 'vrmxi.schema.json';
-export const VRMXI_TYPES = ['door', 'container', 'pickup', 'switch', 'seat', 'spawnPoint'];
+export const VRMXI_TYPES = ['prop', 'door', 'container', 'pickup', 'switch', 'seat', 'spawnPoint'];
 export const VRMXI_LATER_TYPES = ['vehicle', 'ladder', 'screen'];
 const VERB_SLOT = { open: 'use', take: 'take', use: 'use', sit: 'sit', talk: 'talk' };
 const TYPE_NEEDS = { door: 'open', container: 'open', pickup: 'take', switch: 'use', seat: 'sit' };
+const PHYSICS = ['KHR_physics_rigid_bodies', 'KHR_implicit_shapes', 'KHR_collision_shapes'];
 const ALLOWED_EXTENSIONS = new Set(['KHR_physics_rigid_bodies', 'KHR_implicit_shapes', 'KHR_collision_shapes', 'VRMC_materials_mtoon', 'KHR_materials_unlit', 'KHR_texture_transform', 'KHR_materials_emissive_strength']);
 
 const SECTIONS = {
-  'zip.': ['VRMXA §3.2, §3.5', 'the ZIP rules'],
-  'container.manifest-first': ['VRMXI §3; VRMXA §3.2', 'the manifest is the first entry'],
-  'container.hash': ['VRMXA §3.2, §4 files', 'each entry\'s SHA-256 matches the manifest'],
-  'container.inventory': ['VRMXA §3.5 Inventory', 'every entry is in files, and every listed file is an entry'],
-  'container.size': ['VRMXA §3.5 Sizes', 'an entry never unpacks to more than the manifest declares'],
-  'container.': ['VRMXI §3', 'a game item is a ZIP'],
-  'manifest.': ['VRMXI §4', 'the manifest is a JSON object, first'],
-  'model.glb': ['VRMXA §3.5 Models', 'a model is a GLB whose parts lie inside it'],
-  'model.external': ['VRMXA §3.5 Models', 'a model is self-contained'],
-  'vrmxi.model': ['VRMXI §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm, requiring only §5\'s extensions'],
-  'vrmxi.nodes': ['VRMXI §5, I8, §13 Model', 'node names are unique, and every name the manifest gives is a node\'s'],
-  'vrmxi.shape': ['VRMXI §5.2, I6, §13 Shapes', 'colliders and sensors use a box, sphere, capsule or cylinder (equal radii); no plane, no mesh collider'],
-  'vrmxi.body': ['VRMXI §5.1, §13 Bodies', 'every animated node with a collider under it is in a kinematic body'],
-  'vrmxi.joint': ['VRMXI §6, I7, §13 Joints', 'a joint holds a dynamic body, by unique name, within its limits'],
-  'vrmxi.state': ['VRMXI §7, §13 States', 'state names are unique; show, morphs, joints, play, loop and sensors name what the item has'],
-  'vrmxi.verb': ['VRMXI §8, §13 Verbs', 'a verb\'s states, to, reach and at name what the item has; a verb appears at most once in a state'],
-  'vrmxi.place': ['VRMXI §8.2, §8.3, §13 Seat, spawn', 'seat points and the spawn node are nodes of the model'],
-  'vrmxi.type': ['VRMXI §2, §13 Type', 'an M1 type offers its verb: door and container open, pickup take, switch use, seat sit'],
-  'vrmxi.takeable': ['VRMXI §9, I2, §13 Takeable', 'a takeable item offers take'],
-  'vrmxi.wearable': ['VRMXI §9, I2, §13 Wearable', 'a takeable item embeds its .vrmxw as recorded; an item that can\'t be taken carries none'],
-  'vrmxi.licence': ['VRMXI §9 rule 7, I15, §13 Licence', 'a takeable item\'s permissions are no looser than its wearable\'s'],
+  'zip.': ['VRMX-A §3.2, §3.5', 'the ZIP rules'],
+  'container.manifest-first': ['item core §2; VRMX-A §3.2', 'the manifest is the first entry'],
+  'container.hash': ['VRMX-A §3.2, §4 files', 'each entry\'s SHA-256 matches the manifest'],
+  'container.inventory': ['VRMX-A §3.5 Inventory', 'every entry is in files, and every listed file is an entry'],
+  'container.size': ['VRMX-A §3.5 Sizes', 'an entry never unpacks to more than the manifest declares'],
+  'container.': ['item core §2', 'an item is a ZIP'],
+  'manifest.': ['item core §3', 'the manifest is a JSON object, first'],
+  'model.glb': ['VRMX-A §3.5 Models', 'a model is a GLB whose parts lie inside it'],
+  'model.external': ['VRMX-A §3.5 Models', 'a model is self-contained'],
+  'vrmxi.model': ['VRMX-I §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm, requiring only §5\'s extensions'],
+  'vrmxi.nodes': ['item core §5, IC5; VRMX-I §5, I8', 'node names are unique where the manifest names nodes, and every name the manifest gives is a node\'s'],
+  'vrmxi.shape': ['VRMX-I §5.2, I6, §13 Shapes', 'colliders and sensors use a box, sphere, capsule or cylinder (equal radii); no plane, no mesh collider'],
+  'vrmxi.body': ['VRMX-I §5.1, §13 Bodies', 'every animated node with a collider under it is in a kinematic body'],
+  'vrmxi.joint': ['VRMX-I §6, I7, §13 Joints', 'a joint holds a dynamic body, by unique name, within its limits'],
+  'vrmxi.state': ['item core §7; VRMX-I §7, §13 States', 'state names are unique; show, morphs, joints, play, loop and sensors name what the item has'],
+  'vrmxi.verb': ['VRMX-I §8, §13 Verbs', 'a verb\'s states, to, reach and at name what the item has; a verb appears at most once in a state'],
+  'vrmxi.place': ['VRMX-I §8.2, §8.3, §13 Seat, spawn', 'seat points and the spawn node are nodes of the model'],
+  'vrmxi.type': ['VRMX-I §2, §13 Type', 'an M1 type offers its verb: door and container open, pickup take, switch use, seat sit'],
+  'vrmxi.embedded': ['VRMX-I §3, I21, I25, §13 Nothing embedded', 'no item embeds another: no entry is a .vrmxw or a .vrmxi'],
+  'vrmxw.world': ['VRMX-W §5.6, W32, §13 World form', 'world.file is an entry; without world, no world section'],
+  'vrmxw.model': ['VRMX-W §5, W33, §13 Model', 'model.glb carries no physics extension: colliders and sensors are the world form\'s'],
 };
 const sectionOf = (code) => {
   if (SECTIONS[code]) return SECTIONS[code];
@@ -80,28 +81,14 @@ function parseGlb(u8) {
   return json ? { version, json } : null;
 }
 
-// VRM 1.0's permission values, loosest last; absent values take VRM's defaults (VRMXW §11).
-const ORDER = {
-  commercialUsage: ['personalNonProfit', 'personalProfit', 'corporation'],
-  creditNotation: ['required', 'unnecessary'],
-  allowRedistribution: [false, true],
-  modification: ['prohibited', 'allowModification', 'allowModificationRedistribution'],
-  allowExcessivelyViolentUsage: [false, true],
-  allowExcessivelySexualUsage: [false, true],
-  allowPoliticalOrReligiousUsage: [false, true],
-  allowAntisocialOrHateUsage: [false, true],
-};
-const rank = (meta, k) => { const o = ORDER[k]; const v = meta[k] === undefined ? o[0] : meta[k]; const i = o.indexOf(v); return i < 0 ? 0 : i; };
-
 /**
- * opts: { schemas ({ file: schema }), itemChecker (check.js's createChecker result, for the embedded .vrmxw) }
- * → { checkGameItem(u8, { where }) → findings }
+ * opts: { schemas ({ file: schema }), itemChecker (check.js's createChecker result, for a .vrmxw's own checks) }
+ * → { checkGameItem(u8, { where }) → findings, checkWearable(u8, { where }) → findings }
  */
 export function createGameItemChecker({ schemas, itemChecker }) {
   const S = createSchemaChecker(schemas);
 
-  function open(u8, F, where) {
-    const name = 'vrmxi.json';
+  function open(u8, F, where, name) {
     const dir = readDirectory(u8);
     for (const p of dir.problems) F.error(p.code, join(where, p.where), p.message);
     if (!dir.entries.length) return null;
@@ -119,7 +106,7 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     for (const e of dir.entries) {
       if (e.name === name || unsafe.has(e.name)) continue;
       const rec = declared.get(e.name);
-      if (!rec) { F.error('container.inventory', join(where, e.name), 'is an entry the manifest\'s files does not list (VRMXA §3.5)'); continue; }
+      if (!rec) { F.error('container.inventory', join(where, e.name), 'is an entry the manifest\'s files does not list (VRMX-A §3.5)'); continue; }
       if (Number.isInteger(rec.size) && e.size > rec.size) { F.error('container.size', join(where, e.name), `unpacks to ${e.size} bytes but the manifest declares ${rec.size}; not unpacked`); continue; }
       const r = readEntry(u8, e);
       if (r.problem) { F.error(r.problem.code, join(where, e.name), r.problem.message); continue; }
@@ -131,39 +118,43 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     return { manifest, entries };
   }
 
-  function checkGameItem(u8, { where = '' } = {}) {
-    const F = new Findings();
-    const c = open(u8, F, where);
-    if (!c) return F.list;
-    const m = c.manifest;
-    const at = (k) => join(where, 'vrmxi.json', k);
-    for (const p of S.check(m, VRMXI_SCHEMA, { where: join(where, 'vrmxi.json') })) F.list.push(p.code === 'schema' ? { ...p, code: 'schema.vrmxi' } : p);
-    if (m.version !== 1) return F.list;
+  // A world model (a .vrmxi's model.glb, a .vrmxw's world.glb): glTF 2.0, no VRMC_vrm, VRMX-I §5's extensions only,
+  // self-contained. → its glTF JSON, or null.
+  function readWorldModel(F, u8, w) {
+    const g = parseGlb(u8);
+    if (!g) { F.error('model.glb', w, 'is not a GLB'); return null; }
+    const json = g.json;
+    if (g.version !== 2 || json.asset?.version !== '2.0') F.error('vrmxi.model', w, 'is not glTF 2.0');
+    if (json.extensions?.VRMC_vrm || arr(json.extensionsUsed).includes('VRMC_vrm')) F.error('vrmxi.model', w, 'carries VRMC_vrm: an item\'s world model is a plain glTF, not a VRM');
+    for (const x of arr(json.extensionsRequired)) if (!ALLOWED_EXTENSIONS.has(x)) F.error('vrmxi.model', w, `requires ${x}, which is not one of VRMX-I §5's extensions`);
+    for (const b of arr(json.buffers)) if (b?.uri !== undefined) F.error('model.external', w, 'refers to a buffer outside itself');
+    for (const im of arr(json.images)) if (im?.uri !== undefined && !String(im.uri).startsWith('data:')) F.error('model.external', w, 'refers to an image outside itself');
+    return json;
+  }
 
-    // ---- the model
-    const modelPath = typeof m.model?.file === 'string' ? m.model.file : null;
-    const model = modelPath ? c.entries.get(modelPath)?.data : null;
-    if (modelPath && !model) F.error('vrmxi.model', join(where, modelPath), 'the model entry is missing');
-    let json = null;
-    if (model) {
-      const g = parseGlb(model);
-      if (!g) F.error('model.glb', join(where, modelPath), 'is not a GLB');
-      else {
-        json = g.json;
-        const w = join(where, modelPath);
-        if (g.version !== 2 || json.asset?.version !== '2.0') F.error('vrmxi.model', w, 'is not glTF 2.0');
-        if (json.extensions?.VRMC_vrm || arr(json.extensionsUsed).includes('VRMC_vrm')) F.error('vrmxi.model', w, 'carries VRMC_vrm: a game item\'s model is a plain glTF, not a VRM');
-        for (const x of arr(json.extensionsRequired)) if (!ALLOWED_EXTENSIONS.has(x)) F.error('vrmxi.model', w, `requires ${x}, which is not one of VRMXI §5's extensions`);
-        for (const b of arr(json.buffers)) if (b?.uri !== undefined) F.error('model.external', w, 'refers to a buffer outside itself');
-        for (const im of arr(json.images)) if (im?.uri !== undefined && !String(im.uri).startsWith('data:')) F.error('model.external', w, 'refers to an image outside itself');
-      }
-    }
+  // The names the manifest gives to nodes of the world model (item core §5): states' show, joints, verbs, seat, spawn.
+  const namedNodes = (m, { show = true } = {}) => {
+    const out = [];
+    for (const s of arr(m.states)) if (show) out.push(...arr(s?.show).filter((x) => typeof x === 'string'));
+    for (const j of arr(m.joints)) out.push(j?.body, j?.to);
+    for (const v of arr(m.verbs)) out.push(v?.reach, v?.at);
+    for (const p of arr(m.seat?.points)) out.push(p?.node, p?.exit);
+    out.push(m.spawn?.node);
+    return out.filter((x) => typeof x === 'string');
+  };
+
+  /**
+   * The world sections against a world model (VRMX-I §5.1–§8, §2's needs).
+   * o: { where (path of the model), at (k → where of manifest key k), coreStates (check show and morphs too) }
+   */
+  function checkWorld(F, json, m, { where: w, at, coreStates }) {
     const nodes = arr(json?.nodes);
-    const w = join(where, modelPath);
+    const hasModel = !!json;
     const byName = new Map();
+    const mustBeUnique = namedNodes(m, { show: coreStates }).length > 0;
     nodes.forEach((n, i) => {
       if (typeof n?.name !== 'string' || !n.name) return;
-      if (byName.has(n.name)) F.error('vrmxi.nodes', join(w, `nodes[${i}]`), `the name "${n.name}" is used by more than one node`);
+      if (byName.has(n.name)) { if (mustBeUnique) F.error('vrmxi.nodes', join(w, `nodes[${i}]`), `the name "${n.name}" is used by more than one node, and the manifest names nodes of this model`); }
       else byName.set(n.name, i);
     });
     const par = new Map();
@@ -175,7 +166,6 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     const sensorNames = new Set(nodes.filter((n, i) => isObj(khr(i).trigger) && typeof n?.name === 'string').map((n) => n.name));
     const animNames = new Set(arr(json?.animations).map((a) => a?.name).filter((x) => typeof x === 'string'));
     const morphNames = new Set(arr(json?.meshes).flatMap((me) => arr(me?.extras?.targetNames)));
-    const hasModel = !!json;
     const node = (name, where2, what) => {
       if (!hasModel || typeof name !== 'string') return null;
       if (!byName.has(name)) { F.error('vrmxi.nodes', where2, `${what} names "${name}", which is no node's name in the model`); return null; }
@@ -187,7 +177,7 @@ export function createGameItemChecker({ schemas, itemChecker }) {
       const shapes = arr(json.extensions?.KHR_implicit_shapes?.shapes ?? json.extensions?.KHR_collision_shapes?.shapes);
       nodes.forEach((n, i) => {
         const k = khr(i);
-        if (k.joint !== undefined) F.warn('vrmxi.joint', join(w, `nodes[${i}]`), 'carries a KHR joint, which a reader ignores: joints are in the manifest (VRMXI §6)');
+        if (k.joint !== undefined) F.warn('vrmxi.joint', join(w, `nodes[${i}]`), 'carries a KHR joint, which a reader ignores: joints are in the manifest (VRMX-I §6)');
         for (const role of ['collider', 'trigger']) {
           if (!isObj(k[role])) continue;
           const g = obj(k[role].geometry);
@@ -234,16 +224,18 @@ export function createGameItemChecker({ schemas, itemChecker }) {
       if (isObj(j.motor) && typeof j.motor.target === 'number' && typeof L.min === 'number' && (j.motor.target < L.min || j.motor.target > L.max)) F.error('vrmxi.joint', here, 'its motor\'s target is outside its limits');
     }
 
-    // ---- states (§7)
+    // ---- states (item core §7; VRMX-I §7)
     const states = new Map();
     for (const [i, s] of arr(m.states).entries()) {
       if (!isObj(s)) continue;
       const here = at(`states[${i}]`);
-      if (states.has(s.name)) F.error('vrmxi.state', here, `the name "${s.name}" is used twice`);
+      if (coreStates && states.has(s.name)) F.error('vrmxi.state', here, `the name "${s.name}" is used twice`);
       states.set(s.name, s);
       if (hasModel) {
-        for (const n of arr(s.show)) if (typeof n === 'string' && !meshNames.has(n)) F.error('vrmxi.state', here, `show names "${n}", which is no mesh node's name`);
-        for (const k of Object.keys(obj(s.morphs))) if (!morphNames.has(k)) F.error('vrmxi.state', here, `morph "${k}" is not a morph target of the item`);
+        if (coreStates) {
+          for (const n of arr(s.show)) if (typeof n === 'string' && !meshNames.has(n)) F.error('vrmxi.state', here, `show names "${n}", which is no mesh node's name`);
+          for (const k of Object.keys(obj(s.morphs))) if (!morphNames.has(k)) F.error('vrmxi.state', here, `morph "${k}" is not a morph target of the item`);
+        }
         for (const k of ['play', 'loop']) if (typeof s[k] === 'string' && !animNames.has(s[k])) F.error('vrmxi.state', here, `${k} names "${s[k]}", which is not an animation of the model`);
         for (const n of arr(s.sensors)) if (typeof n === 'string' && !sensorNames.has(n)) F.error('vrmxi.state', here, `sensors names "${n}", which is not a sensor (a trigger node)`);
       }
@@ -256,7 +248,6 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     }
 
     // ---- verbs (§8)
-    const verbs = arr(m.verbs).filter(isObj);
     const offered = new Map();
     for (const [i, v] of arr(m.verbs).entries()) {
       if (!isObj(v)) continue;
@@ -271,45 +262,81 @@ export function createGameItemChecker({ schemas, itemChecker }) {
         offered.set(key, i);
       }
     }
-    const verbSet = new Set(verbs.map((v) => v.verb));
 
-    // ---- seat, spawn (§8.2, §8.3), and the type's needs (§2)
+    // ---- seat, spawn (§8.2, §8.3)
     for (const [i, p] of arr(m.seat?.points).entries()) { node(p?.node, at(`seat.points[${i}]`), 'node'); if (typeof p?.exit === 'string') node(p.exit, at(`seat.points[${i}]`), 'exit'); }
     if (isObj(m.spawn)) node(m.spawn.node, at('spawn'), 'node');
-    const need = TYPE_NEEDS[m.type];
-    if (need && !verbSet.has(need)) F.error('vrmxi.type', at('verbs'), `a ${m.type} offers "${need}"`);
+    return { meshNames, morphNames };
+  }
 
-    // ---- takeable and the wearable (§9)
-    const wearableEntries = [...c.entries.keys()].filter((p) => p.endsWith('.vrmxw'));
-    if (m.takeable === true && !verbSet.has('take')) F.error('vrmxi.takeable', at('verbs'), 'a takeable item offers take');
-    if (m.takeable === true && isObj(m.wearable)) {
-      const wr = m.wearable;
-      for (const p of wearableEntries) if (p !== wr.file) F.error('vrmxi.wearable', join(where, p), 'is a second .vrmxw: an item embeds one wearable, named in wearable.file');
-      const e = typeof wr.file === 'string' ? c.entries.get(wr.file) : null;
-      if (!e) F.error('vrmxi.wearable', join(where, wr.file), 'the wearable entry is missing');
-      else {
-        const ww = join(where, wr.file);
-        if (e.method !== 0) F.error('vrmxi.wearable', ww, 'is deflated; the wearable is stored (method 0), as a closet stores it');
-        if (typeof wr.sha256 === 'string' && sha256(e.data) !== wr.sha256) F.error('vrmxi.wearable', ww, 'does not match wearable.sha256');
-        F.list.push(...itemChecker.checkItem(e.data, { where: ww }));
-        const d = readDirectory(e.data);
-        const me = d.entries.find((x) => x.name === 'vrmxw.json');
-        let im = null;
-        if (me) { const r = readEntry(e.data, me); try { im = r.data ? JSON.parse(new TextDecoder().decode(r.data)) : null; } catch { im = null; } }
-        if (isObj(im)) {
-          if (typeof wr.id === 'string' && im.id !== wr.id) F.error('vrmxi.wearable', at('wearable.id'), `is ${wr.id} but the wearable's own id is ${im.id}`);
-          if (typeof wr.state === 'string' && !arr(im.states).some((s) => s?.name === wr.state)) F.error('vrmxi.wearable', at('wearable.state'), `"${wr.state}" is not one of the wearable's states`);
-          if (isObj(im.meta) && isObj(m.meta)) {
-            const looser = Object.keys(ORDER).filter((k) => rank(m.meta, k) > rank(im.meta, k));
-            if (looser.length) F.error('vrmxi.licence', at('meta'), `allows more than its wearable's terms in ${looser.join(', ')}: each permission is the stricter of the two`);
-          }
-        }
-      }
-    } else if (m.takeable !== true) {
-      for (const p of wearableEntries) F.error('vrmxi.wearable', join(where, p), 'is a .vrmxw, but the item is not takeable: an item that can\'t be taken carries no VRMXW');
-    }
+  // §2: an M1 type offers its verb.
+  function checkTypeNeeds(F, type, m, at) {
+    const need = TYPE_NEEDS[type];
+    if (need && !arr(m.verbs).some((v) => v?.verb === need)) F.error('vrmxi.type', at('verbs'), `a ${type} offers "${need}"`);
+  }
+
+  function checkGameItem(u8, { where = '' } = {}) {
+    const F = new Findings();
+    const c = open(u8, F, where, 'vrmxi.json');
+    if (!c) return F.list;
+    const m = c.manifest;
+    const at = (k) => join(where, 'vrmxi.json', k);
+    for (const p of S.check(m, VRMXI_SCHEMA, { where: join(where, 'vrmxi.json') })) F.list.push(p.code === 'schema' ? { ...p, code: 'schema.vrmxi' } : p);
+    if (m.version !== 1) return F.list;
+
+    // nothing embedded (§3, I21; a draft 0.2 item with a wearable fails here, I25)
+    for (const p of c.entries.keys()) if (/\.vrmx[iw]$/.test(p)) F.error('vrmxi.embedded', join(where, p), 'is an item file inside an item: no item embeds another (draft 0.2\'s embedded wearable is brought in by VRMX-I §10)');
+
+    const modelPath = typeof m.model?.file === 'string' ? m.model.file : null;
+    const model = modelPath ? c.entries.get(modelPath)?.data : null;
+    if (modelPath && !model) F.error('vrmxi.model', join(where, modelPath), 'the model entry is missing');
+    const json = model ? readWorldModel(F, model, join(where, modelPath)) : null;
+    checkWorld(F, json, m, { where: join(where, modelPath), at, coreStates: true });
+    checkTypeNeeds(F, m.type ?? 'prop', m, at);
     return F.list;
   }
 
-  return { checkGameItem, schemaChecker: S, VERB_SLOT };
+  // A .vrmxw: check.js's own checks, then the world form (VRMX-W §5.6, §13).
+  function checkWearable(u8, { where = '' } = {}) {
+    const own = itemChecker.checkItem(u8, { where });
+    const F = new Findings();
+    const c = open(u8, new Findings(), where, 'vrmxw.json'); // container findings are check.js's
+    if (!c) return own;
+    const m = c.manifest;
+    const at = (k) => join(where, 'vrmxw.json', k);
+    if (m.version !== 1) return own;
+
+    // model.glb carries no physics (§5, W33)
+    const mp = typeof m.model?.file === 'string' ? m.model.file : null;
+    const mg = mp && c.entries.get(mp) ? parseGlb(c.entries.get(mp).data) : null;
+    if (mg) for (const x of PHYSICS) if (arr(mg.json.extensionsUsed).includes(x) || mg.json.extensions?.[x]) F.error('vrmxw.model', join(where, mp), `uses ${x}: a wearable's model carries no physics; colliders and sensors are the world form's (VRMX-W §5.6)`);
+
+    let worldNames = null;
+    if (!isObj(m.world)) {
+      for (const k of ['joints', 'verbs', 'seat', 'spawn']) if (m[k] !== undefined && m[k] !== null) F.error('vrmxw.world', at(k), `is a world section, but the item has no world form (world)`);
+      for (const [i, s] of arr(m.states).entries()) for (const k of ['joints', 'play', 'loop', 'sensors']) if (isObj(s) && s[k] !== undefined && s[k] !== null) F.error('vrmxw.world', at(`states[${i}].${k}`), 'is a world key, but the item has no world form (world)');
+    } else {
+      const wp = typeof m.world.file === 'string' ? m.world.file : null;
+      const wb = wp ? c.entries.get(wp)?.data : null;
+      if (!wb) F.error('vrmxw.world', join(where, wp || 'world'), 'world.file names no entry of the item');
+      else {
+        const json = readWorldModel(F, wb, join(where, wp));
+        const r = checkWorld(F, json, m, { where: join(where, wp), at, coreStates: false });
+        worldNames = r;
+        checkTypeNeeds(F, m.world.type ?? 'pickup', m, at);
+      }
+    }
+
+    // A state's show and morphs may name what only world.glb has (item core §7): drop check.js's finding for those,
+    // and report a name that is in neither model.
+    const inWorld = (msg) => {
+      if (!worldNames) return false;
+      const s = /show names "([^"]+)"/.exec(msg); if (s) return worldNames.meshNames.has(s[1]);
+      const mo = /morph "([^"]+)" is not/.exec(msg); if (mo) return worldNames.morphNames.has(mo[1]);
+      return false;
+    };
+    return [...own.filter((p) => !(p.code === 'item.state' && inWorld(p.message))), ...F.list];
+  }
+
+  return { checkGameItem, checkWearable, schemaChecker: S, VERB_SLOT };
 }

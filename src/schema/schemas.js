@@ -4296,7 +4296,7 @@ export default {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xocialize-code/vrmxa-spec/raw/main/schemas/vrmxi.schema.json",
   "title": "VRMXI game item manifest (vrmxi.json), game item format version 1",
-  "description": "VRMXI §4 to §12. A reader ignores keys it doesn't know and keeps them (§4), so unknown keys are allowed. The rows of §13 that need the model (node names, shapes, bodies, animations) or the item's other entries (the embedded wearable) are checked beside the schema, by tools/check/lib/vrmxi.js.",
+  "description": "VRMX-I §4 to §12 (draft 0.3), on the item core (shared/ITEM.md §3). A reader ignores keys it doesn't know and keeps them (item core §1), so unknown keys are allowed, including draft 0.2's takeable (VRMX-I I25). The rows of §13 that need the model (node names, shapes, bodies, animations) or the item's other entries (nothing embedded) are checked beside the schema, by tools/check/lib/vrmxi.js.",
   "type": "object",
   "required": [
    "format",
@@ -4304,37 +4304,35 @@ export default {
    "id",
    "revision",
    "name",
-   "type",
    "model",
-   "takeable",
    "meta",
    "files"
   ],
   "properties": {
    "format": {
     "const": "vrmxi",
-    "x-section": "VRMXI §4",
+    "x-section": "VRMX-I §4",
     "x-rule": "format is \"vrmxi\""
    },
    "version": {
     "const": 1,
-    "x-section": "VRMXI §4, §13 Manifest",
+    "x-section": "VRMX-I §4, §13 Manifest",
     "x-rule": "the game item format version is 1"
    },
    "id": {
     "$ref": "defs.schema.json#/$defs/uuid",
-    "x-section": "VRMXI §3",
+    "x-section": "VRMX-I §3",
     "x-rule": "an item's id is a UUID, kept through every edit and copy"
    },
    "revision": {
     "type": "integer",
     "minimum": 1,
-    "x-section": "VRMXI §4",
+    "x-section": "VRMX-I §4",
     "x-rule": "revision counts saves, from 1"
    },
    "name": {
     "$ref": "defs.schema.json#/$defs/nonEmptyText",
-    "x-section": "VRMXI §4",
+    "x-section": "VRMX-I §4",
     "x-rule": "an item has a display name"
    },
    "created": {
@@ -4351,6 +4349,7 @@ export default {
     "anyOf": [
      {
       "enum": [
+       "prop",
        "door",
        "container",
        "pickup",
@@ -4366,8 +4365,8 @@ export default {
       "$ref": "defs.schema.json#/$defs/vendorName"
      }
     ],
-    "x-section": "VRMXI §2, §13 Type",
-    "x-rule": "type is one of §2's (door, container, pickup, switch, seat, spawnPoint; vehicle, ladder, screen later) or an x-<vendor>.<name>"
+    "x-section": "VRMX-I §2, I23, §13 Type",
+    "x-rule": "type, when present, is one of §2's (prop, door, container, pickup, switch, seat, spawnPoint; vehicle, ladder, screen later) or an x-<vendor>.<name>; absent, the item is a prop"
    },
    "tags": {
     "$ref": "defs.schema.json#/$defs/tags"
@@ -4382,7 +4381,7 @@ export default {
       "$ref": "defs.schema.json#/$defs/entryPath"
      }
     },
-    "x-section": "VRMXI §4",
+    "x-section": "VRMX-I §4",
     "x-rule": "model.file names the model entry"
    },
    "joints": {
@@ -4486,7 +4485,7 @@ export default {
             "acceleration",
             "force"
            ],
-           "x-section": "VRMXI §6",
+           "x-section": "VRMX-I §6",
            "x-rule": "a motor's mode is acceleration (the default) or force"
           }
          }
@@ -4516,11 +4515,11 @@ export default {
          "axis"
         ]
        },
-       "x-section": "VRMXI §6",
+       "x-section": "VRMX-I §6",
        "x-rule": "a hinge or slider gives its anchor and axis"
       }
      ],
-     "x-section": "VRMXI §6",
+     "x-section": "VRMX-I §6",
      "x-rule": "a joint has a name, a type and the body it holds"
     }
    },
@@ -4543,7 +4542,7 @@ export default {
        "items": {
         "$ref": "defs.schema.json#/$defs/nonEmptyText"
        },
-       "x-section": "VRMXI §7; VRMXW §8, W24",
+       "x-section": "VRMX-I §7; VRMX-W §8, W24",
        "x-rule": "show names the meshes shown by node name"
       },
       "morphs": {
@@ -4589,7 +4588,7 @@ export default {
        }
       }
      },
-     "x-section": "VRMXI §7",
+     "x-section": "VRMX-I §7",
      "x-rule": "a state has a name"
     }
    },
@@ -4616,7 +4615,7 @@ export default {
          "$ref": "defs.schema.json#/$defs/vendorName"
         }
        ],
-       "x-section": "VRMXI §8",
+       "x-section": "VRMX-I §8",
        "x-rule": "a verb is open, take, use, sit or talk, or an x-<vendor>.<name>"
       },
       "slot": {
@@ -4631,7 +4630,7 @@ export default {
          "const": "take"
         }
        ],
-       "x-section": "VRMXI §8; VRMXA §8.2",
+       "x-section": "VRMX-I §8; VRMX-A §8.2",
        "x-rule": "a verb's slot is a VRMXA animation slot, take, an x-<vendor>.<name>, or null"
       },
       "prompt": {
@@ -4681,7 +4680,7 @@ export default {
        ]
       }
      },
-     "x-section": "VRMXI §8",
+     "x-section": "VRMX-I §8",
      "x-rule": "a verb names what a character can do"
     }
    },
@@ -4717,7 +4716,7 @@ export default {
       }
      }
     },
-    "x-section": "VRMXI §8.2",
+    "x-section": "VRMX-I §8.2",
     "x-rule": "a seat lists at least one point, each naming the node a character sits at"
    },
    "spawn": {
@@ -4730,52 +4729,8 @@ export default {
       "$ref": "defs.schema.json#/$defs/nonEmptyText"
      }
     },
-    "x-section": "VRMXI §8.3",
+    "x-section": "VRMX-I §8.3",
     "x-rule": "a spawn point names its node"
-   },
-   "takeable": {
-    "type": "boolean",
-    "x-section": "VRMXI §9, I2",
-    "x-rule": "takeable (true or false) says whether the item may be taken into a closet"
-   },
-   "wearable": {
-    "anyOf": [
-     {
-      "type": "null"
-     },
-     {
-      "type": "object",
-      "required": [
-       "file",
-       "id",
-       "sha256"
-      ],
-      "properties": {
-       "file": {
-        "const": "wearable.vrmxw",
-        "x-rule": "the embedded wearable is wearable.vrmxw"
-       },
-       "id": {
-        "$ref": "defs.schema.json#/$defs/uuid"
-       },
-       "sha256": {
-        "$ref": "defs.schema.json#/$defs/sha256"
-       },
-       "state": {
-        "anyOf": [
-         {
-          "type": "null"
-         },
-         {
-          "$ref": "defs.schema.json#/$defs/nonEmptyText"
-         }
-        ]
-       }
-      }
-     }
-    ],
-    "x-section": "VRMXI §9",
-    "x-rule": "wearable is { file, id, sha256, state } for a takeable item"
    },
    "extensions": {
     "type": "object",
@@ -4785,11 +4740,11 @@ export default {
        "$ref": "defs.schema.json#/$defs/vendorName"
       },
       "x-severity": "warning",
-      "x-section": "VRMXI §12; VRMXW §10",
+      "x-section": "VRMX-I §12; VRMX-W §10",
       "x-rule": "extension names without an x-<vendor>. prefix are reserved for the specification"
      }
     ],
-    "x-section": "VRMXI §12",
+    "x-section": "VRMX-I §12",
     "x-rule": "extensions is an object of named extensions"
    },
    "meta": {
@@ -4804,11 +4759,11 @@ export default {
        ]
       },
       "x-severity": "info",
-      "x-section": "VRMXI §11",
+      "x-section": "VRMX-I §11",
       "x-rule": "avatarPermission does not apply to an item"
      }
     ],
-    "x-section": "VRMXI §11, §13 Licence"
+    "x-section": "VRMX-I §11, §13 Licence"
    },
    "listing": {
     "$ref": "defs.schema.json#/$defs/listing"
@@ -4839,7 +4794,7 @@ export default {
       "x-severity": "warning"
      }
     },
-    "x-section": "VRMXI §11",
+    "x-section": "VRMX-I §11",
     "x-rule": "origin says how the item was made and from what"
    },
    "madeWith": {
@@ -4943,7 +4898,7 @@ export default {
       }
      }
     },
-    "x-section": "VRMXI §11, I16; VRMXA §9.2, D35",
+    "x-section": "item core §8, IC4; VRMX-I §11; VRMX-A §9.2, D35",
     "x-rule": "madeWith lists the models that made the item and their terms, one entry per model, with no local paths"
    },
    "thumbnail": {
@@ -4962,49 +4917,52 @@ export default {
   },
   "allOf": [
    {
-    "if": {
-     "properties": {
-      "takeable": {
-       "const": true
+    "not": {
+     "anyOf": [
+      {
+       "required": [
+        "base"
+       ]
+      },
+      {
+       "required": [
+        "slot"
+       ]
+      },
+      {
+       "required": [
+        "kind"
+       ]
+      },
+      {
+       "required": [
+        "layer"
+       ]
+      },
+      {
+       "required": [
+        "rig"
+       ]
+      },
+      {
+       "required": [
+        "fit"
+       ]
+      },
+      {
+       "required": [
+        "attach"
+       ]
+      },
+      {
+       "required": [
+        "animations"
+       ]
       }
-     },
-     "required": [
-      "takeable"
      ]
     },
-    "then": {
-     "required": [
-      "wearable"
-     ],
-     "properties": {
-      "wearable": {
-       "type": "object"
-      }
-     }
-    },
-    "x-section": "VRMXI §9 rule 1, I2, §13 Takeable",
-    "x-rule": "a takeable item embeds its VRMXW, named in wearable"
-   },
-   {
-    "if": {
-     "properties": {
-      "takeable": {
-       "const": false
-      }
-     },
-     "required": [
-      "takeable"
-     ]
-    },
-    "then": {
-     "properties": {
-      "wearable": {
-       "type": "null"
-      }
-     }
-    },
-    "x-section": "VRMXI §9 rule 2, I2, §13 Takeable",
-    "x-rule": "an item that can't be taken carries no VRMXW"
+    "x-section": "VRMX-I §4, I22, §13 Manifest",
+    "x-rule": "a .vrmxi has none of VRMX-W's equip keys (base, slot, kind, layer, rig, fit, attach, animations): an item with them is a .vrmxw"
    },
    {
     "if": {
@@ -5022,7 +4980,7 @@ export default {
       "seat"
      ]
     },
-    "x-section": "VRMXI §2, §8.2",
+    "x-section": "VRMX-I §2, §8.2",
     "x-rule": "a seat says where a character sits (seat)"
    },
    {
@@ -5041,7 +4999,7 @@ export default {
       "spawn"
      ]
     },
-    "x-section": "VRMXI §2, §8.3",
+    "x-section": "VRMX-I §2, §8.3",
     "x-rule": "a spawn point says where a character appears (spawn)"
    }
   ]
@@ -5050,7 +5008,7 @@ export default {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xocialize-code/vrmxa-spec/raw/main/schemas/vrmxw.schema.json",
   "title": "VRMXW item manifest (vrmxw.json), item format version 1",
-  "description": "VRMXW §4 to §11. A reader ignores keys it doesn't know and keeps them (§4), so unknown keys are allowed. The rows of §13 that need the model (every mesh skinned, the bind matrices Spec's, the springs) or the item's other entries (each clip file exists, a set requires one of the item's own tags) are checked beside the schema.",
+  "description": "VRMXW §4 to §11. A reader ignores keys it doesn't know and keeps them (§4), so unknown keys are allowed. The rows of §13 that need the model (every mesh skinned, the bind matrices Spec's, the springs) or the item's other entries (each clip file exists, a set requires one of the item's own tags) are checked beside the schema. Draft 0.18 adds, all optional: madeWith (item core §8, IC4), and the world form (VRMX-W §5.6, W32): world, and VRMX-I's world sections (joints, verbs, seat, spawn, and the states' joints, play, loop and sensors), which are checked against vrmxi.schema.json's definitions here, and against world.glb (and for being present without world) by tools/check/lib/vrmxi.js.",
   "type": "object",
   "required": [
    "format",
@@ -5310,6 +5268,22 @@ export default {
         "maximum": 1
        },
        "x-rule": "a state's morph weights are 0 to 1"
+      },
+      "joints": {
+       "$ref": "vrmxi.schema.json#/properties/states/items/properties/joints",
+       "x-section": "VRMX-W §5.6; VRMX-I §7"
+      },
+      "play": {
+       "$ref": "vrmxi.schema.json#/properties/states/items/properties/play",
+       "x-section": "VRMX-W §5.6; VRMX-I §7"
+      },
+      "loop": {
+       "$ref": "vrmxi.schema.json#/properties/states/items/properties/loop",
+       "x-section": "VRMX-W §5.6; VRMX-I §7"
+      },
+      "sensors": {
+       "$ref": "vrmxi.schema.json#/properties/states/items/properties/sensors",
+       "x-section": "VRMX-W §5.6; VRMX-I §7"
       }
      },
      "x-section": "VRMXW §8",
@@ -5398,6 +5372,44 @@ export default {
     "x-section": "VRMXW §9",
     "x-rule": "animations are the clips and sets the item brings, or null"
    },
+   "world": {
+    "type": "object",
+    "required": [
+     "file"
+    ],
+    "properties": {
+     "file": {
+      "const": "world.glb",
+      "x-rule": "the world form is world.glb"
+     },
+     "type": {
+      "$ref": "vrmxi.schema.json#/properties/type",
+      "x-rule": "world.type is what the item is in a world, a VRMX-I type; absent, pickup"
+     }
+    },
+    "x-section": "VRMX-W §5.6, W32",
+    "x-rule": "world is { file, type }: the item's world form"
+   },
+   "joints": {
+    "$ref": "vrmxi.schema.json#/properties/joints",
+    "x-section": "VRMX-W §5.6; VRMX-I §6, §8",
+    "x-rule": "joints is VRMX-I's, naming nodes of world.glb"
+   },
+   "verbs": {
+    "$ref": "vrmxi.schema.json#/properties/verbs",
+    "x-section": "VRMX-W §5.6; VRMX-I §6, §8",
+    "x-rule": "verbs is VRMX-I's, naming nodes of world.glb"
+   },
+   "seat": {
+    "$ref": "vrmxi.schema.json#/properties/seat",
+    "x-section": "VRMX-W §5.6; VRMX-I §6, §8",
+    "x-rule": "seat is VRMX-I's, naming nodes of world.glb"
+   },
+   "spawn": {
+    "$ref": "vrmxi.schema.json#/properties/spawn",
+    "x-section": "VRMX-W §5.6; VRMX-I §6, §8",
+    "x-rule": "spawn is VRMX-I's, naming nodes of world.glb"
+   },
    "extensions": {
     "type": "object",
     "allOf": [
@@ -5436,6 +5448,11 @@ export default {
    },
    "origin": {
     "$ref": "defs.schema.json#/$defs/origin"
+   },
+   "madeWith": {
+    "$ref": "vrmxi.schema.json#/properties/madeWith",
+    "x-section": "item core §8, IC4",
+    "x-rule": "madeWith lists the models that made the item and their terms, one entry per model, with no local paths"
    },
    "thumbnail": {
     "anyOf": [

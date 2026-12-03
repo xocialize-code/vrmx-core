@@ -1,7 +1,7 @@
 // Node only: where the specification's published assets are on this machine.
 // VRMXA_SPEC_DIR overrides; otherwise the specification repository is expected beside this one
-// (…/VRMXA_Specification beside …/vrmxa-core), or beside the app that holds this library as
-// packages/vrmxa-core (…/VRMXA_Specification beside …/vrmxa-avatar-studio).
+// (…/VRMX/vrmx-specification beside …/VRMX/vrmx-core), or beside the app that holds this library as
+// packages/vrmx-core (…/VRMX/vrmx-specification beside …/VRMX/<app>).
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,8 +12,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export function findSpecDir() {
   const candidates = [
     process.env.VRMXA_SPEC_DIR,
-    resolve(here, '../../../VRMXA_Specification/assets/spec'),
-    resolve(here, '../../../../../VRMXA_Specification/assets/spec'),
+    resolve(here, '../../../vrmx-specification/assets/spec'),
+    resolve(here, '../../../../../vrmx-specification/assets/spec'),
   ].filter(Boolean);
   for (const c of candidates) if (existsSync(join(c, 'spec.vrm'))) return c;
   return null;
