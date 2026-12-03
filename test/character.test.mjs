@@ -111,7 +111,7 @@ test('the questions before wearing a piece name it and the term, and an answer i
   assert.equal(ch.termsToAsk({ id: 'x', name: 'Coat', meta: { authors: ['A'], licenseUrl: 'u' } }, { action: 'import' })[0].text.includes('moves it onto Spec'), true);
 });
 
-test('credits list the makers of every piece that asks for credit (HON-4)', async () => {
+test('credits list the makers of every piece that asks for credit (HON-4)', { skip: noSpec }, async () => {
   const b = await full();
   await closetOps.addItem(b, await restrictedItem());
   await addVoice(b, { name: 'Hum', origin: 'imported', realPerson: false, source: 'test tone', clips: [{ bytes: tone(4, 24000), transcript: 'A test tone, not speech.' }] });
