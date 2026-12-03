@@ -24,11 +24,11 @@ jobs:
       HAS_SPEC_KEY: ${{ secrets.VRMXA_SPEC_DEPLOY_KEY != '' }}
     defaults:
       run:
-        working-directory: vrmxa-core
+        working-directory: vrmx-core
     steps:
       - uses: actions/checkout@v4
         with:
-          path: vrmxa-core
+          path: vrmx-core
 
       - name: Check out the specification
         if: env.HAS_SPEC_KEY == 'true'
@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: vrmxa-core/package-lock.json
+          cache-dependency-path: vrmx-core/package-lock.json
 
       - run: npm ci
 

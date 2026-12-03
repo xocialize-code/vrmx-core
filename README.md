@@ -1,4 +1,10 @@
-# @xocialize/vrmxa-core
+# VRMX Core (`@xocialize/vrmxa-core`)
+
+> **Moved, 2026-12-02.** This is `vrmx-core`, the reference library for the VRMX formats, kept in the VRMX folder
+> beside `vrmx-specification` and `vrmx-engine`. It was copied with its history from
+> [xocialize-code/vrmxa-core](https://github.com/xocialize-code/vrmxa-core) at `d946d1c`, which stays as it was.
+> Only the repository's name changed: the package (`@xocialize/vrmxa-core`), its exports and the `vrmxa` command keep
+> their names, because the engine, the apps and files already written use them.
 
 The VRMXA reference library (PRD §21, phases 0 to 2; REF-1). Its file layer reads, writes
 and checks **`.vrmxa` characters** (bundle version 5, and versions 2 to 4 brought forward) and
