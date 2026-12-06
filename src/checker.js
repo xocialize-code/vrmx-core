@@ -926,6 +926,34 @@ async function checkV5(c, R, where, opts) {
   if (docs.eyes) checkEyes(docs.eyes, E, R, join(where, paths.eyes.path), avatar);
   if (docs.mouth) checkMouth(docs.mouth, E, R, join(where, paths.mouth.path), avatar);
   if (docs.skin) checkSkin(docs.skin, E, R, join(where, paths.skin.path), avatar);
+  if (!skipped.has('appearance')) checkStates(m.sections?.appearance?.states, docs, E, R, where);
+}
+
+// the expression states (VRMXA §6.4, D42): each listed document is there, of its format, under its own name, and the
+// eye states, mouth states and pictures it names are in the bundle
+function checkStates(listed, docs, E, R, where) {
+  if (listed === undefined) return;
+  if (!isPlainObject(listed)) { R.error('state.doc', join(where, VRMXA_MANIFEST, 'sections.appearance.states'), 'must name each state\'s document, by the state\'s name'); return; }
+  const eyeNames = new Set(arr(docs.eyes?.states).map((s) => s?.name));
+  const mouthNames = new Set(arr(docs.mouth?.states).map((s) => s?.name));
+  for (const [state, ref] of Object.entries(listed)) {
+    const path = str(ref) ? ref : str(ref?.file) ? ref.file : null;
+    if (!path) continue; // the manifest's schema reports it
+    const at = join(where, path);
+    if (!E.has(path)) { R.error('doc.missing', at, `the ${state} state's document named in the manifest is missing`); continue; }
+    const r = parseJson(E.get(path));
+    if (r.error || !isPlainObject(r.value)) { R.error('doc.json', at, `is not a JSON object${r.error ? ` (${r.error})` : ''}`); continue; }
+    const doc = r.value;
+    if (doc.format !== 'vrmxa-state') { R.error('doc.format', at, `format is "${doc.format}", expected "vrmxa-state"`); continue; }
+    if (Number.isInteger(doc.version) && doc.version > 1) { R.info('doc.newer', at, `version ${doc.version} is newer than this reader knows (1): the state shows its fallback, and the document is kept (§2 rule 4)`); continue; }
+    R.schema(doc, 'state', at);
+    if (doc.state !== state) R.error('state.name', at, `is listed as ${state} but says it is ${doc.state}`);
+    for (const [band, part] of [['', doc], ...Object.entries(obj(doc.bands)).map(([k, v]) => [`bands.${k}.`, obj(v)])]) {
+      if (str(part.eyes) && !eyeNames.has(part.eyes)) R.error('state.part', `${at} → ${band}eyes`, `names the eye state "${part.eyes}", which is not in eyes.json`);
+      if (str(part.mouth) && !mouthNames.has(part.mouth)) R.error('state.part', `${at} → ${band}mouth`, `names the mouth state "${part.mouth}", which is not in mouth.json`);
+      for (const f of Object.values(obj(part.eyes?.baked))) if (str(f) && !E.has(f)) R.error('layers.file', join(where, f), 'a finished texture is missing');
+    }
+  }
 }
 
 // the persona row as its exchange form (VRMXA §10.1), so the persona schema can check it

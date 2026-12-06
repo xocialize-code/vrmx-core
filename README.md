@@ -368,6 +368,35 @@ CLI: `vrmxa details`, `licence`, `credits`, `export`, `share`, `voice`, `persona
 `voice.test.mjs`, `persona.test.mjs` (with the memory test), `phase7-cli.test.mjs`. Samples for them and the hand test:
 `scripts/make-phase7-samples.mjs` (the Borrowed hat, synthetic hums, a test card).
 
+## Expression states (`src/states/`, VRMXA 0.40 §6.4, D42)
+
+Seven states, `default`, `happy`, `angry`, `sad`, `confused`, `love` and `scared`, exported as
+`@xocialize/vrmxa-core/states`:
+
+- **Words to states.** `resolveState(word, { extra })` → `{ state, intensity, voice?, eyes?, word }` from the shared
+  alias table (`ALIASES`, generated from the specification's `vrmx-a/state-aliases.json` by
+  `scripts/sync-schemas.mjs` and compared with it in a test). An app's own words come first. A state's own name means
+  0.6, `default` 0. `stateName` reads the persona's earlier names (`neutral`, `relaxed` → `default`; `surprised` →
+  `scared`).
+- **How a state looks.** `stateLook(state, intensity, { doc, alias })` gives the face, the eyes, the mouth, the blush,
+  the voice and the slot: the state's document over the fallback table (`STATE_TABLE`), the band below 0.4 or above
+  0.75, eye and mouth states shown above 0.5, and `mouthFree` when a mouth state takes the mouth.
+  `faceBinds(face, baseJson, { mouthFree })` resolves a face to the base's morph binds (with `mouthFree`, `Fcl_ALL_<X>`
+  becomes `Fcl_BRW_<X>` + `Fcl_EYE_<X>` and the mouth shapes go).
+- **In a bundle.** `setState(bundle, state, doc | null, { textures })` writes or removes
+  `appearance/states/<state>/state.json` and its textures (named by content, in the state's folder); `statesOf(bundle)`
+  reads them; untouched, they are kept byte for byte. `stateProblems` checks a document on its own; the checker checks
+  them in a bundle (`state.doc`, `state.name`, `state.part`, the schema, the pictures).
+- **In `avatar.vrm`.** Drawing `avatar.vrm` (`bakeAvatar`, and the closet's `drawAvatar` and `redrawAvatar`) writes `confused`, `love` and
+  `scared` as VRM custom expressions, and a preset only when a state's document gives it a face of its own
+  (`writeStateExpressions`). Other custom expressions are left alone.
+- **The persona** takes the state names: `personaStates(persona)` → `{ rest, allowed }`, `default` always allowed, the
+  database's old default list of five read as all seven (D42i). `setPersona` writes state names, one for one, and
+  writes the old default list back as it is, so that reading stays a reader's.
+
+Tests: `states.test.mjs`. The specification's `characters/full.vrmxa` has three states, and two faults
+(`state-names-unknown-eyes`, `state-under-other-name`).
+
 ## The specification's schemas, test files and conformance kit (phase 8)
 
 Since phase 8 the checker also checks every manifest, section document, persona row, motion edit document and
@@ -402,12 +431,12 @@ every one), `conformance.test.mjs` (the reference passes its own kit; broken out
 | `src/vrmxa.js` | §1 (versions 2 to 4), §2 rules 4, 5 and 8, §4 (manifest, `avatar.of`), §4.1 (two identifiers), §5.2, §5.3 |
 | `src/vrmxw.js` | VRMXW §3, §4, §9, §10, §11, §12 (the closet entry), §14 (bare GLBs) |
 | `src/item-writer.js` | VRMXW §2, §5 (worn and pinned models, springs), §16 item 2 |
-| `src/checker.js` | VRMXA §3.5, §4, §5.1 (bases, species), §6.1, §6.2, §7.4, §7.5, §8.4, §9.2, §9.3; VRMXW §13; CLOSET.md §2 (C1 to C5, C7, C8) |
+| `src/checker.js` | VRMXA §3.5, §4, §5.1 (bases, species), §6.1, §6.2, §6.4, §7.4, §7.5, §8.4, §9.2, §9.3; VRMXW §13; CLOSET.md §2 (C1 to C5, C7, C8) |
 | `src/measure/` | FITTING.md §4 (the measurer, brought in unchanged) |
 | `src/edit/document.js` | EDITS.md §1 (reading rules, versions), §2, §3 (keys and ranges), §4 (the 17 sliders), §5 (`items` not written), §6 (limits) |
 | `src/edit/body.js`, `face.js`, `headShape.js` | EDITS.md §3.3–3.6 and §4: landmarks, `deformPositions`, head shapes, `bakeBody` |
 | `src/edit/pixels.js`, `png.js` | EDITS.md §3.2 (Overlay hair colour), §3.7 (the blush), §6 (the strand texture); PRD REF-10 |
-| `src/edit/bake.js`, `merge.js`, `hairItem.js` | VRMXA §5.2 (`avatar.vrm`), §6 (hair pieces); EDITS.md §6 (drawn hair in the file) |
+| `src/edit/bake.js`, `merge.js`, `hairItem.js` | VRMXA §5.2 (`avatar.vrm`), §6 (hair pieces), §6.4 (the states' faces as VRM expressions); EDITS.md §6 (drawn hair in the file) |
 | `src/edit/measure.js` | VRMXA §6, FITTING.md §4.5 (`of`) |
 | `src/edit/three/live.js` | PRD APP-6 (the same edits, live), CLO-7 (fine-tuning, live) |
 | `src/closet/ops.js` | CLOSET.md §2 (C1 to C5, C7), §3, §5; VRMXA §7.2 (slots), §7.3, §7.4; VRMXW §9, §12 |
@@ -419,6 +448,7 @@ every one), `conformance.test.mjs` (the reference passes its own kit; broken out
 | `src/item/edit.js` | VRMXW §3 (revision, duplicate), §4, §5.4, §8, §9, §11, §13 |
 | `src/item/wearable.js` | VRMXW §14, last row (four steps) |
 | `src/anim/` | VRMXA 0.31 §8.1 (clips, corrected clips, the floor for one figure), §8.2 (sets, slots, weights, the default fills idle), §8.3 (tags, the equipped state, priority, brought sets, the one listed first), §8.4 (`animations.json`: `rate`, `derivedFrom`, `edit`, `groundedFor`), D34; VRMXW §9; CLOSET.md C7; VRMC_vrm_animation 1.0 |
+| `src/states/` | VRMXA §6.4 (the seven states, `state.json`, the fallback table, bands, the mouth rule, aliases), §10.1 (the persona's state names), D42 |
 | `src/vocab.js`, `src/data/bases.js` | VRM 1.0 bones and meta values; VRMXW §6 types; VRMXA §7.2 slots, §8.2 animation slots; `assets/spec/bases.json` |
 
 The checker does not check C6 (that `avatar.vrm` shows the saved look: that needs the fitting

@@ -14,6 +14,7 @@ import { closetOf, itemOf } from './ops.js';
 import { prepareItemModel, methodFor } from './fit.js';
 import { fitMerged, specContextFor } from '../fit/index.js';
 import { effectiveMeta } from '../character/details.js';
+import { statesOf } from '../states/index.js';
 
 /**
  * The details every avatar.vrm drawn for this character carries (VRMXA §5.3; PRD LIC-1, LIC-4): avatar.vrm's own
@@ -109,6 +110,8 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
     pieces: w.pieces,
     // the layered editors' default textures: the default eye set and the skin (VRMXA §6.0, rule 8 of §2)
     textures: layerTextures({ eyes: bundle.docs.eyes || null, skin: bundle.docs.skin || null }, bundle.entries, spec),
+    // the expression states' faces (VRMXA §6.4): confused, love and scared as custom expressions
+    states: statesOf(bundle),
     // the character's own details, carried whole into every avatar.vrm (LIC-4); `meta` sets fields over them
     meta: characterMeta(bundle, meta),
     metaMode: 'replace',

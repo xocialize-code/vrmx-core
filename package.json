@@ -19,7 +19,8 @@
     "./anim": "./src/anim/index.js",
     "./character": "./src/character/index.js",
     "./voice": "./src/voice/index.js",
-    "./persona": "./src/persona/index.js"
+    "./persona": "./src/persona/index.js",
+    "./states": "./src/states/index.js"
   },
   "bin": {
     "vrmxa": "./bin/vrmxa.mjs"

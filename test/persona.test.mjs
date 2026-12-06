@@ -42,10 +42,10 @@ test('the core persona is edited with the rest of the database kept (PER-1)', as
   assert.deepEqual(r.examples.map((e) => e.character), ['Never. Exploring.']);
   assert.equal(r.voice_id, b.docs.voices.default, 'the voice it speaks with is kept');
   const again = await readBundle(await writeBundle(b));
-  assert.equal(p.personaOf(again).rest_expression, 'relaxed');
+  assert.equal(p.personaOf(again).rest_expression, 'default'); // an earlier name, written as its state (VRMXA §10.1, D42)
   assert.equal(again.database.listing.marketplace, 'Example Market', 'the origin is kept');
   assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
-  await assert.rejects(p.setPersona(b, { allowed_expressions: ['joy'] }), /five emotions/);
+  await assert.rejects(p.setPersona(b, { allowed_expressions: ['joy'] }), /expression states/);
   await assert.rejects(p.setPersona(b, { name: '' }), /needs a name/);
 });
 
@@ -67,7 +67,16 @@ test('the exchange form round-trips (§10.1)', async () => {
   await p.setPersona(c, p.fromExchange(x));
   const y = p.personaExchange(c);
   delete x.updated; delete y.updated;
-  assert.deepEqual(y, x);
+  // the fixture's persona has the earlier names: written again, the mood at rest is a state name (VRMXA §10.1, D42),
+  // and the database's old default list is kept as it is, read as every state (D42i)
+  assert.deepEqual(y, { ...x, rest_expression: 'default' });
+  assert.deepEqual(p.personaStates(y).allowed, ['default', 'happy', 'angry', 'sad', 'confused', 'love', 'scared']);
+  const d = await full();
+  await p.clearPersona(d);
+  await p.setPersona(d, p.fromExchange(y));
+  const z = p.personaExchange(d);
+  delete z.updated;
+  assert.deepEqual(z, y, 'and from then on the exchange form round-trips exactly');
 });
 
 test('a V2 card divides: core fields to the persona, app-side fields returned apart (PER-3, §10.3)', async () => {

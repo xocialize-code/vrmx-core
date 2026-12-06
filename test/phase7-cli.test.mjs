@@ -55,8 +55,8 @@ test('details, voices, persona, licences, credits, export and share from the com
     r = run('persona', f('c.vrmxa'), 'import', f('hana.persona.json'), f('d.vrmxa'), '--json');
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const hana = json(run('persona', f('d.vrmxa'), '--json')).persona;
-    assert.deepEqual(hana.allowed_expressions, ['happy', 'relaxed', 'surprised']);
-    assert.equal(hana.rest_expression, 'relaxed');
+    assert.deepEqual(hana.allowed_expressions, ['happy', 'default', 'scared']); // earlier names written as states, one for one (VRMXA §10.1, D42)
+    assert.equal(hana.rest_expression, 'default');
     assert.equal(hana.examples.length, 1);
     writeFileSync(f('bad.persona.json'), JSON.stringify({ format: 'vrmxa-persona', version: 1, name: 'Hana', scenario: 'At the cafe.' }));
     assert.equal(run('persona', f('c.vrmxa'), 'import', f('bad.persona.json'), f('x.vrmxa')).status, 1);

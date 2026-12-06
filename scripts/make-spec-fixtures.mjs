@@ -50,6 +50,7 @@ const motion = await import('../src/anim/index.js');
 const { hairDesignToItem, measureEdits } = await import('../src/edit/index.js');
 const voices = await import('../src/voice/index.js');
 const { setPersona } = await import('../src/persona/index.js');
+const states = await import('../src/states/index.js');
 const { setDetails, setListing, setSetting } = await import('../src/character/index.js');
 const { checkBundle, checkItem } = await import('../src/checker.js');
 const { dressSpec, renameVrm } = await import('./lib/dress.mjs');
@@ -326,8 +327,8 @@ await voices.setDefaultVoice(full, designed.id);
 // persona, origin and settings (character.sqlite)
 await setPersona(full, {
   name: 'Mira', age: 'mid-twenties', summary: 'A test character for the specification.', description: 'Short, quick, and usually carrying a sword on her back.',
-  personality: 'Curious and plain-spoken.', traits: ['curious', 'plain-spoken'], speech_style: 'Short sentences.', languages: ['en'], rest_expression: 'neutral',
-  allowed_expressions: ['happy', 'angry', 'sad', 'relaxed', 'surprised'], voice_id: designed.id, creator: 'Xocialize LLC', tags: ['fixture'], extensions: { 'x-xocialize.fixture': { travels: true } },
+  personality: 'Curious and plain-spoken.', traits: ['curious', 'plain-spoken'], speech_style: 'Short sentences.', languages: ['en'], rest_expression: 'default',
+  allowed_expressions: ['happy', 'angry', 'sad', 'love', 'scared'], voice_id: designed.id, creator: 'Xocialize LLC', tags: ['fixture'], extensions: { 'x-xocialize.fixture': { travels: true } },
   examples: [{ user: 'Where are you going?', character: 'North. Coming?' }, { user: 'Is that sword heavy?', character: 'Less than it looks.' }],
 });
 await setListing(full, { url: 'https://example.com/characters/mira', marketplace: 'Example Market', listing_id: 'CH-0001' });
@@ -338,6 +339,19 @@ await setDetails(full, {
   licenseUrl: 'https://vrm.dev/licenses/1.0/', avatarPermission: 'onlySeparatelyLicensedPerson', commercialUsage: 'personalProfit', creditNotation: 'required', allowRedistribution: true, modification: 'allowModification',
   allowExcessivelyViolentUsage: false, allowExcessivelySexualUsage: false, allowPoliticalOrReligiousUsage: false, allowAntisocialOrHateUsage: false,
 });
+// expression states (VRMXA §6.4, D42): angry with its mouth and two bands, the high one with eye art of its own in the
+// state's folder; love with the heart eyes and the blush; confused with a face of its own. avatar.vrm then carries
+// confused, love and scared as custom expressions.
+const glare = png(1024, 512, (x, y) => {
+  const d = Math.min(...[[766, 260], [258, 260]].map(([cx, cy]) => ((x - cx) / 112) ** 2 + ((y - cy) / 126) ** 2));
+  return d < 0.12 ? [20, 0, 0, 255] : d < 1 ? [170, 20, 30, 255] : [0, 0, 0, 0];
+});
+await states.setState(full, 'angry', {
+  mouth: 'scowl', voice: { label: 'angry', style: 'serious' },
+  bands: { low: { eyes: 'squint', mouth: null }, high: { eyes: { baked: { iris: '$glare' }, hide: ['highlight'] }, voice: { label: 'angry', intensity: 1 } } },
+}, { textures: { $glare: glare } });
+await states.setState(full, 'love', { eyes: 'smitten', blush: 0.8, voice: { style: 'warm' } });
+await states.setState(full, 'confused', { face: { expressions: { neutral: 1 }, morphs: { BRW_Sorrow: 0.6, MTH_Small: 0.2 } }, eyes: 'confused', mouth: 'pout' });
 setDocument(full, 'measurements', await measureEdits(specBytes, editsDoc));
 await closet.redrawAvatar(full, { spec: specBytes });
 write('characters/full.vrmxa', await writeBundle(full));
@@ -542,6 +556,17 @@ await voiceFault('voice-made-with-local-path.vrmxa', (v) => { v.madeWith[0].mode
   write('invalid/skin-picture-missing.vrmxa', await packed(skinBundle(skin, false)));
   bad('skin-picture-missing.vrmxa', { rule: 'every picture a layer names is in the bundle', section: 'VRMXA §6.0, D37', codes: ['layers.file'], spec: ['layers.file'] });
 }
+// -- expression states (VRMXA §6.4)
+{
+  const b = control();
+  await states.setState(b, 'love', { eyes: 'smitten', blush: 0.8 });
+  write('invalid/state-names-unknown-eyes.vrmxa', await packed(b));
+  bad('state-names-unknown-eyes.vrmxa', { rule: 'the eye and mouth states a state names are in eyes.json and mouth.json', section: 'VRMXA §6.4', codes: ['state.part'], spec: ['state.part'] });
+  const b2 = control();
+  await states.setState(b2, 'love', { blush: 0.8 });
+  write('invalid/state-under-other-name.vrmxa', await rewrite(await packed(b2), states.statePath('love'), (d) => { d.state = 'angry'; }));
+  bad('state-under-other-name.vrmxa', { rule: 'a state document is listed, and kept, under its own state\'s name', section: 'VRMXA §6.4', codes: ['state.name'], spec: ['state.name'] });
+}
 // -- the database (VRMXA §3.5, §12): checked by readers that open SQLite
 {
   const fe = entriesOf(fullBytes);
@@ -645,7 +670,7 @@ const expectedOf = async (rel, bytes) => {
 };
 const VALID = {
   'characters/minimal.vrmxa': { what: 'the least a bundle holds: manifest, avatar.vrm (Spec, named "Minimal"), thumbnail. No sections, no database', covers: 'VRMXA §3.3, §4, §5.2, D2, D30' },
-  'characters/full.vrmxa': { what: '"Mira", every section: the edit document (face, body, drawn hair), measurements of the edited body, eye states over the six eye targets (fill, mask, image layers; confused hiding the highlight; squint made from default; smitten, of kind love, given as a finished texture alone), skin layers (a tone on both skin textures, a mark on the body); avatar.vrm carries the default eye set and the layered skin, flattened (§6.0), mouth states (offsets with layers and a baked lip patch recording the skin it was flattened over; shapes), pictures in appearance/layers/ and appearance/baked/, a closet of eight items with a Spec-fitted top and trousers, boots with lift, a sword stowed, a hair piece, fine-tuning, two outfits, a staff that brought its set and clip, a restricted hat as a spare; animations with a corrected clip, its edit document and groundedFor; a designed voice with madeWith and its clip\'s word timings, and a real-person stand-in with recorded consent; persona, examples, origin and a setting in character.sqlite; details and permissions in avatar.vrm, with every worn piece\'s licence in extras.vrmxaPieces', covers: 'VRMXA §3–§12, D37; CLOSET.md C1–C8; EDITS v7; FITTING §4.5' },
+  'characters/full.vrmxa': { what: '"Mira", every section: the edit document (face, body, drawn hair), measurements of the edited body, eye states over the six eye targets (fill, mask, image layers; confused hiding the highlight; squint made from default; smitten, of kind love, given as a finished texture alone), skin layers (a tone on both skin textures, a mark on the body); avatar.vrm carries the default eye set and the layered skin, flattened (§6.0), mouth states (offsets with layers and a baked lip patch recording the skin it was flattened over; shapes), pictures in appearance/layers/ and appearance/baked/, a closet of eight items with a Spec-fitted top and trousers, boots with lift, a sword stowed, a hair piece, fine-tuning, two outfits, a staff that brought its set and clip, a restricted hat as a spare; animations with a corrected clip, its edit document and groundedFor; a designed voice with madeWith and its clip\'s word timings, and a real-person stand-in with recorded consent; expression states (angry with its mouth and bands, eye art of its own in its folder for the high band, love with the heart eyes and the blush, confused with a face of its own), written into avatar.vrm with scared as VRM custom expressions; persona in state names, examples, origin and a setting in character.sqlite; details and permissions in avatar.vrm, with every worn piece\'s licence in extras.vrmxaPieces', covers: 'VRMXA §3–§12, D37, D42; CLOSET.md C1–C8; EDITS v7; FITTING §4.5' },
   'items/worn-skinned.vrmxw': { what: 'a worn, skinned top: MToon with a texture, a ribbon on three bones of its own with a spring and a collider, a thumbnail, a listing', covers: 'VRMXW §5.3, §5.5, §11' },
   'items/pinned.vrmxw': { what: 'a hat pinned to the head', covers: 'VRMXW §5.4, §8' },
   'items/states-pinned.vrmxw': { what: 'a sword with two states: held in the right hand, stowed on the upper chest with a matrix; state tags', covers: 'VRMXW §8' },

@@ -19,6 +19,7 @@ import { writeFineTuning } from '../closet/fit.js';
 import { headFollowPlan, writeHeadFollow } from './headFollow.js';
 import { decodePng, encodePng } from './png.js';
 import { paintBlush, overlayColour, hairStrandTexture } from './pixels.js';
+import { writeStateExpressions } from '../states/index.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
 
@@ -188,11 +189,14 @@ function repaint(json, state, matIndex, paint, cache) {
  *   (layers/documents.js layerTextures: the default eye set and the skin, VRMXA §6.0). Each replaces the image its
  *   material's base colour uses, and the MToon shade multiply follows where it used the same image. The blush is
  *   painted over them.
+ * opts.states: the expression states' documents ({ [state]: doc }, VRMXA §6.4). Each state's face is written as its VRM
+ *   expression: `confused`, `love` and `scared` always (from their documents, else §6.4's table), a preset only when its
+ *   state's document gives a face. Made of the base's own expressions, as it came.
  * opts.fit(json, bin, { body, bones, lift }) → { bin, report }: called once the items are merged and before the
  *   body is written in, so Spec-fit (fit/index.js fitMerged) can give the Spec-fitted items their place on this
  *   body in Spec's bind space; the body bake then carries them there. Its report is returned as `fit`.
  */
-export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, pieces = null, meta = null, metaMode = 'merge', bodyOnly = false, fit = null, textures = null } = {}) {
+export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, pieces = null, meta = null, metaMode = 'merge', bodyOnly = false, fit = null, textures = null, states = {} } = {}) {
   const parsed = parseGlb(specBytes);
   const json = JSON.parse(JSON.stringify(parsed.json));
   const state = { bin: parsed.bin.slice() };
@@ -267,6 +271,8 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
       delete m.emissiveTexture; // an exported file's emission texture is often black and would cancel it (EDITS.md §3.2)
     }
     applyPatches(json, facePatches(json, face, leftIris));
+    // the expression states' faces (VRMXA §6.4, D42; rule 8 of §2), made of the base's expressions as it came
+    writeStateExpressions(json, parsed.json, states || {});
   }
   const vm = json.extensions?.VRMC_vrm?.meta;
   if (vm && meta && metaMode === 'replace') {

@@ -8,14 +8,53 @@
 import { isPlainObject, newUuid, nowIso } from '../bytes.js';
 import { databaseData, writeDatabase } from '../character/details.js';
 import { memoryKeyProblem, memoryProblems } from './memory.js';
+import { STATES, stateName } from '../states/index.js';
 
 export const PERSONA_FORMAT = 'vrmxa-persona';
 export const PERSONA_FIELDS = Object.freeze(['name', 'age', 'summary', 'description', 'personality', 'traits', 'speech_style', 'languages',
   'rest_expression', 'allowed_expressions', 'voice_id', 'creator', 'tags', 'extensions']);
 const LISTS = ['traits', 'languages', 'allowed_expressions', 'tags'];
-/** VRM 1.0's five emotion presets, which Spec has (§10.1 "Emotion vocabulary"); plus neutral for the face at rest. */
-export const EMOTIONS = Object.freeze(['happy', 'angry', 'sad', 'relaxed', 'surprised']);
-export const REST_EXPRESSIONS = Object.freeze(['neutral', ...EMOTIONS]);
+/**
+ * The states a reply may carry (§10.1 "Emotion vocabulary", D42): the seven expression states of §6.4, `default`
+ * always allowed. The mood at rest is one of the seven too. Earlier names (`neutral`, `relaxed`, `surprised`) are
+ * read as states and written as state names.
+ */
+export const EMOTIONS = Object.freeze(STATES.filter((s) => s !== 'default'));
+export const REST_EXPRESSIONS = STATES;
+/** The database's schema 1 default list (§12): read as every state (D42i). */
+const OLD_DEFAULT_LIST = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
+
+const isOldDefault = (list) => list.length === OLD_DEFAULT_LIST.length && OLD_DEFAULT_LIST.every((x) => list.includes(x));
+
+/** A list of expression names as state names, `default` left out (it is always allowed), each once, in §6.4's order. */
+function stateList(list) {
+  if (!Array.isArray(list)) return [];
+  if (isOldDefault(list)) return [...EMOTIONS];
+  const set = new Set(list.map(stateName).filter((x) => x && x !== 'default'));
+  return EMOTIONS.filter((x) => set.has(x));
+}
+
+/**
+ * The list as it is written (§10.1): each name as its state, once, in the order given. The database's old default list
+ * is written back as it is, so the reading of it (D42i, proposed) stays a reader's choice and nothing is lost.
+ */
+function writtenList(list) {
+  if (!Array.isArray(list)) return [];
+  if (isOldDefault(list)) return [...list];
+  return [...new Set(list.map(stateName).filter(Boolean))];
+}
+
+/**
+ * The persona's mood at rest and the states a reply may carry, as state names (§10.1, D42): earlier names read as
+ * states, the database's old default list as every state, `default` always among the allowed.
+ * → { rest, allowed: [state] }
+ */
+export function personaStates(persona) {
+  const rest = stateName(persona?.rest_expression) ?? 'default';
+  const list = persona?.allowed_expressions;
+  const allowed = Array.isArray(list) ? ['default', ...stateList(list)] : [...STATES];
+  return { rest, allowed };
+}
 
 /** App-side words a persona patch may try to carry (§10.2), and where they belong instead. */
 const APP_SIDE = {
@@ -72,8 +111,8 @@ export function personaProblems(patch) {
     if (!PERSONA_FIELDS.includes(k)) { P.push(`"${k}" is not a field of the core persona (VRMXA §10.1)`); continue; }
     if (k === 'name' && !(typeof v === 'string' && v.trim())) P.push('the persona needs a name');
     if (LISTS.includes(k) && v != null && !(Array.isArray(v) && v.every((x) => typeof x === 'string'))) P.push(`${k} must be a list of text`);
-    if (k === 'allowed_expressions' && Array.isArray(v)) for (const e of v) if (!EMOTIONS.includes(e)) P.push(`"${e}" is not one of VRM's five emotions (${EMOTIONS.join(', ')})`);
-    if (k === 'rest_expression' && v != null && !REST_EXPRESSIONS.includes(v)) P.push(`the face at rest must be one of ${REST_EXPRESSIONS.join(', ')}`);
+    if (k === 'allowed_expressions' && Array.isArray(v)) for (const e of v) if (!stateName(e)) P.push(`"${e}" is not one of the expression states (${STATES.join(', ')}; VRMXA §6.4)`);
+    if (k === 'rest_expression' && v != null && !stateName(v)) P.push(`the mood at rest must be one of the expression states (${STATES.join(', ')}; VRMXA §6.4)`);
     if (k === 'extensions' && v != null) {
       if (!isPlainObject(v)) P.push('extensions must be an object');
       else P.push(...memoryProblems(v));
@@ -99,9 +138,10 @@ export async function setPersona(bundle, patch, { now = nowIso(), defaultName = 
   for (const f of PERSONA_FIELDS) {
     if (!(f in patch)) continue;
     const v = patch[f];
-    if (LISTS.includes(f)) row[f] = JSON.stringify(v ?? []);
+    if (f === 'allowed_expressions') row[f] = JSON.stringify(v == null ? [] : writtenList(v)); // written as state names (§10.1)
+    else if (LISTS.includes(f)) row[f] = JSON.stringify(v ?? []);
     else if (f === 'extensions') row[f] = JSON.stringify(v ?? {});
-    else if (f === 'rest_expression') row[f] = v ?? 'neutral';
+    else if (f === 'rest_expression') row[f] = stateName(v) ?? 'default';
     else row[f] = str(v);
   }
   if (!row.name) fail('persona.name', 'the persona needs a name');

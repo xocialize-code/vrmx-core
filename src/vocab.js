@@ -82,7 +82,8 @@ export const SPECIES_RE = /^(human|x-[a-z0-9-]+\.[a-z0-9-]+)$/;
 /** Animation slots of VRMXA §8.2, the starting vocabulary. */
 export const ANIMATION_SLOTS = Object.freeze(['idle', 'walk', 'run', 'jump', 'fall', 'land', 'sit', 'sitIdle', 'stand',
   'talk', 'listen', 'think', 'greet', 'nod', 'shake', 'shrug', 'point', 'laugh', 'bow', 'clap',
-  'emote.happy', 'emote.angry', 'emote.sad', 'emote.relaxed', 'emote.surprised', 'equip', 'unequip', 'use']);
+  'emote.happy', 'emote.angry', 'emote.sad', 'emote.relaxed', 'emote.surprised',
+  'emote.confused', 'emote.love', 'emote.scared', 'equip', 'unequip', 'use']);
 export const VENDOR_NAME_RE = /^x-[a-z0-9-]+\.[A-Za-z0-9._-]+$/;
 
 /** The published bases, from the specification's bases.json. */
