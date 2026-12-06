@@ -81,7 +81,7 @@ The closet (phase 3):
 | A change that leaves the look alone keeps `avatar.vrm` current; one that changes it is reported stale until redrawn | `test/closet.test.mjs` |
 | No change on Spec: a worn item in `avatar.vrm` is where its model puts it (under 1 µm) | `test/closet-fit.test.mjs` |
 | Bones: a top rises with the chest at Height +1, a hat with the head; shoes raise every bone by their lift; states place a pinned item; fine-tuning is written into `avatar.vrm` and never into the item; inner layers first | `test/closet-fit.test.mjs` |
-| The live view's fine-tuning equals the bake's | `test/closet-fit.test.mjs` (the formula on the marked centre against the baked vertices) |
+| The live view's fine-tuning equals the bake's | `test/closet-fit.test.mjs` (the formula on the marked centre against the baked vertices); `test/head-follow.test.mjs` (with a turn, on a reshaped head: the hair's fine-tuning written after its head follow, normals turned) |
 | The hair piece follows the head's shape (VRMXW §7 `head`): on Spec with Face Shape's round head, Width, Depth and Forehead at +1, a cap made 4 mm off the scalp stays within 1.5 mm of 4 mm off the new scalp; its chain joints go where the field takes them, its skin binds it at rest, its collider moves and grows; without a head edit it is written as it was; the live view puts every vertex, joint and the collider where `avatar.vrm` has them, and back. The measured head scan (`measuredHeadField`) moves it within 2 mm of the sliders' own field | `test/head-follow.test.mjs`; on two real hairstyles over 13 head edits, near-scalp hair under the skin went from up to 63 % to under 1 % (vrmx-studio `Docs/plans/AVATAR-EDITOR-SPIKE-1-HAIR-FIT.md`) |
 | `full.vrmxa` redrawn: `avatar.of.closet` is the real hash, no stale warning; springs, colliders and licences carried | `test/closet-fit.test.mjs`; in three-vrm in a browser the saved ribbon swings up to 16.5 cm from rest |
 | `vrmxa closet` runs each operation from the command line | `test/closet-cli.test.mjs` |
@@ -212,7 +212,7 @@ under the head bone), `step(dt)` sways drawn hair, `toHead(point)` for drawing s
 | `closetSnapshot`, `restoreCloset` | for an app's undo |
 | `wornPieces(bundle, { adjust })`, `mergeWorn(spec, pieces)` | what the saved look wears, each piece prepared; Spec with them merged, for a live view |
 | `drawAvatar(bundle, { spec })`, `redrawAvatar(bundle, { spec })` | `avatar.vrm` from the saved look: the edits, the hair and the worn items fitted, in layer order, lifted by the shoes, licences in `extras.vrmxaPieces` |
-| `prepareItemModel(model, manifest, { state, adjust })`, `fitPositions`, `FIT_CONTROLS`, `liftOf`, `methodFor` | the fit's parts: a state applied, the fine-tuning's formula and controls, the shoes' lift, the method used |
+| `prepareItemModel(model, manifest, { state, adjust })`, `fitPositions`, `turnMatrix`, `turnVectors`, `writeFineTuning`, `FIT_CONTROLS`, `liftOf`, `methodFor` | the fit's parts: a state applied, the fine-tuning's formula and controls (with the turn, `tilt`, `turn`, `lean`: VRMXA §7.5, D41), the shoes' lift, the method used |
 
 Every operation takes `{ canFit: false }` for an app that can't fit (the look-changing ones are then
 refused, `CLOSET.md` §3) and `{ redraw: { spec } }` to redraw `avatar.vrm` in the same step. A refusal is a

@@ -37,7 +37,7 @@ const licence = (item, state) => {
  * What the saved look wears, each piece prepared for wearing (prepareItemModel): the hair piece and
  * the worn items in layer order (inner first, FITTING.md §5.5; worn order among equals).
  * opts.adjust: false leaves the fine-tuning out (for a live view that applies it itself).
- * → { hair: { model, humanBones, prepared, item } | null, items: [{ id, prepared, item, entry, specFit }],
+ * → { hair: { model, humanBones, prepared, item, id, adjust (its fine-tuning, for the bake to write) } | null, items: [{ id, prepared, item, entry, specFit }],
  *     lift, pieces: [licence records], methods: { id: method } }
  */
 export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = true } = {}) {
@@ -47,8 +47,9 @@ export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = t
   if (closet.hair != null) {
     const e = closet.items.find((x) => x.id === closet.hair);
     const item = await itemOf(bundle, closet.hair);
-    const prepared = prepareItemModel(item.entries.get(item.manifest.model?.file || 'model.glb'), item.manifest, { adjust: adjust ? e?.fitting?.adjust : null });
-    hair = { model: buildGlb(prepared.json, prepared.bin), humanBones: prepared.humanBones, prepared, item };
+    // its fine-tuning is written by the bake after the head follow (VRMXA §7.5: after the automatic fit)
+    const prepared = prepareItemModel(item.entries.get(item.manifest.model?.file || 'model.glb'), item.manifest);
+    hair = { model: buildGlb(prepared.json, prepared.bin), humanBones: prepared.humanBones, prepared, item, id: closet.hair, adjust: adjust ? e?.fitting?.adjust || null : null };
     pieces.push(licence(item));
     methods[closet.hair] = prepared.method;
   }
@@ -102,7 +103,7 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   const fitItems = w.items.map((x) => ({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null }));
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
-    hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones } : null,
+    hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,
     items: w.items.map((x) => x.prepared),
     lift: w.lift,
     pieces: w.pieces,

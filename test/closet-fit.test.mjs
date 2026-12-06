@@ -7,7 +7,7 @@ import { createBundle, readBundle, writeBundle, checkBundle, readItem, writeItem
 import { newEdits, setEdits, bakeAvatar } from '../src/edit/index.js';
 import { worldMatrix, parents } from '../src/math.js';
 import {
-  addItem, putOn, setState, setFitting, closetOf, prepareItemModel, fitPositions, drawAvatar, redrawAvatar, wornPieces, mergeWorn, decompose,
+  addItem, putOn, setState, setFitting, closetOf, prepareItemModel, fitPositions, turnMatrix, turnVectors, drawAvatar, redrawAvatar, wornPieces, mergeWorn, decompose,
 } from '../src/closet/index.js';
 import { fixture, specVrm, noSpec, codes } from './helpers.mjs';
 
@@ -56,6 +56,34 @@ test('the fine-tuning formula', () => {
   // a move in the model's space is turned into a rotated mesh's space
   const turned = fitPositions([0, 0, 0], null, { up: 0.01 }, [0, 0, 0], [0, -1, 0, 1, 0, 0, 0, 0, 1]);
   assert.ok(Math.abs(turned[0] - 0.01) < 1e-9 && Math.abs(turned[1]) < 1e-9);
+  // the turn (VRMXA §7.5): about the centre, after the size, before the move; tilt about X, turn about Y, lean about Z
+  assert.deepEqual(Array.from(fitPositions([0, 1, 1], null, { tilt: 90 }, [0, 0, 0])), Array.from(fitPositions([0, 1, 1], null, { tilt: 10 }, [0, 0, 0])), 'clamped to 10°');
+  const r10 = turnMatrix({ tilt: 10 });
+  const up = [r10[3], r10[4], r10[5]]; // +Y turned by a tilt: toward +Z (forward)
+  assert.ok(up[2] > 0.17 && up[2] < 0.18 && Math.abs(up[0]) < 1e-12);
+  const yaw = turnMatrix({ turn: 10 }); // +Z toward +X (the character's left)
+  assert.ok(yaw[6] > 0.17 && yaw[6] < 0.18);
+  const roll = turnMatrix({ lean: 10 }); // +Y toward −X (the character's right)
+  assert.ok(roll[3] < -0.17 && roll[3] > -0.18);
+  // composed: R = Ry · Rx · Rz, about the centre, then the move
+  const a = { tilt: 5, turn: -7, lean: 3, size: 1.1, up: 0.01 };
+  const R = turnMatrix(a);
+  const c = [0.1, 1.5, 0], p = [0.2, 1.7, 0.05];
+  const q = [0, 1, 2].map((k) => (p[k] - c[k]) * 1.1);
+  const exp2 = [0, 1, 2].map((k) => c[k] + R[k] * q[0] + R[3 + k] * q[1] + R[6 + k] * q[2] + (k === 1 ? 0.01 : 0));
+  const got = fitPositions(p, null, a, c);
+  exp2.forEach((v, k) => assert.ok(Math.abs(got[k] - v) < 1e-6));
+  // normals and deltas turn; without a turn there is nothing to turn
+  const n = turnVectors([0, 1, 0], { tilt: 10 });
+  assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6 && n[2] > 0.17);
+  assert.equal(turnVectors([0, 1, 0], { up: 0.01 }), null);
+  // under a rotated bone, the turn in the mesh's space is the same turn: B · R · B⁻¹
+  const B = [0, -1, 0, 1, 0, 0, 0, 0, 1];
+  const local = fitPositions([0, 0, 0.1], null, { turn: 10 }, [0, 0, 0], B);
+  const world = fitPositions([0, 0, 0.1], null, { turn: 10 }, [0, 0, 0]);
+  // B takes model space into mesh space: the local result is B · the world one
+  const bw = [0, 1, 2].map((k) => B[k] * world[0] + B[3 + k] * world[1] + B[6 + k] * world[2]);
+  bw.forEach((v, k) => assert.ok(Math.abs(local[k] - v) < 1e-9));
   const d = decompose([0.7071068, 0.7071068, 0, 0, -0.7071068, 0.7071068, 0, 0, 0, 0, 1, 0, 0.12, 0.05, -0.16, 1]);
   assert.deepEqual(d.translation, [0.12, 0.05, -0.16]);
   assert.ok(Math.abs(d.rotation[2] - Math.sin(Math.PI / 8)) < 1e-6);
@@ -91,6 +119,25 @@ test('bones: a worn top follows the edited body; a pinned hat follows its bone (
   const hatY = (j) => worldMatrix(j.nodes, hatNode(j), parents(j.nodes))[13];
   const headRise = boneY(tall.json, 'head') - boneY(plain.json, 'head');
   assert.ok(Math.abs((hatY(tall.json) - hatY(plain.json)) - headRise) < 1e-4);
+});
+
+test('a turn in the fine-tuning turns the item\'s normals in avatar.vrm too (VRMXA §7.5)', { skip: noSpec }, async () => {
+  const spec = specVrm();
+  const b = await dressed(spec, [[TOP]]);
+  const normalsOf = (g) => {
+    const out = [];
+    for (const { n } of meshOf(g.json, TOP_ID)) for (const p of g.json.meshes[n.mesh].primitives) if (p.attributes.NORMAL != null) out.push(...readAccessor(g.json, g.bin, p.attributes.NORMAL));
+    return out;
+  };
+  const before = normalsOf(parseGlb((await drawAvatar(b, { spec })).bytes));
+  assert.ok(before.length > 0, 'the top has normals');
+  const adjust = { tilt: 8, turn: -5 };
+  await setFitting(b, TOP_ID, { adjust });
+  const after = normalsOf(parseGlb((await drawAvatar(b, { spec })).bytes));
+  const want = turnVectors(before, adjust);
+  let worst = 0;
+  for (let i = 0; i < after.length; i++) worst = Math.max(worst, Math.abs(after[i] - want[i]));
+  assert.ok(worst < 1e-5, `every normal turned (worst ${worst})`);
 });
 
 test('fine-tuning is written into avatar.vrm, never into the item (CLO-7)', { skip: noSpec }, async () => {

@@ -21,7 +21,7 @@ import { smoothStroke, strandMesh, paramOf } from '../hairDesign.js';
 import { paintBlush, overlayColour, hairStrandTexture } from '../pixels.js';
 import { HAIR_MARK } from '../merge.js';
 import { readAccessor } from '../../glb.js';
-import { fitPositions, adjustEdited } from '../../closet/fit.js';
+import { fitPositions, turnVectors, adjustEdited } from '../../closet/fit.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
 const BODY_SKIN = /(^|_)Body_\d+_SKIN/i;
@@ -88,6 +88,7 @@ export function createLiveEdits(vrm, data) {
   const fitOrig = new WeakMap(); // geometry → its positions as merged, before the fine-tuning
   const specBase = new WeakMap(); // geometry → its positions as Spec-fit placed them (FITTING.md §5), when it did
   const specOrig = new WeakMap(); // geometry → { normal, morphs } as merged, to go back to
+  const normalBase = new WeakMap(); // geometry → its normals before the fine-tuning's turn (as merged, or as Spec-fit made them)
   const usedOf = new Map(); // "mesh/prim" → the file's vertex of each geometry vertex (three-vrm drops unused ones, in order)
   let lastAdjusts = {};
   // a mesh's primitive in the file and the file's vertex of each of its geometry's vertices: three-vrm drops
@@ -672,9 +673,18 @@ export function createLiveEdits(vrm, data) {
         if (!fitOrig.has(o.geometry)) fitOrig.set(o.geometry, attr.array.slice());
         const orig = specBase.get(o.geometry) || fitOrig.get(o.geometry);
         const adjust = adjusts[f.item];
-        const next = adjust && adjustEdited(adjust) ? fitPositions(orig, o.geometry.attributes.normal?.array || null, adjust, f.centre, f.basis || null) : orig;
+        const na = o.geometry.attributes.normal;
+        if (na && !normalBase.has(o.geometry)) normalBase.set(o.geometry, na.array.slice());
+        const nb = na ? normalBase.get(o.geometry) : null;
+        const next = adjust && adjustEdited(adjust) ? fitPositions(orig, nb, adjust, f.centre, f.basis || null) : orig;
         attr.array.set(next);
         attr.needsUpdate = true;
+        // a turn turns the normals; without one they are as they were (VRMXA §7.5). Morph deltas are not turned here.
+        if (nb) {
+          const turned = adjust && adjustEdited(adjust) ? turnVectors(nb, adjust, f.basis || null) : null;
+          na.array.set(turned || nb);
+          na.needsUpdate = true;
+        }
         o.geometry.computeBoundingSphere();
       });
     },
@@ -700,7 +710,7 @@ export function createLiveEdits(vrm, data) {
         const orig = specOrig.get(g);
         if (!e) {
           specBase.delete(g);
-          if (orig.normal) { g.attributes.normal.array.set(orig.normal); g.attributes.normal.needsUpdate = true; }
+          if (orig.normal) { g.attributes.normal.array.set(orig.normal); g.attributes.normal.needsUpdate = true; normalBase.set(g, orig.normal.slice()); }
           (g.morphAttributes?.position || []).forEach((a, k) => { a.array.set(orig.morphs[k]); a.needsUpdate = true; });
           ownWeights(o);
           return;
@@ -709,7 +719,7 @@ export function createLiveEdits(vrm, data) {
         if (o.isSkinnedMesh && e.skin) bodyWeightsOn(o, e.skin, used); else ownWeights(o);
         const take = (src) => { const out = new Float32Array(used.length * 3); for (let k = 0; k < used.length; k++) { out[k * 3] = src[used[k] * 3]; out[k * 3 + 1] = src[used[k] * 3 + 1]; out[k * 3 + 2] = src[used[k] * 3 + 2]; } return out; };
         specBase.set(g, take(e.pos));
-        if (e.normals && g.attributes.normal) { g.attributes.normal.array.set(take(e.normals)); g.attributes.normal.needsUpdate = true; }
+        if (e.normals && g.attributes.normal) { g.attributes.normal.array.set(take(e.normals)); g.attributes.normal.needsUpdate = true; normalBase.set(g, take(e.normals)); }
         (prim.targets || []).forEach((t, k) => {
           const d = e.targets?.get?.(t.POSITION);
           const a = g.morphAttributes?.position?.[k];

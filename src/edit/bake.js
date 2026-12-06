@@ -15,6 +15,7 @@ import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, app
 import { hairDesignMesh, paramOf } from './hairDesign.js';
 import { mergeItemModel, HAIR_MARK } from './merge.js';
 import { headField } from './headShape.js';
+import { writeFineTuning } from '../closet/fit.js';
 import { headFollowPlan, writeHeadFollow } from './headFollow.js';
 import { decodePng, encodePng } from './png.js';
 import { paintBlush, overlayColour, hairStrandTexture } from './pixels.js';
@@ -174,7 +175,9 @@ function repaint(json, state, matIndex, paint, cache) {
 
 /**
  * Spec (bytes) + an edit document + a hair piece → { bytes (a VRM 1.0), ignored, refused, hairMaterials }.
- * opts.hair: { model (model.glb bytes), humanBones (the item manifest's rig.humanBones) } or null.
+ * opts.hair: { model (model.glb bytes), humanBones (the item manifest's rig.humanBones), id, adjust } or null; `adjust`
+ *   (VRMXA §7.5, the character's fine-tuning of the piece, its meshes marked by prepareItemModel with `id`) is written
+ *   after the head follow, as the hand adjustments come after the automatic fit.
  * opts.meta: fields of VRMC_vrm.meta to set (the character's own name, authors …; VRMXA §5.3). opts.metaMode 'replace'
  *   makes them the whole meta (Spec's thumbnail picture kept); 'merge' (default) sets them over Spec's.
  * opts.items: worn items prepared by closet/fit.js prepareItemModel ({ json, bin, humanBones }), inner first.
@@ -236,6 +239,8 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
     const field = headField(lm.head, face);
     if (field) state.bin = writeHeadFollow(json, state.bin, headFollowPlan(json, state.bin, field), (b, bytes, target) => appendView(json, b, bytes, target));
   }
+  // its fine-tuning after that (VRMXA §7.5), as the live view applies it (live.js fit)
+  if (!bodyOnly && hair?.model && hair.id != null && hair.adjust) state.bin = writeFineTuning(json, state.bin, { [hair.id]: hair.adjust }, { only: new Set([hair.id]) });
   state.bin = reshapeFace(json, state.bin, face, lm);
   if (bodyEdited(edits.body) || Math.abs((face.bones.iris ?? 1) - 1) > 1e-4 || raise) {
     if (state.bin.byteOffset !== 0 || state.bin.byteLength !== state.bin.buffer.byteLength) state.bin = state.bin.slice();

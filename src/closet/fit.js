@@ -25,8 +25,9 @@
 // fitted shape (CLO-8). `fitting.auto` and `fitting.rule` are kept and reported, and have no effect on
 // the bones method (they steer Spec-fit).
 //
-// The fine-tuning controls: five, with p' = centre + (p + normal · loose − centre) · size +
-// (−right, up, forward). The centre is the middle of the item's meshes as worn (after its state is applied), in the model's
+// The fine-tuning controls: eight, with p' = centre + R · ((p + normal · loose − centre) · size) +
+// (−right, up, forward), R the turn (tilt about X, then turn about Y, lean about Z: R = Ry · Rx · Rz, VRMXA §7.5),
+// which also turns the normals and the morph deltas. The centre is the middle of the item's meshes as worn (after its state is applied), in the model's
 // space, and each mesh is moved in that space even when it hangs under a bone, so a pinned sword moves
 // as a skinned top does. On a Spec-fitted item the anchor is the merge by humanoid role
 // (`mergeItemModel`) followed by the body bake: no donor scale (items are on Spec), no footwear span
@@ -44,6 +45,11 @@ export const FIT_CONTROLS = Object.freeze([
   { key: 'up', label: 'Up / Down', min: -0.03, max: 0.03, step: 0.001, def: 0, unit: 'mm', show: 1000 },
   { key: 'forward', label: 'Forward / Back', min: -0.03, max: 0.03, step: 0.001, def: 0, unit: 'mm', show: 1000 },
   { key: 'right', label: 'Left / Right', min: -0.03, max: 0.03, step: 0.001, def: 0, unit: 'mm', show: 1000 },
+  // the turn, in degrees, right-handed about the model's axes (VRMXA §7.5): kept small, as the item's chain joints and
+  // colliders are not turned with its meshes
+  { key: 'tilt', label: 'Tilt', min: -10, max: 10, step: 0.1, def: 0, unit: '°', show: 1 },
+  { key: 'turn', label: 'Turn', min: -10, max: 10, step: 0.1, def: 0, unit: '°', show: 1 },
+  { key: 'lean', label: 'Lean', min: -10, max: 10, step: 0.1, def: 0, unit: '°', show: 1 },
 ]);
 const BY_KEY = Object.fromEntries(FIT_CONTROLS.map((c) => [c.key, c]));
 export const EASES = Object.freeze(['fitted', 'relaxed']);
@@ -98,8 +104,52 @@ export function cleanFitting(src) {
   return { fitting: Object.keys(out).length ? out : null, problems };
 }
 
+// 3×3 column-major helpers
+const mul3 = (a, b) => [0, 1, 2].flatMap((c) => [0, 1, 2].map((r) => a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2]));
+function inv3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!det) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  // column-major in, column-major out: the adjugate's transpose over the determinant
+  return [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map((v) => v / det);
+}
+
 /**
- * The fitted positions (a new Float32Array): p' = centre + (p + n · loose − centre) · size + move.
+ * The fine-tuning's turn as a 3×3 (column-major), or null when it turns nothing: tilt about X, then turn about Y, lean
+ * about Z (R = Ry · Rx · Rz), each right-handed in the model's space, in degrees. With a basis (a mesh under a rotated
+ * bone, as in fitPositions) the same turn in that mesh's space: B · R · B⁻¹.
+ */
+export function turnMatrix(adjust, basis = null) {
+  const deg = Math.PI / 180;
+  const x = adjustValue(adjust, 'tilt') * deg, y = adjustValue(adjust, 'turn') * deg, z = adjustValue(adjust, 'lean') * deg;
+  if (Math.abs(x) < 1e-12 && Math.abs(y) < 1e-12 && Math.abs(z) < 1e-12) return null;
+  const rx = [1, 0, 0, 0, Math.cos(x), Math.sin(x), 0, -Math.sin(x), Math.cos(x)];
+  const ry = [Math.cos(y), 0, -Math.sin(y), 0, 1, 0, Math.sin(y), 0, Math.cos(y)];
+  const rz = [Math.cos(z), Math.sin(z), 0, -Math.sin(z), Math.cos(z), 0, 0, 0, 1];
+  const r = mul3(ry, mul3(rx, rz));
+  return basis ? mul3(basis, mul3(r, inv3(basis))) : r;
+}
+
+/**
+ * Vectors turned by the fine-tuning (a new Float32Array; directions such as normals come back unit length when
+ * `unit`), or null when the adjust turns nothing: for normals and morph deltas, which the other controls leave.
+ */
+export function turnVectors(vectors, adjust, basis = null, { unit = true, scale = 1 } = {}) {
+  const r = turnMatrix(adjust, basis);
+  if (!r) return null;
+  const out = new Float32Array(vectors.length);
+  for (let i = 0; i < vectors.length; i += 3) {
+    const x = vectors[i], y = vectors[i + 1], z = vectors[i + 2];
+    let a = r[0] * x + r[3] * y + r[6] * z, b = r[1] * x + r[4] * y + r[7] * z, c = r[2] * x + r[5] * y + r[8] * z;
+    if (unit) { const l = Math.hypot(a, b, c) || 1; a /= l; b /= l; c /= l; }
+    out[i] = a * scale; out[i + 1] = b * scale; out[i + 2] = c * scale;
+  }
+  return out;
+}
+
+/**
+ * The fitted positions (a new Float32Array): p' = centre + R · ((p + n · loose − centre) · size) + move.
  * pos / normals: x, y, z triples; centre: the item's middle in the same space; basis (optional): the
  * 3×3 (column-major) that takes a move in the model's space into this mesh's space, for a mesh under a
  * rotated bone. The model's space is VRM 1.0's: +Y up, +Z forward, +X the character's left, so
@@ -110,11 +160,15 @@ export function fitPositions(pos, normals, adjust, centre, basis = null) {
   const loose = adjustValue(adjust, 'loose'), size = adjustValue(adjust, 'size');
   let move = [-adjustValue(adjust, 'right'), adjustValue(adjust, 'up'), adjustValue(adjust, 'forward')];
   if (basis) move = [0, 1, 2].map((r) => basis[r] * move[0] + basis[3 + r] * move[1] + basis[6 + r] * move[2]);
+  const r = turnMatrix(adjust, basis);
+  const q = [0, 0, 0];
   for (let i = 0; i < pos.length; i += 3) {
-    for (let a = 0; a < 3; a++) {
-      const p = pos[i + a] + (normals ? normals[i + a] * loose : 0);
-      out[i + a] = centre[a] + (p - centre[a]) * size + move[a];
+    for (let a = 0; a < 3; a++) q[a] = (pos[i + a] + (normals ? normals[i + a] * loose : 0) - centre[a]) * size;
+    if (r) {
+      const x = q[0], y = q[1], z = q[2];
+      q[0] = r[0] * x + r[3] * y + r[6] * z; q[1] = r[1] * x + r[4] * y + r[7] * z; q[2] = r[2] * x + r[5] * y + r[8] * z;
     }
+    for (let a = 0; a < 3; a++) out[i + a] = centre[a] + q[a] + move[a];
   }
   return out;
 }
@@ -250,12 +304,10 @@ export function prepareItemModel(model, manifest, { id = manifest?.id, state = n
   // 4. the fine-tuning's frame: the middle of the shown meshes in the model's space
   const meshes = meshNodes(json);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  const posOf = new Map();
   for (const { i, world } of meshes) {
     for (const p of json.meshes[json.nodes[i].mesh].primitives || []) {
       if (p.attributes?.POSITION == null) continue;
       const pos = readAccessor(json, bin, p.attributes.POSITION);
-      posOf.set(p.attributes.POSITION, pos);
       for (let v = 0; v < pos.length; v += 3) {
         const q = world ? [world[0] * pos[v] + world[4] * pos[v + 1] + world[8] * pos[v + 2] + world[12], world[1] * pos[v] + world[5] * pos[v + 1] + world[9] * pos[v + 2] + world[13], world[2] * pos[v] + world[6] * pos[v + 1] + world[10] * pos[v + 2] + world[14]] : [pos[v], pos[v + 1], pos[v + 2]];
         for (let a = 0; a < 3; a++) { if (q[a] < lo[a]) lo[a] = q[a]; if (q[a] > hi[a]) hi[a] = q[a]; }
@@ -276,32 +328,52 @@ export function prepareItemModel(model, manifest, { id = manifest?.id, state = n
     json.nodes[i].extras = { ...(json.nodes[i].extras || {}), vrmxaFit: { item: id, centre: local.map(r6), ...(basis ? { basis } : {}) } };
   }
 
-  // 5. the fine-tuning itself, written into the model (each POSITION list once)
-  if (adjust && adjustEdited(adjust)) {
-    const done = new Set();
-    for (const { i } of meshes) {
-      const f = json.nodes[i].extras.vrmxaFit;
-      for (const p of json.meshes[json.nodes[i].mesh].primitives || []) {
-        const ai = p.attributes?.POSITION;
-        if (ai == null || done.has(ai)) continue;
-        done.add(ai);
-        const pos = posOf.get(ai) || readAccessor(json, bin, ai);
-        const nrm = p.attributes.NORMAL != null ? readAccessor(json, bin, p.attributes.NORMAL) : null;
-        const np = fitPositions(pos, nrm, adjust, f.centre, f.basis || null);
-        bin = writeVec3(json, bin, ai, np);
-        // morph deltas scale with the size; the other controls move every point alike
-        const size = adjustValue(adjust, 'size');
-        if (Math.abs(size - 1) > 1e-9) for (const t of p.targets || []) {
-          if (t.POSITION == null || done.has(`t${t.POSITION}`)) continue;
-          done.add(`t${t.POSITION}`);
-          const d = readAccessor(json, bin, t.POSITION);
-          bin = writeVec3(json, bin, t.POSITION, Float32Array.from(d, (x) => x * size));
+  // 5. the fine-tuning itself, written into the model
+  if (adjust && adjustEdited(adjust)) bin = writeFineTuning(json, bin, { [id]: adjust });
+  if (json.buffers?.[0]) json.buffers[0].byteLength = bin.length;
+  return { json, bin, humanBones: clone(rig), state: st?.name ?? null, method: methodFor(manifest, fitting), lift: liftOf(manifest), tags: itemTags(manifest, st?.name), hidden };
+}
+
+/**
+ * The fine-tuning written into a model's marked meshes (`extras.vrmxaFit`, left by prepareItemModel), by the item each
+ * mark names: positions by fitPositions, normals turned by a turn, morph deltas scaled by the size and turned; each
+ * accessor once. adjusts: { itemId: adjust }; only: a Set of item ids to limit it to. Used on an item's own model
+ * (prepareItemModel), and on the merged model after an automatic fit (VRMXA §7.5: the hand adjustments come after it):
+ * the hair piece after its head follow (edit/bake.js), Spec-fitted items after Spec-fit (fit/index.js). → bin
+ */
+export function writeFineTuning(json, bin, adjusts, { only = null } = {}) {
+  const done = new Set();
+  (json.nodes || []).forEach((node) => {
+    const f = node.extras?.vrmxaFit;
+    if (node.mesh == null || !f || (only && !only.has(f.item))) return;
+    const adjust = adjusts?.[f.item];
+    if (!adjust || !adjustEdited(adjust)) return;
+    const size = adjustValue(adjust, 'size');
+    const turns = !!turnMatrix(adjust);
+    for (const p of json.meshes[node.mesh].primitives || []) {
+      const ai = p.attributes?.POSITION;
+      if (ai == null || done.has(ai)) continue;
+      done.add(ai);
+      const pos = readAccessor(json, bin, ai);
+      const nrm = p.attributes.NORMAL != null ? readAccessor(json, bin, p.attributes.NORMAL) : null;
+      bin = writeVec3(json, bin, ai, fitPositions(pos, nrm, adjust, f.centre, f.basis || null));
+      // a turn turns the normals too
+      const turned = nrm && !done.has(`n${p.attributes.NORMAL}`) ? turnVectors(nrm, adjust, f.basis || null) : null;
+      if (turned) { done.add(`n${p.attributes.NORMAL}`); bin = writeVec3(json, bin, p.attributes.NORMAL, turned); }
+      // morph deltas scale with the size and turn with the turn; the moves move every point alike
+      if (Math.abs(size - 1) > 1e-9 || turns) for (const t of p.targets || []) {
+        for (const [attr, scale] of [['POSITION', size], ['NORMAL', 1]]) {
+          const ti = t[attr];
+          if (ti == null || done.has(`t${ti}`) || (attr === 'NORMAL' && !turns)) continue;
+          done.add(`t${ti}`);
+          const d = readAccessor(json, bin, ti);
+          bin = writeVec3(json, bin, ti, turnVectors(d, adjust, f.basis || null, { unit: false, scale }) || Float32Array.from(d, (x) => x * scale));
         }
       }
     }
-  }
+  });
   if (json.buffers?.[0]) json.buffers[0].byteLength = bin.length;
-  return { json, bin, humanBones: clone(rig), state: st?.name ?? null, method: methodFor(manifest, fitting), lift: liftOf(manifest), tags: itemTags(manifest, st?.name), hidden };
+  return bin;
 }
 
 // write x, y, z floats into a VEC3 float accessor: in place when it has its own tight view, else as a

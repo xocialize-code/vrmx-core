@@ -32,7 +32,7 @@ const REQUIRED_HUMAN_BONES = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowe
 const ITEM_EXTENSIONS = new Set(['VRMC_materials_mtoon', 'KHR_materials_unlit', 'VRMC_springBone', 'VRMC_springBone_extended_collider', 'VRMC_springBone_limit',
   'KHR_texture_transform', 'KHR_materials_emissive_strength']);
 const VRM_EXTENSIONS = new Set([...ITEM_EXTENSIONS, 'VRMC_vrm', 'VRMC_node_constraint']);
-const FIT_ADJUST = { loose: [-0.005, 0.02], size: [0.9, 1.15], up: [-0.03, 0.03], forward: [-0.03, 0.03], right: [-0.03, 0.03] };
+const FIT_ADJUST = { loose: [-0.005, 0.02], size: [0.9, 1.15], up: [-0.03, 0.03], forward: [-0.03, 0.03], right: [-0.03, 0.03], tilt: [-10, 10], turn: [-10, 10], lean: [-10, 10] };
 
 const str = (v) => typeof v === 'string';
 const nonEmpty = (v) => typeof v === 'string' && v.length > 0;
@@ -999,8 +999,8 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
         if (f.method !== undefined && !FIT_METHODS.includes(f.method)) R.error('closet.fitting', `${iat} → fitting.method`, `"${f.method}" is not a fit method`);
         for (const [k, val] of Object.entries(obj(f.adjust))) {
           const r = FIT_ADJUST[k];
-          if (!r) R.warn('closet.fitting', `${iat} → fitting.adjust.${k}`, 'is not one of loose, size, up, forward, right');
-          else if (!num(val) || val < r[0] || val > r[1]) R.warn('closet.fitting', `${iat} → fitting.adjust.${k}`, `is outside ${r[0]} … ${r[1]} and will be clamped (EDITS.md §5)`);
+          if (!r) R.warn('closet.fitting', `${iat} → fitting.adjust.${k}`, `is not one of ${Object.keys(FIT_ADJUST).join(', ')}`);
+          else if (!num(val) || val < r[0] || val > r[1]) R.warn('closet.fitting', `${iat} → fitting.adjust.${k}`, `is outside ${r[0]} … ${r[1]} and will be clamped (§7.5)`);
         }
         const fd = f.fitted;
         if (fd !== undefined) {

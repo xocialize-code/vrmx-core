@@ -260,3 +260,78 @@ test('the live view puts the hair piece, its chain and its collider where avatar
   assert.equal(collider.shape.radius, cj.shape.sphere.radius);
   for (const j of parts.joints) assert.ok(objs[j].position.distanceTo(new THREE.Vector3().fromArray(json.nodes[j].translation)) < 1e-9);
 });
+
+// the live view's scene for a merged model, as a loader makes it: every node an object (its extras as userData), the
+// piece one skinned mesh (userData.piece, and the fine-tuning's mark from its node)
+function liveScene(json, bin) {
+  const objs = json.nodes.map((n) => {
+    const o = new THREE.Bone();
+    o.name = n.name || '';
+    if (n.translation) o.position.fromArray(n.translation);
+    if (n.rotation) o.quaternion.fromArray(n.rotation);
+    if (n.scale) o.scale.fromArray(n.scale);
+    return o;
+  });
+  const scene = new THREE.Group();
+  const par = parents(json.nodes);
+  objs.forEach((o, i) => (par.has(i) ? objs[par.get(i)] : scene).add(o));
+  scene.updateMatrixWorld(true);
+  const parts = pieceParts(json);
+  const pn = json.nodes[parts.meshNodes[0]];
+  const prim = json.meshes[pn.mesh].primitives[0];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(readAccessor(json, bin, prim.attributes.POSITION)), 3));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(readAccessor(json, bin, prim.attributes.JOINTS_0)), 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(readAccessor(json, bin, prim.attributes.WEIGHTS_0)), 4));
+  const skinJ = json.skins[pn.skin];
+  const ibm = readAccessor(json, bin, skinJ.inverseBindMatrices);
+  const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+  mesh.userData.piece = `${pn.mesh}/0`;
+  if (pn.extras?.vrmxaFit) mesh.userData.vrmxaFit = pn.extras.vrmxaFit;
+  scene.add(mesh);
+  mesh.bind(new THREE.Skeleton(skinJ.joints.map((j) => objs[j]), skinJ.joints.map((_, k) => new THREE.Matrix4().fromArray(ibm, k * 16))), new THREE.Matrix4());
+  const bones = json.extensions.VRMC_vrm.humanoid.humanBones;
+  const vrm = { scene, humanoid: { getRawBoneNode: (b) => objs[bones[b]?.node] ?? null }, springBoneManager: { colliders: new Set(), setInitState: () => {} } };
+  return { mesh, g, scene, live: createLiveEdits(vrm, { json, bin }) };
+}
+
+test('the fine-tuning with a turn: the live view puts the hair where avatar.vrm has it, on a reshaped head (VRMXA §7.5)', { skip: noSpec }, async () => {
+  const { prepareItemModel } = await import('../src/closet/fit.js');
+  const spec = specVrm();
+  const hair = makeHair(spec);
+  const adjust = { tilt: 6, turn: -4, lean: 2.5, up: 0.004, size: 1.03 };
+  const doc = setEdits(newEdits(), EDITS);
+  // avatar.vrm: the piece prepared and marked, its fine-tuning written by the bake after the head follow, as
+  // closet/avatar.js drawAvatar has it
+  const ready = prepareItemModel(hair.model, {}, { id: 'H' });
+  const baked = parseGlb(bakeAvatar(spec, doc, { hair: { model: buildGlb(ready.json, ready.bin), humanBones: hair.humanBones, id: 'H', adjust } }).bytes);
+  const want = restOfPiece(baked.json, baked.bin).out;
+  // the live view: Spec with the piece merged and marked (no fine-tuning), then the edits and the fine-tuning
+  const S = parseGlb(spec);
+  const json = JSON.parse(JSON.stringify(S.json));
+  const marked = prepareItemModel(hair.model, {}, { id: 'H' });
+  const bin = mergeItemModel(json, S.bin, { json: marked.json, bin: marked.bin }, { humanBones: hair.humanBones, mark: 'piece' }).bin;
+  const { mesh, g, scene, live } = liveScene(json, bin);
+  // normals, to see them turned and put back (the test hair has none of its own)
+  const up = Float32Array.from({ length: g.attributes.position.count * 3 }, (_, k) => (k % 3 === 1 ? 1 : 0));
+  g.setAttribute('normal', new THREE.BufferAttribute(up.slice(), 3));
+  live.apply(readEdits(doc).edits);
+  live.fit({ H: adjust });
+  scene.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  let worst = 0, moved = 0;
+  const base = readAccessor(json, bin, json.meshes[Number(mesh.userData.piece.split('/')[0])].primitives[0].attributes.POSITION);
+  for (let i = 0; i < want.length; i++) {
+    v.fromArray(g.attributes.position.array, i * 3);
+    mesh.applyBoneTransform(i, v);
+    worst = Math.max(worst, v.distanceTo(new THREE.Vector3(...want[i])));
+    moved = Math.max(moved, Math.hypot(want[i][0] - base[i * 3], want[i][1] - base[i * 3 + 1], want[i][2] - base[i * 3 + 2]));
+  }
+  assert.ok(moved > 0.01, `the fine-tuning moved the hair (${moved})`);
+  assert.ok(worst < 1e-5, `every vertex where avatar.vrm has it (worst ${(worst * 1000).toFixed(4)} mm)`);
+  const { turnVectors } = await import('../src/closet/fit.js');
+  const turned = turnVectors(up, adjust);
+  assert.ok(Array.from(g.attributes.normal.array).every((x, k) => Math.abs(x - turned[k]) < 1e-6), 'the normals turned');
+  live.fit({});
+  assert.deepEqual(Array.from(g.attributes.normal.array), Array.from(up), 'and back without the turn');
+});

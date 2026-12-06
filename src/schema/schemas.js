@@ -1742,18 +1742,36 @@ export default {
         "type": "number",
         "minimum": -0.03,
         "maximum": 0.03
+       },
+       "tilt": {
+        "type": "number",
+        "minimum": -10,
+        "maximum": 10
+       },
+       "turn": {
+        "type": "number",
+        "minimum": -10,
+        "maximum": 10
+       },
+       "lean": {
+        "type": "number",
+        "minimum": -10,
+        "maximum": 10
        }
       },
       "x-severity": "warning",
       "x-section": "VRMXA §7.5; EDITS §5",
-      "x-rule": "adjust is loose (−0.005 … 0.02 m), size (0.9 … 1.15), up, forward and right (±0.03 m); a value outside its range is clamped",
+      "x-rule": "adjust is loose (−0.005 … 0.02 m), size (0.9 … 1.15), up, forward and right (±0.03 m), tilt, turn and lean (±10°); a value outside its range is clamped",
       "propertyNames": {
        "enum": [
         "loose",
         "size",
         "up",
         "forward",
-        "right"
+        "right",
+        "tilt",
+        "turn",
+        "lean"
        ]
       }
      },

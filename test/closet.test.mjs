@@ -182,6 +182,9 @@ test('fine-tuning (§5.6, VRMXA §7.5): stored in closet.json, clamped, never in
   assert.deepEqual(r.fitting, { auto: true, rule: { ease: 'relaxed' }, adjust: { loose: 0.004, size: 1.15 } });
   await setFitting(b, top, { adjust: { up: 0.01 } }, { merge: true });
   assert.deepEqual(closetOf(b).items[0].fitting.adjust, { loose: 0.004, size: 1.15, up: 0.01 });
+  // the turn: three controls in degrees, clamped to ±10
+  await setFitting(b, top, { adjust: { tilt: 4.5, turn: -30, lean: 0 } }, { merge: true });
+  assert.deepEqual(closetOf(b).items[0].fitting.adjust, { loose: 0.004, size: 1.15, up: 0.01, tilt: 4.5, turn: -10 });
   await refused(setFitting(b, top, { adjust: { twist: 1 } }), 'fitting');
   await refused(setFitting(b, top, { rule: { ease: 'baggy' } }), 'fitting');
   assert.ok(same(copyOut(b, top), TOP), 'the item file is untouched (C1)');

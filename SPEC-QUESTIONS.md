@@ -387,3 +387,12 @@ line, and a character's own clips could carry theirs the same way. The work is A
 | # | Where | The question | Proposed wording | What the library does |
 |---|---|---|---|---|
 | 114 | VRMXA §9.2 `clips[]`, §3.3 | A clip has its transcript but not when each word is spoken, so an app that moves the mouth has to align every clip again. May a clip carry its word timings? | **Decided 2026-11-30 (VRMXA 0.38, D40), as proposed:** a clip may name, in `timings`, a file beside it, `voice/clips/<sha12>.timings.json`, format `vrmxa-word-timings` version 1: `text`, `words` (each `text`, `start` and `duration` in seconds from the clip's first sample), an optional `offset` added to every word, and `source`. A reader that doesn't lip-sync ignores it; a missing file means align or estimate. A named file must be in the bundle and valid | A clip given with `timings` writes the file (`addVoice`, `addClip`); `setClipTimings` replaces or removes it, `clipTimings` reads it, `wordTimingsDocument` checks one; the file goes with its clip. The checker reports `voice.timings-missing` and `schema.word-timings` (and warns `voice.timings-name`); the fixture's designed clip has timings |
+
+## The turn in the fine-tuning (2026-12-06, decided)
+
+Raised by the web studio's Avatar Editor (phase 1 plan, step 6: a fit gizmo with Move, Size and Turn).
+
+| # | Where | The question | Proposed wording | What the library does |
+|---|---|---|---|---|
+| 115 | VRMXA §7.5 `adjust` | The fine-tuning can move and size an item but not turn it. How is a turn written, and in what order with the rest? | Three controls in degrees, `tilt`, `turn`, `lean` (±10°), right-handed about X, Y, Z: R = Ry · Rx · Rz about the fine-tuning's centre, after `size` and before the moves; R turns normals and morph deltas too; joints and colliders don't move (D41) | `fitPositions`, `turnMatrix`, `turnVectors`; `writeFineTuning` writes positions, normals and deltas; the checker and `cleanFitting` take the three controls |
+| 116 | VRMXA §7.5 "applied after the automatic fit" | The bake wrote the hair's fine-tuning before its head follow and the live view after it, so on a reshaped head they disagreed (Size 1.1: 7.5 mm; Up 20 mm: 2.4 mm). Which is right? | After all of the automatic fit, the head follow included | `bakeAvatar` takes `hair.id` and `hair.adjust` and writes them after the head follow; `wornPieces` no longer bakes the hair's fine-tuning into its model. The bake and the live view now agree exactly |

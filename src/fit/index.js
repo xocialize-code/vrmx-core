@@ -7,7 +7,7 @@
 //   donor.js    a garment from another body onto Spec (§7), for the importer
 
 import { readAccessor, parseGlb } from '../glb.js';
-import { fitPositions, adjustEdited, writeVec3 } from '../closet/fit.js';
+import { fitPositions, writeFineTuning, writeVec3 } from '../closet/fit.js';
 import { fitWorn, specContext } from './worn.js';
 
 export {
@@ -50,22 +50,7 @@ export function applyFitResult(json, bin, result, adjusts = {}) {
   }
   bin = writeBodyWeights(json, bin, result);
   const fitted = new Set([...result.accessors.values()].map((e) => e.item));
-  const done = new Set();
-  (json.nodes || []).forEach((node) => {
-    const f = node.extras?.vrmxaFit;
-    if (node.mesh == null || !f || !fitted.has(f.item)) return;
-    const adjust = adjusts[f.item];
-    if (!adjust || !adjustEdited(adjust)) return;
-    for (const p of json.meshes[node.mesh].primitives || []) {
-      const ai = p.attributes?.POSITION;
-      if (ai == null || done.has(ai)) continue;
-      done.add(ai);
-      const pos = readAccessor(json, bin, ai);
-      const nrm = p.attributes.NORMAL != null ? readAccessor(json, bin, p.attributes.NORMAL) : null;
-      bin = writeVec3(json, bin, ai, fitPositions(pos, nrm, adjust, f.centre, f.basis || null));
-    }
-  });
-  return bin;
+  return writeFineTuning(json, bin, adjusts, { only: fitted });
 }
 
 // put typed values in a fresh stretch of the buffer and point accessor `ai` at it (its old bytes are left unused)
