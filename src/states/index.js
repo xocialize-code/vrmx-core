@@ -13,6 +13,8 @@ import ALIAS_TABLE from './aliases.js';
 import { jsonBytes } from '../bytes.js';
 import { parseGlb } from '../glb.js';
 import { sha256, sha12 } from '../hash.js';
+import { encodePng } from '../edit/png.js';
+import { flattenEyes, pictureLoader } from '../layers/documents.js';
 
 /** The seven states, in the specification's order (§6.4). */
 export const STATES = Object.freeze(['default', 'happy', 'angry', 'sad', 'confused', 'love', 'scared']);
@@ -232,6 +234,35 @@ export function writeStateExpressions(json, baseJson, docs = {}) {
 /** Where a state's document and its textures go (§3.3). */
 export const statePath = (state) => `appearance/states/${state}/state.json`;
 export const stateTexturePath = (state, sha) => `appearance/states/${state}/${sha}.png`;
+/** Where a state's own eyes document goes (§6.4, D43): `eyes.json` for the state itself, another name for a band. */
+export const stateEyesPath = (state, file = 'eyes.json') => `appearance/states/${state}/${file}`;
+
+/** The eyes documents a state document names (§6.4 `eyes: { file }`, its own and its bands'), as paths. */
+export function stateEyesFiles(doc) {
+  const out = [];
+  for (const part of [doc, ...Object.values(isObj(doc?.bands) ? doc.bands : {})]) {
+    const f = isObj(part) && isObj(part.eyes) && typeof part.eyes.file === 'string' ? part.eyes.file : null;
+    if (f && !out.includes(f)) out.push(f);
+  }
+  return out;
+}
+
+/** A state's own eyes documents in a bundle → { [path]: doc }; one missing or unreadable is left out. */
+export function stateEyesOf(bundle, doc) {
+  const out = {};
+  for (const path of stateEyesFiles(doc)) {
+    const bytes = bundle?.entries?.get(path);
+    if (!bytes) continue;
+    try { const d = JSON.parse(new TextDecoder().decode(bytes)); if (isObj(d)) out[path] = d; } catch { /* the checker reports it */ }
+  }
+  return out;
+}
+
+// the pictures an eyes document names (layers' and finished textures)
+const eyesPictures = (d) => (d?.states || []).flatMap((s) => [
+  ...(s.layers || []).flatMap((l) => [l.image, l.mask, ...Object.values(l.images || {}), ...Object.values(l.masks || {})]),
+  ...Object.entries(s.baked || {}).filter(([k]) => k !== 'of').map(([, v]) => v),
+]).filter((p) => typeof p === 'string');
 
 /** Problems with a state document beyond its schema (which the checker runs): its name, its parts. */
 export function stateProblems(doc, state = doc?.state) {
@@ -266,10 +297,13 @@ export function statesOf(bundle) {
  * Put a state's document into the bundle, or take it out (null), with the textures it brings. `textures` maps a
  * name used in the document (`"$iris"`) to PNG bytes: each is stored once in the state's folder, named by content
  * (rule 2 of §2), and the name is replaced by its path wherever the document uses it. Pictures already in the folder
- * that the new document still names are kept; the folder's others go. Taking a state out removes its whole folder. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
+ * that the new document still names are kept; the folder's others go. Taking a state out removes its whole folder.
+ * `files` puts more files in the folder, by path: PNG bytes as they are, and the state's own eyes documents (§6.4, D43)
+ * as objects, each flattened and its finished textures written beside it (`baked`). An eyes document the state names
+ * but `files` doesn't give is kept as it was, with its pictures, byte for byte. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
  * (its faces come from the states). → Promise<the bundle>
  */
-export async function setState(bundle, state, doc, { textures = null } = {}) {
+export async function setState(bundle, state, doc, { textures = null, files = null } = {}) {
   if (!STATES.includes(state)) throw new Error(`"${state}" is not one of the seven expression states`);
   const folder = `appearance/states/${state}/`;
   const s = (bundle.manifest.sections ||= {});
@@ -297,9 +331,43 @@ export async function setState(bundle, state, doc, { textures = null } = {}) {
     const swap = (v) => (typeof v === 'string' && v in paths ? paths[v] : Array.isArray(v) ? v.map(swap) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
     Object.assign(d, swap(d));
   }
-  // the folder's pictures the document still names (an edit of another key keeps them)
+  // more files: pictures first, then the eyes documents given, each flattened over them and its finished textures named
+  const given = [];
+  for (const [path, v] of Object.entries(files || {})) {
+    if (!path.startsWith(folder) || path.slice(folder.length).includes('/')) throw new Error(`state ${state}: ${path} is not in its folder, ${folder}`);
+    if (v instanceof Uint8Array) bundle.entries.set(path, v);
+    else if (isObj(v)) given.push([path, clone(v)]);
+    else throw new Error(`state ${state}: ${path} is neither PNG bytes nor a document`);
+  }
+  const refs = stateEyesFiles(d);
+  for (const [path, ed] of given) {
+    if (!refs.includes(path)) throw new Error(`state ${state}: the eyes document ${path} is not one the state names`);
+    if (ed.format !== 'vrmxa-eyes') throw new Error(`state ${state}: ${path} is not an eyes document`);
+    if ((ed.states || []).length !== 1 || ed.states[0].name !== 'default') throw new Error(`state ${state}: ${path} holds one eye state, default`);
+    for (const p of eyesPictures(ed)) {
+      if (!p.startsWith(folder)) throw new Error(`state ${state}: ${path} names ${p}, outside the state's folder`);
+      if (!bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
+    }
+    const s0 = ed.states[0];
+    if (s0.layers?.length) {
+      const flat = flattenEyes(ed, pictureLoader(bundle.entries)).default;
+      const painted = new Set(Object.keys(flat).filter((t) => (s0.layers || []).some((l) => l.target === t || (l.targets || []).includes(t) || t in (l.images || {}))));
+      const baked = Object.fromEntries(Object.entries(s0.baked || {}).filter(([t]) => t !== 'of' && !painted.has(t)));
+      for (const t of painted) {
+        const png = encodePng(flat[t]);
+        const p = stateTexturePath(state, sha12(await sha256(png)));
+        bundle.entries.set(p, png);
+        baked[t] = p;
+      }
+      if (Object.keys(baked).length) s0.baked = baked; else delete s0.baked;
+    }
+    bundle.entries.set(path, jsonBytes(ed));
+  }
+  // the folder's files the document still names (an edit of another key keeps them), and the pictures its eyes
+  // documents name
   const named = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(named) : isObj(v) ? Object.values(v).flatMap(named) : []);
   for (const p of named(d)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
+  for (const ed of Object.values(stateEyesOf(bundle, d))) for (const p of eyesPictures(ed)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
   bundle.entries.set(statePath(state), jsonBytes(d));
   s.appearance ||= { version: 1 };
   const listed = { ...(isObj(s.appearance.states) ? s.appearance.states : {}), [state]: { file: statePath(state), format: STATE_FORMAT, version: STATE_VERSION } };

@@ -55,6 +55,7 @@ const SECTIONS = {
   'mouth.offsets': ['VRMXA §6.2', 'offsets are count records of 16 bytes, in order, inside the face mesh'],
   'state.name': ['VRMXA §6.4, D42', 'a state document names the state it is listed under'],
   'state.part': ['VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'],
+  'state.eyes': ['VRMXA §6.4, D43', 'a state\'s own eyes document is in its folder, an eyes document with one state, default, and its pictures beside it'],
   'item.model': ['VRMXW §4, §5', 'model.file names the model entry'],
   'item.model-vrm': ['VRMXW §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm'],
   'item.rig': ['VRMXW §13 Rig', 'every index in rig.humanBones is a node in the model'],
@@ -405,6 +406,29 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
         if (typeof part.eyes === 'string' && !eyeNames.has(part.eyes)) F.error('state.part', join(where, path, `${band}eyes`), `names the eye state "${part.eyes}", which is not in eyes.json`);
         if (typeof part.mouth === 'string' && !mouthNames.has(part.mouth)) F.error('state.part', join(where, path, `${band}mouth`), `names the mouth state "${part.mouth}", which is not in mouth.json`);
         for (const p of Object.values(obj(part.eyes?.baked))) if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a finished texture is missing');
+        // a state's own eyes document (D43)
+        const ef = isObj(part.eyes) && typeof part.eyes.file === 'string' ? part.eyes.file : null;
+        if (ef) {
+          const folder = `appearance/states/${name}/`;
+          const at = join(where, path, `${band}eyes`);
+          if (!ef.startsWith(folder) || ef.slice(folder.length).includes('/') || !ef.endsWith('.json')) { F.error('state.eyes', at, `names ${ef}: a state's own eyes document is a .json file in its folder, ${folder}`); continue; }
+          const eb = E.get(ef);
+          if (!eb) { F.error('state.eyes', join(where, ef), `the ${name} state's eyes document is missing`); continue; }
+          const ed = parse(eb);
+          if (!isObj(ed) || ed.format !== 'vrmxa-eyes') { F.error('state.eyes', join(where, ef), 'is not an eyes document (format "vrmxa-eyes")'); continue; }
+          const efile = S.schemaForFormat(ed);
+          if (efile) schema(F, ed, efile, join(where, ef));
+          if (arr(ed.states).length !== 1 || ed.states[0]?.name !== 'default') F.error('state.eyes', join(where, ef), 'holds one eye state, default');
+          for (const st2 of arr(ed.states)) {
+            const pics = [...arr(st2?.layers).flatMap((l) => [l?.image, l?.mask, ...Object.values(obj(l?.images)), ...Object.values(obj(l?.masks))]), ...Object.entries(obj(st2?.baked)).filter(([k]) => k !== 'of').map(([, v]) => v)];
+            for (const p of pics) {
+              if (typeof p !== 'string') continue;
+              if (!p.startsWith(folder)) F.error('state.eyes', join(where, ef), `names the picture ${p}, outside the state's folder`);
+              else if (!E.has(p)) F.error('layers.file', join(where, p), 'a picture is missing');
+            }
+          }
+          for (const l of arr(ed.states?.[0]?.layers)) if (typeof l?.fill === 'string' && !(l.fill in obj(ed.fills))) F.error('state.eyes', join(where, ef), `a layer uses the fill "${l.fill}", which is not in its fills`);
+        }
       }
     }
     // the closet (CLOSET.md §2)

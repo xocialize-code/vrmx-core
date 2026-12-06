@@ -952,6 +952,23 @@ function checkStates(listed, docs, E, R, where) {
       if (str(part.eyes) && !eyeNames.has(part.eyes)) R.error('state.part', `${at} → ${band}eyes`, `names the eye state "${part.eyes}", which is not in eyes.json`);
       if (str(part.mouth) && !mouthNames.has(part.mouth)) R.error('state.part', `${at} → ${band}mouth`, `names the mouth state "${part.mouth}", which is not in mouth.json`);
       for (const f of Object.values(obj(part.eyes?.baked))) if (str(f) && !E.has(f)) R.error('layers.file', join(where, f), 'a finished texture is missing');
+      // a state's own eyes document (D43)
+      const ef = isPlainObject(part.eyes) && str(part.eyes.file) ? part.eyes.file : null;
+      if (!ef) continue;
+      const folder = `appearance/states/${state}/`;
+      const eat = `${at} → ${band}eyes`;
+      if (!ef.startsWith(folder) || ef.slice(folder.length).includes('/') || !ef.endsWith('.json')) { R.error('state.eyes', eat, `names ${ef}: a state's own eyes document is a .json file in its folder, ${folder}`); continue; }
+      if (!E.has(ef)) { R.error('state.eyes', join(where, ef), `the ${state} state's eyes document is missing`); continue; }
+      const er = parseJson(E.get(ef));
+      if (er.error || !isPlainObject(er.value) || er.value.format !== 'vrmxa-eyes') { R.error('state.eyes', join(where, ef), 'is not an eyes document (format "vrmxa-eyes")'); continue; }
+      const ed = er.value;
+      R.schema(ed, 'eyes', join(where, ef));
+      if (arr(ed.states).length !== 1 || ed.states[0]?.name !== 'default') R.error('state.eyes', join(where, ef), 'holds one eye state, default');
+      checkEyes(ed, E, R, join(where, ef), null);
+      for (const s2 of arr(ed.states)) {
+        const pics = [...arr(s2?.layers).flatMap((l) => [l?.image, l?.mask, ...Object.values(obj(l?.images)), ...Object.values(obj(l?.masks))]), ...Object.entries(obj(s2?.baked)).filter(([k]) => k !== 'of').map(([, v]) => v)];
+        for (const p of pics) if (str(p) && !p.startsWith(folder)) R.error('state.eyes', join(where, ef), `names the picture ${p}, outside the state's folder`);
+      }
     }
   }
 }

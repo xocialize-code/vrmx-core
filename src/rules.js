@@ -103,6 +103,7 @@ const EXACT = {
   'state.doc': R('VRMXA §4, §6.4', 'appearance.states names each state\'s document, by the state\'s name'),
   'state.name': R('VRMXA §6.4, D42', 'a state document names the state it is listed under'),
   'state.part': R('VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'),
+  'state.eyes': R('VRMXA §6.4, D43', 'a state\'s own eyes document is in its folder, an eyes document with one state, default, and its pictures beside it'),
   // the closet (VRMXA §7.4, §7.5; CLOSET.md §2)
   'closet.c1': R('CLOSET.md C1', 'every closet item is a valid .vrmxw'),
   'closet.c2': R('CLOSET.md C2', 'every item names the bundle\'s base, and so is of its species'),

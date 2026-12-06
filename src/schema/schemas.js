@@ -3572,10 +3572,24 @@ export default {
        }
       },
       "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "required": [
+       "file"
+      ],
+      "properties": {
+       "file": {
+        "$ref": "defs.schema.json#/$defs/entryPath"
+       }
+      },
+      "additionalProperties": false,
+      "x-section": "VRMXA §6.4, D43",
+      "x-rule": "a state's own eyes document, in its folder"
      }
     ],
     "x-section": "VRMXA §6.4",
-    "x-rule": "an eye state by name, { kind }, or the state's own { baked, hide }"
+    "x-rule": "an eye state by name, { kind }, the state's own eyes document { file }, or its own { baked, hide }"
    },
    "mouth": {
     "$ref": "defs.schema.json#/$defs/nonEmptyText",
@@ -3742,6 +3756,20 @@ export default {
           ],
           "x-section": "VRMXA §6.4",
           "x-rule": "an eye state by name, { kind }, or the state's own { baked, hide }"
+         },
+         {
+          "type": "object",
+          "required": [
+           "file"
+          ],
+          "properties": {
+           "file": {
+            "$ref": "defs.schema.json#/$defs/entryPath"
+           }
+          },
+          "additionalProperties": false,
+          "x-section": "VRMXA §6.4, D43",
+          "x-rule": "a state's own eyes document, in its folder"
          }
         ]
        },
@@ -3939,6 +3967,20 @@ export default {
           ],
           "x-section": "VRMXA §6.4",
           "x-rule": "an eye state by name, { kind }, or the state's own { baked, hide }"
+         },
+         {
+          "type": "object",
+          "required": [
+           "file"
+          ],
+          "properties": {
+           "file": {
+            "$ref": "defs.schema.json#/$defs/entryPath"
+           }
+          },
+          "additionalProperties": false,
+          "x-section": "VRMXA §6.4, D43",
+          "x-rule": "a state's own eyes document, in its folder"
          }
         ]
        },

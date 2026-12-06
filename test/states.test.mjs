@@ -152,6 +152,40 @@ test('state folders in a bundle: written, read, checked, taken out (§3.3, §6.4
   assert.deepEqual(st.stateProblems({ format: 'vrmxa-state', version: 1, state: 'sad' }, 'happy'), ['it is listed as happy but says it is sad']);
 });
 
+test('a state\'s own eyes document: written and baked in its folder, kept byte for byte, taken out with its pictures (§6.4, D43)', { skip: noSpecRepo }, async () => {
+  const specFull = () => new Uint8Array(readFileSync(join(SPEC_REPO, 'fixtures/characters/full.vrmxa')));
+  const b = await readBundle(specFull());
+  const love = st.statesOf(b).love;
+  const ref = love.bands.high.eyes;
+  assert.equal(ref.file, 'appearance/states/love/eyes-high.json');
+  const ed = st.stateEyesOf(b, love)[ref.file];
+  assert.equal(ed.states.length, 1);
+  assert.match(ed.states[0].baked.iris, /^appearance\/states\/love\/[0-9a-f]{12}\.png$/); // baked by setState
+  assert.deepEqual(codes(await checkBundle(specFull())), []);
+  const folder = (x) => [...x.entries.keys()].filter((k) => k.startsWith('appearance/states/love/')).sort();
+  const before = new Map(folder(b).map((k) => [k, b.entries.get(k)]));
+  // an edit of the voice only: the eyes document and its pictures stay byte for byte
+  await st.setState(b, 'love', { ...love, voice: { style: 'soft' } });
+  assert.deepEqual(folder(b), [...before.keys()]);
+  for (const [k, v] of before) if (!k.endsWith('state.json')) assert.deepEqual(b.entries.get(k), v, k);
+  // a new eyes document for the state itself: flattened, baked beside it, its picture kept
+  const mask = encodePng({ width: 1024, height: 512, data: new Uint8Array(1024 * 512 * 4).fill(255) });
+  const maskPath = st.stateTexturePath('love', 'a'.repeat(12));
+  const own = { ...ed, fills: { c: { type: 'solid', color: [0.1, 0.2, 0.9] } }, states: [{ name: 'default', layers: [{ id: 'l1', name: 'c', target: 'iris', kind: 'fill', eye: 'both', fill: 'c', mask: maskPath }] }] };
+  await st.setState(b, 'love', { ...love, eyes: { file: st.stateEyesPath('love') } }, { files: { [maskPath]: mask, [st.stateEyesPath('love')]: own } });
+  const written = st.stateEyesOf(b, st.statesOf(b).love)[st.stateEyesPath('love')];
+  assert.ok(b.entries.has(written.states[0].baked.iris));
+  assert.ok(b.entries.has(maskPath));
+  const out = await writeBundle(b);
+  assert.deepEqual(codes(await checkBundle(out)), []);
+  // taken out: the documents go, and the pictures only they named
+  await st.setState(b, 'love', { blush: 0.8 });
+  assert.deepEqual(folder(b), ['appearance/states/love/state.json']);
+  // refused: a picture outside the folder, a document the state doesn't name
+  await assert.rejects(st.setState(b, 'love', { eyes: { file: st.stateEyesPath('love') } }, { files: { [st.stateEyesPath('love')]: { ...own, states: [{ name: 'default', baked: { iris: 'appearance/baked/x.png' } }] } } }), /outside the state's folder/);
+  await assert.rejects(st.setState(b, 'love', { blush: 1 }, { files: { [st.stateEyesPath('love')]: own } }), /not one the state names/);
+});
+
 test('the checker refuses a state that names an eye or mouth state the character hasn\'t', async () => {
   const b = await full();
   await st.setState(b, 'scared', { mouth: 'gasp', eyes: 'wide' });
