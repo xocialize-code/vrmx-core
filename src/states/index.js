@@ -265,15 +265,16 @@ export function statesOf(bundle) {
 /**
  * Put a state's document into the bundle, or take it out (null), with the textures it brings. `textures` maps a
  * name used in the document (`"$iris"`) to PNG bytes: each is stored once in the state's folder, named by content
- * (rule 2 of §2), and the name is replaced by its path wherever the document uses it. Taking a state out removes its
- * whole folder. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
+ * (rule 2 of §2), and the name is replaced by its path wherever the document uses it. Pictures already in the folder
+ * that the new document still names are kept; the folder's others go. Taking a state out removes its whole folder. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
  * (its faces come from the states). → Promise<the bundle>
  */
 export async function setState(bundle, state, doc, { textures = null } = {}) {
   if (!STATES.includes(state)) throw new Error(`"${state}" is not one of the seven expression states`);
   const folder = `appearance/states/${state}/`;
   const s = (bundle.manifest.sections ||= {});
-  for (const p of [...bundle.entries.keys()]) if (p.startsWith(folder)) bundle.entries.delete(p);
+  const had = new Map();
+  for (const p of [...bundle.entries.keys()]) if (p.startsWith(folder)) { had.set(p, bundle.entries.get(p)); bundle.entries.delete(p); }
   bundle.avatarCurrent = false;
   if (doc === null) {
     if (isObj(s.appearance?.states)) {
@@ -296,6 +297,9 @@ export async function setState(bundle, state, doc, { textures = null } = {}) {
     const swap = (v) => (typeof v === 'string' && v in paths ? paths[v] : Array.isArray(v) ? v.map(swap) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
     Object.assign(d, swap(d));
   }
+  // the folder's pictures the document still names (an edit of another key keeps them)
+  const named = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(named) : isObj(v) ? Object.values(v).flatMap(named) : []);
+  for (const p of named(d)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
   bundle.entries.set(statePath(state), jsonBytes(d));
   s.appearance ||= { version: 1 };
   const listed = { ...(isObj(s.appearance.states) ? s.appearance.states : {}), [state]: { file: statePath(state), format: STATE_FORMAT, version: STATE_VERSION } };

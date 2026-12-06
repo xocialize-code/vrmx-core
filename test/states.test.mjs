@@ -128,6 +128,14 @@ test('state folders in a bundle: written, read, checked, taken out (§3.3, §6.4
   assert.deepEqual(Object.keys(docs), ['angry', 'love']);
   assert.equal(docs.love.format, 'vrmxa-state');
   assert.equal(docs.love.state, 'love');
+  // an edit of another key keeps the pictures the document still names
+  const third = await readBundle(bytes);
+  const angry = JSON.parse(new TextDecoder().decode(third.entries.get(st.statePath('angry'))));
+  await st.setState(third, 'angry', { ...angry, voice: { label: 'angry', style: 'cold' } });
+  assert.ok(third.entries.has(iris), 'the high band\'s picture stays');
+  assert.deepEqual(codes(await checkBundle(await writeBundle(third))), []);
+  await st.setState(third, 'angry', { ...angry, bands: {} });
+  assert.ok(!third.entries.has(iris), 'a picture nothing names goes');
   // read then written, the same bytes (rule 5 of §2)
   assert.deepEqual(Buffer.from(await writeBundle(again)), Buffer.from(bytes));
   // taken out: the folder goes, textures and all
