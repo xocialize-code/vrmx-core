@@ -14,6 +14,8 @@ import { bakeBody, bodyEdited } from './body.js';
 import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, applyPatches, irisDiffers, blushOn, SHAPES, appendView } from './face.js';
 import { hairDesignMesh, paramOf } from './hairDesign.js';
 import { mergeItemModel, HAIR_MARK } from './merge.js';
+import { headField } from './headShape.js';
+import { headFollowPlan, writeHeadFollow } from './headFollow.js';
 import { decodePng, encodePng } from './png.js';
 import { paintBlush, overlayColour, hairStrandTexture } from './pixels.js';
 
@@ -227,6 +229,12 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
     const r = splitIrisBySide(json, state.bin, faceInfo(json).colors.iris || []);
     state.bin = r.bin;
     leftIris = r.leftMats;
+  }
+  // the hair piece follows the head's shape (VRMXW §7 `head`): moved by the field the face and body skin are,
+  // before the body is baked, so the body bake carries it on (headFollow.js)
+  if (!bodyOnly && hair?.model && lm?.head) {
+    const field = headField(lm.head, face);
+    if (field) state.bin = writeHeadFollow(json, state.bin, headFollowPlan(json, state.bin, field), (b, bytes, target) => appendView(json, b, bytes, target));
   }
   state.bin = reshapeFace(json, state.bin, face, lm);
   if (bodyEdited(edits.body) || Math.abs((face.bones.iris ?? 1) - 1) > 1e-4 || raise) {

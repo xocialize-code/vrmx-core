@@ -14,6 +14,7 @@ export { measureEdits } from './measure.js';
 export { bodyRig, bodyShape, groundLift, soleSamples, bakeBody, bodyEdited, AMOUNTS as BODY_AMOUNTS } from './body.js';
 export { faceInfo, faceLandmarks, deformPositions, morphKey, blushOn, shapesEdited, irisDiffers, SHAPES } from './face.js';
 export { HEAD_TUNES, HEAD_DEFAULT, headShapeOf, headEdited, scanHead, headField, targetMap, gapToBase } from './headShape.js';
+export { pieceParts, headFollowPlan, writeHeadFollow, measuredHeadField } from './headFollow.js';
 export { matchHead, donorHeadFromBytes, MATCH_SECTIONS, DEFAULT_SECTIONS, MATCH_KEYS, scanMatchHead, alignHead, faceHeight, readDonor, donorHead } from './headMatch.js';
 export { HAIR_PARAMS, TEXTURE_PARAMS, CROSS_SECTIONS, MAX_GROUPS, MAX_STRANDS, MAX_POINTS, newGroup, cleanDesign, designEdited, smoothStroke, thinStroke, strandMesh, hairDesignMesh, paramOf } from './hairDesign.js';
 export { overlay, paintBlush, overlayColour, blushRgb, blushAlpha, hairStrandTexture, BLUSH_SPREAD, CHEEK_BASE } from './pixels.js';

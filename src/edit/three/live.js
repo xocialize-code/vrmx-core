@@ -14,7 +14,8 @@
 import * as THREE from 'three';
 import { bodyRig, bodyShape, groundLift, soleSamples } from '../body.js';
 import { FACE_PARTS, faceInfo, faceLandmarks, morphKey, shapesEdited, deformPositions, blushOn, SHAPES } from '../face.js';
-import { HEAD_TUNES } from '../headShape.js';
+import { HEAD_TUNES, headField } from '../headShape.js';
+import { pieceParts, headFollowPlan } from '../headFollow.js';
 import { headFrame } from '../bake.js';
 import { smoothStroke, strandMesh, paramOf } from '../hairDesign.js';
 import { paintBlush, overlayColour, hairStrandTexture } from '../pixels.js';
@@ -318,6 +319,85 @@ export function createLiveEdits(vrm, data) {
     scene.traverse((o) => { if (o.isMesh && o.geometry?.boundingSphere) o.geometry.boundingSphere = null; });
   }
 
+  // ---- the hair piece following the head's shape (VRMXW §7 `head`; headFollow.js) ---------------------------
+  // The same plan the bake writes: the piece's chain joints moved, its skins' inverse binds made the inverses of
+  // the joints' new rest matrices, its vertices moved (meshes found by userData.piece, as specFit's are), its
+  // colliders moved and resized. Run before the body, which carries all of it on. → true when anything changed.
+  const parts = (() => { try { return pieceParts(json); } catch { return null; } })();
+  const followOrig = { bones: new Map(), inverses: new Map(), positions: new WeakMap(), colliders: new Map() };
+  let followed = false;
+  function applyHeadFollow(face) {
+    if (!parts?.meshNodes.length || !lm?.head) return false;
+    const field = headField(lm.head, face);
+    const key = field ? field.key : '';
+    if (keys.follow === key) return false;
+    keys.follow = key;
+    if (!field && !followed) return false;
+    const plan = field ? headFollowPlan(json, bin, field, parts) : null;
+    followed = !!plan;
+    // joints: their rest position (the body's rest record when it has one, so the body puts them back on it)
+    for (const j of parts.joints) {
+      const n = json.nodes[j];
+      const o = byName.get(n.name || '');
+      if (!o) continue;
+      if (!followOrig.bones.has(o)) followOrig.bones.set(o, rest.has(o) ? rest.get(o).p.clone() : o.position.clone());
+      const t = plan?.nodes.get(j);
+      const p = t ? new THREE.Vector3().fromArray(t.translation || t.matrix.slice(12, 15)) : followOrig.bones.get(o);
+      if (rest.has(o)) rest.get(o).p.copy(p);
+      o.position.copy(p);
+    }
+    // skins and vertices, on each mesh of the piece
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.userData.piece || !o.geometry?.attributes?.position) return;
+      const fv = fileVertices(o);
+      if (!fv || !plan && !followOrig.positions.has(o.geometry) || !parts.meshNodes.some((i) => json.nodes[i].mesh === Number(o.userData.piece.split('/')[0]))) return;
+      const g = o.geometry, attr = g.attributes.position;
+      if (!followOrig.positions.has(g)) followOrig.positions.set(g, (fitOrig.get(g) || attr.array).slice());
+      const src = plan?.positions.get(fv.accessor);
+      let next = followOrig.positions.get(g);
+      if (src) { next = new Float32Array(fv.used.length * 3); fv.used.forEach((v, k) => { next[k * 3] = src[v * 3]; next[k * 3 + 1] = src[v * 3 + 1]; next[k * 3 + 2] = src[v * 3 + 2]; }); }
+      if (fitOrig.has(g)) fitOrig.set(g, next.slice());
+      attr.array.set(next);
+      attr.needsUpdate = true;
+      g.boundingSphere = null;
+      const sk = o.isSkinnedMesh ? o.skeleton : null;
+      const node = json.nodes.find((n) => n.mesh === Number(o.userData.piece.split('/')[0]));
+      if (sk && node?.skin != null) {
+        if (!followOrig.inverses.has(sk)) followOrig.inverses.set(sk, (origInverses.get(sk) || sk.boneInverses).map((m) => m.clone()));
+        const inv = plan?.skins.get(node.skin);
+        const list = inv ? sk.boneInverses.map((_, k) => new THREE.Matrix4().fromArray(inv, k * 16)) : followOrig.inverses.get(sk).map((m) => m.clone());
+        origInverses.set(sk, list);
+        scaleSkeleton(sk);
+      }
+    });
+    // colliders: matched by their node and their shape as loaded
+    const cs = json.extensions?.VRMC_springBone?.colliders || [];
+    const objs = vrm.springBoneManager?.colliders ? [...vrm.springBoneManager.colliders] : [];
+    for (const c of parts.colliders) {
+      const col = cs[c];
+      const nodeName = json.nodes[col?.node]?.name || '';
+      const sh0 = col?.shape?.sphere || col?.shape?.capsule;
+      if (!sh0) continue;
+      const off0 = sh0.offset || [0, 0, 0];
+      let obj = null;
+      for (const x of objs) {
+        if ((x.parent?.name || '') !== nodeName || !x.shape?.offset) continue;
+        const orig = followOrig.colliders.get(x) || { offset: x.shape.offset.toArray(), tail: x.shape.tail?.toArray?.() || null, radius: x.shape.radius };
+        if (Math.hypot(orig.offset[0] - off0[0], orig.offset[1] - off0[1], orig.offset[2] - off0[2]) < 1e-6) { obj = x; break; }
+      }
+      if (!obj) continue;
+      if (!followOrig.colliders.has(obj)) followOrig.colliders.set(obj, { offset: obj.shape.offset.toArray(), tail: obj.shape.tail?.toArray?.() || null, radius: obj.shape.radius });
+      const to = plan?.colliders.get(c);
+      const sh = to ? (to.sphere || to.capsule) : followOrig.colliders.get(obj);
+      obj.shape.offset.fromArray(sh.offset);
+      if (sh.tail && obj.shape.tail) obj.shape.tail.fromArray(sh.tail);
+      obj.shape.radius = sh.radius;
+    }
+    scene.updateMatrixWorld(true);
+    try { vrm.springBoneManager?.setInitState?.(); } catch { /* no springs */ }
+    return true;
+  }
+
   // ---- the blush (EDITS.md §3.7) ----------------------------------------------------------------
   const blushState = new WeakMap(); // material -> { map, shade, pixels, tex }
   // does a material's MToon shade multiply use the same picture as its base colour in the file? three-vrm loads the
@@ -511,6 +591,8 @@ export function createLiveEdits(vrm, data) {
     /** Apply edits (readEdits(doc).edits). Only what changed since the last call is redone. */
     apply(edits, { lift = 0 } = {}) {
       const face = edits.face;
+      // the hair first: the body (and its skin widths) are then applied over where it now rests
+      if (applyHeadFollow(face)) { keys.body = null; if (keys.fit != null) { keys.fit = null; this.fit(lastAdjusts); } }
       applyBody(edits.body, face.bones, Number.isFinite(lift) ? lift : 0);
       applyShapes(face);
       applyFaceColours(face);

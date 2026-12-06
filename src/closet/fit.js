@@ -5,8 +5,10 @@
 // an item merged into Spec before the body is baked follows the body exactly as the body's own skin
 // does: each vertex rides the bones it is weighted to, with their new positions and the body's
 // widths (EDITS.md §4). That is the `bones` method of VRMXW §7. The `head` method (hair) is the same
-// rule with every weight on the head; `pin` makes the item's mesh a child of one bone, which carries
-// it. So the fit happens in the bake (`bakeAvatar` with `items`), and in the live view by loading
+// rule with every weight on the head, and the hair piece also follows the head's shape: where Face Shape
+// changes the head, the bake and the live view move the piece (its vertices, chain joints and colliders)
+// by the same field as the skin (edit/headFollow.js); `pin` makes the item's mesh a child of one bone,
+// which carries it. So the fit happens in the bake (`bakeAvatar` with `items`), and in the live view by loading
 // the same merged model and moving its bones (`createLiveEdits`). What this module adds is what comes
 // before the merge, in the item's own space (Spec's):
 //
