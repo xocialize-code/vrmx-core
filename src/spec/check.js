@@ -53,6 +53,8 @@ const SECTIONS = {
   'eyes.fill': ['VRMXA §6.1', 'a layer\'s fill is in fills'],
   'skin.fill': ['VRMXA §6.3', 'a layer\'s fill is in fills'],
   'mouth.offsets': ['VRMXA §6.2', 'offsets are count records of 16 bytes, in order, inside the face mesh'],
+  'state.name': ['VRMXA §6.4, D42', 'a state document names the state it is listed under'],
+  'state.part': ['VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'],
   'item.model': ['VRMXW §4, §5', 'model.file names the model entry'],
   'item.model-vrm': ['VRMXW §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm'],
   'item.rig': ['VRMXW §13 Rig', 'every index in rig.humanBones is a node in the model'],
@@ -383,6 +385,26 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
           if (!b) F.error('mouth.offsets', join(where, o.file), 'the offsets file is missing');
           else if (Number.isInteger(o.count) && b.length !== o.count * 16) F.error('mouth.offsets', join(where, o.file), `holds ${b.length} bytes; ${o.count} records of 16 bytes make ${o.count * 16}`);
         }
+      }
+    }
+    // expression states (VRMXA §6.4, D42)
+    for (const [name, d] of Object.entries(obj(ap.states))) {
+      const path = typeof d === 'string' ? d : isObj(d) && typeof d.file === 'string' ? d.file : null;
+      if (!path) continue;
+      const b = E.get(path);
+      if (!b) { F.error('doc.missing', join(where, path), `the ${name} state's document named in the manifest is missing`); continue; }
+      const st = parse(b);
+      if (!isObj(st)) { F.error('doc.json', join(where, path), 'is not a JSON object'); continue; }
+      const file = S.schemaForFormat(st);
+      if (!file) { if (!FORMAT_SCHEMAS[st.format]) F.error('doc.format', join(where, path), `format "${st.format}" is not one of the specification's`); continue; }
+      schema(F, st, file, join(where, path));
+      if (st.state !== name) F.error('state.name', join(where, path), `is listed as ${name} but says it is ${st.state}`);
+      const eyeNames = new Set(arr(docs.eyes?.states).map((x) => x?.name));
+      const mouthNames = new Set(arr(docs.mouth?.states).map((x) => x?.name));
+      for (const [band, part] of [['', st], ...Object.entries(obj(st.bands)).map(([k, v]) => [`bands.${k}.`, obj(v)])]) {
+        if (typeof part.eyes === 'string' && !eyeNames.has(part.eyes)) F.error('state.part', join(where, path, `${band}eyes`), `names the eye state "${part.eyes}", which is not in eyes.json`);
+        if (typeof part.mouth === 'string' && !mouthNames.has(part.mouth)) F.error('state.part', join(where, path, `${band}mouth`), `names the mouth state "${part.mouth}", which is not in mouth.json`);
+        for (const p of Object.values(obj(part.eyes?.baked))) if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a finished texture is missing');
       }
     }
     // the closet (CLOSET.md §2)
