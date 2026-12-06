@@ -186,6 +186,40 @@ test('a state\'s own eyes document: written and baked in its folder, kept byte f
   await assert.rejects(st.setState(b, 'love', { blush: 1 }, { files: { [st.stateEyesPath('love')]: own } }), /not one the state names/);
 });
 
+test('a state\'s own mouth document: written in its folder, kept byte for byte, its mouth read, and the face\'s mouth part (§6.4, D44)', { skip: noSpecRepo }, async () => {
+  const specFull = () => new Uint8Array(readFileSync(join(SPEC_REPO, 'fixtures/characters/full.vrmxa')));
+  const b = await readBundle(specFull());
+  const angry = st.statesOf(b).angry;
+  const ref = angry.bands.high.mouth;
+  assert.equal(ref.file, 'appearance/states/angry/mouth-high.json');
+  const md = st.stateMouthOf(b, angry)[ref.file];
+  assert.deepEqual(st.stateMouthState(md), { name: 'angry', morphs: { MTH_Angry: 1, MTH_Down: 0.5 } });
+  assert.deepEqual(st.stateMouthFiles(angry), [ref.file]);
+  assert.deepEqual(codes(await checkBundle(specFull())), []);
+  const look = st.stateLook('angry', 0.9, { doc: angry });
+  assert.deepEqual(look.mouth, ref);
+  assert.equal(look.showMouth, true);
+  assert.equal(st.stateLook('angry', 0.6, { doc: angry }).mouth, 'scowl');
+  const folder = (x) => [...x.entries.keys()].filter((k) => k.startsWith('appearance/states/angry/')).sort();
+  const before = new Map(folder(b).map((k) => [k, b.entries.get(k)]));
+  // a voice edit leaves the mouth document as it was
+  await st.setState(b, 'angry', { ...angry, voice: { label: 'angry', style: 'cold' } });
+  assert.deepEqual(folder(b), [...before.keys()]);
+  for (const [k, v] of before) if (!k.endsWith('state.json')) assert.deepEqual(b.entries.get(k), v, k);
+  // a new one for the state itself
+  const own = { format: 'vrmxa-mouth', version: 1, states: [{ name: 'default' }, { name: 'angry', morphs: { MTH_Large: 0.4 } }] };
+  await st.setState(b, 'angry', { ...angry, mouth: { file: st.stateMouthPath('angry') } }, { files: { [st.stateMouthPath('angry')]: own } });
+  assert.deepEqual(st.stateMouthOf(b, st.statesOf(b).angry)[st.stateMouthPath('angry')], own);
+  assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
+  // refused: one state only, a file outside the folder
+  await assert.rejects(st.setState(b, 'angry', { mouth: { file: st.stateMouthPath('angry') } }, { files: { [st.stateMouthPath('angry')]: { ...own, states: [{ name: 'default' }] } } }), /two mouth states/);
+  await assert.rejects(st.setState(b, 'angry', { mouth: { file: st.stateMouthPath('angry') } }, { files: { [st.stateMouthPath('angry')]: { ...own, states: [{ name: 'default' }, { name: 'angry', offsets: { file: 'appearance/mouth/shapes/x.bin', count: 0 } }] } } }), /outside the state's folder/);
+  // the mouth part of a face, so a mouth made for a state can start from what its face shows
+  const json = parseGlb(specVrm()).json;
+  assert.deepEqual(st.mouthPartOf({ expressions: { angry: 1 } }, json), { MTH_Angry: 1 });
+  assert.deepEqual(st.mouthPartOf({ expressions: { happy: 0.6 }, morphs: { MTH_Small: 0.2, BRW_Sorrow: 0.5 } }, json), { MTH_Joy: 0.6, MTH_Small: 0.2 });
+});
+
 test('the checker refuses a state that names an eye or mouth state the character hasn\'t', async () => {
   const b = await full();
   await st.setState(b, 'scared', { mouth: 'gasp', eyes: 'wide' });

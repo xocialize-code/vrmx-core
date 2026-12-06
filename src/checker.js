@@ -952,6 +952,24 @@ function checkStates(listed, docs, E, R, where) {
       if (str(part.eyes) && !eyeNames.has(part.eyes)) R.error('state.part', `${at} → ${band}eyes`, `names the eye state "${part.eyes}", which is not in eyes.json`);
       if (str(part.mouth) && !mouthNames.has(part.mouth)) R.error('state.part', `${at} → ${band}mouth`, `names the mouth state "${part.mouth}", which is not in mouth.json`);
       for (const f of Object.values(obj(part.eyes?.baked))) if (str(f) && !E.has(f)) R.error('layers.file', join(where, f), 'a finished texture is missing');
+      // a state's own mouth document (D44)
+      const mf = isPlainObject(part.mouth) && str(part.mouth.file) ? part.mouth.file : null;
+      mouthDoc: if (mf) {
+        const folder = `appearance/states/${state}/`;
+        const mat = `${at} → ${band}mouth`;
+        if (!mf.startsWith(folder) || mf.slice(folder.length).includes('/') || !mf.endsWith('.json')) { R.error('state.mouth', mat, `names ${mf}: a state's own mouth document is a .json file in its folder, ${folder}`); break mouthDoc; }
+        if (!E.has(mf)) { R.error('state.mouth', join(where, mf), `the ${state} state's mouth document is missing`); break mouthDoc; }
+        const mr = parseJson(E.get(mf));
+        if (mr.error || !isPlainObject(mr.value) || mr.value.format !== 'vrmxa-mouth') { R.error('state.mouth', join(where, mf), 'is not a mouth document (format "vrmxa-mouth")'); break mouthDoc; }
+        const md = mr.value;
+        R.schema(md, 'mouth', join(where, mf));
+        if (arr(md.states).length !== 2 || md.states[0]?.name !== 'default') R.error('state.mouth', join(where, mf), 'holds two mouth states: default, then the state\'s mouth');
+        checkMouth(md, E, R, join(where, mf), null);
+        for (const s2 of arr(md.states)) {
+          const files = [s2?.offsets?.file, ...arr(s2?.layers).flatMap((l) => [l?.image, l?.mask, ...Object.values(obj(l?.images)), ...Object.values(obj(l?.masks))]), ...Object.entries(obj(s2?.baked)).filter(([k]) => k !== 'of').map(([, v]) => v)];
+          for (const p of files) if (str(p) && !p.startsWith(folder)) R.error('state.mouth', join(where, mf), `names the file ${p}, outside the state's folder`);
+        }
+      }
       // a state's own eyes document (D43)
       const ef = isPlainObject(part.eyes) && str(part.eyes.file) ? part.eyes.file : null;
       if (!ef) continue;

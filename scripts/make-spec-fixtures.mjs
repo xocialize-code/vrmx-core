@@ -339,17 +339,24 @@ await setDetails(full, {
   licenseUrl: 'https://vrm.dev/licenses/1.0/', avatarPermission: 'onlySeparatelyLicensedPerson', commercialUsage: 'personalProfit', creditNotation: 'required', allowRedistribution: true, modification: 'allowModification',
   allowExcessivelyViolentUsage: false, allowExcessivelySexualUsage: false, allowPoliticalOrReligiousUsage: false, allowAntisocialOrHateUsage: false,
 });
-// expression states (VRMXA §6.4, D42): angry with its mouth and two bands, the high one with eye art of its own in the
-// state's folder; love with the heart eyes and the blush; confused with a face of its own. avatar.vrm then carries
+// expression states (VRMXA §6.4, D42): angry with its mouth and two bands, the high one with eye art and a mouth of its own in
+// the state's folder; love with the heart eyes and the blush; confused with a face of its own. avatar.vrm then carries
 // confused, love and scared as custom expressions.
 const glare = png(1024, 512, (x, y) => {
   const d = Math.min(...[[766, 260], [258, 260]].map(([cx, cy]) => ((x - cx) / 112) ** 2 + ((y - cy) / 126) ** 2));
   return d < 0.12 ? [20, 0, 0, 255] : d < 1 ? [170, 20, 30, 255] : [0, 0, 0, 0];
 });
+// angry's high band also has a mouth of its own in the state's folder (§6.4, D44): default, then the state's mouth,
+// made of the base's mouth shapes
+const stateMouthDoc = (state, file, morphs) => ({
+  files: { [states.stateMouthPath(state, file)]: { format: 'vrmxa-mouth', version: 1, states: [{ name: 'default' }, { name: state, morphs }] } },
+  ref: { file: states.stateMouthPath(state, file) },
+});
+const angryMouth = stateMouthDoc('angry', 'mouth-high.json', { MTH_Angry: 1, MTH_Down: 0.5 });
 await states.setState(full, 'angry', {
   mouth: 'scowl', voice: { label: 'angry', style: 'serious' },
-  bands: { low: { eyes: 'squint', mouth: null }, high: { eyes: { baked: { iris: '$glare' }, hide: ['highlight'] }, voice: { label: 'angry', intensity: 1 } } },
-}, { textures: { $glare: glare } });
+  bands: { low: { eyes: 'squint', mouth: null }, high: { eyes: { baked: { iris: '$glare' }, hide: ['highlight'] }, mouth: angryMouth.ref, voice: { label: 'angry', intensity: 1 } } },
+}, { textures: { $glare: glare }, files: angryMouth.files });
 // love's high band with an eyes document of its own in the state's folder (§6.4, D43): a rose fill through an eye mask,
 // flattened and baked by setState beside it
 const stateEyesDoc = async (state, file) => {
@@ -587,6 +594,12 @@ await voiceFault('voice-made-with-local-path.vrmxa', (v) => { v.madeWith[0].mode
   await states.setState(b3, 'love', { eyes: own.ref }, { files: own.files });
   write('invalid/state-eyes-outside-folder.vrmxa', await rewrite(await packed(b3), states.statePath('love'), (d) => { d.eyes = { file: 'appearance/eyes/love.json' }; }));
   bad('state-eyes-outside-folder.vrmxa', { rule: 'a state\'s own eyes document is in its folder, an eyes document with one state, default, and its pictures beside it', section: 'VRMXA §6.4, D43', codes: ['state.eyes'], spec: ['state.eyes'] });
+  // a state's own mouth document named outside its folder (D44)
+  const b4 = control();
+  const ownMouth = stateMouthDoc('angry', 'mouth.json', { MTH_Angry: 1 });
+  await states.setState(b4, 'angry', { mouth: ownMouth.ref }, { files: ownMouth.files });
+  write('invalid/state-mouth-outside-folder.vrmxa', await rewrite(await packed(b4), states.statePath('angry'), (d) => { d.mouth = { file: 'appearance/mouth/angry.json' }; }));
+  bad('state-mouth-outside-folder.vrmxa', { rule: 'a state\'s own mouth document is in its folder, a mouth document with two states, default and the state\'s mouth, and its files beside it', section: 'VRMXA §6.4, D44', codes: ['state.mouth'], spec: ['state.mouth'] });
 }
 // -- the database (VRMXA §3.5, §12): checked by readers that open SQLite
 {

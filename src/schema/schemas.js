@@ -3592,8 +3592,28 @@ export default {
     "x-rule": "an eye state by name, { kind }, the state's own eyes document { file }, or its own { baked, hide }"
    },
    "mouth": {
-    "$ref": "defs.schema.json#/$defs/nonEmptyText",
-    "x-rule": "a mouth state from mouth.json, by name"
+    "anyOf": [
+     {
+      "$ref": "defs.schema.json#/$defs/nonEmptyText",
+      "x-rule": "a mouth state from mouth.json, by name"
+     },
+     {
+      "type": "object",
+      "required": [
+       "file"
+      ],
+      "properties": {
+       "file": {
+        "$ref": "defs.schema.json#/$defs/entryPath"
+       }
+      },
+      "additionalProperties": false,
+      "x-section": "VRMXA §6.4, D44",
+      "x-rule": "a state's own mouth document, in its folder"
+     }
+    ],
+    "x-section": "VRMXA §6.4",
+    "x-rule": "a mouth state from mouth.json by name, or the state's own mouth document { file }"
    },
    "blush": {
     "type": "number",
@@ -3781,6 +3801,20 @@ export default {
          {
           "$ref": "defs.schema.json#/$defs/nonEmptyText",
           "x-rule": "a mouth state from mouth.json, by name"
+         },
+         {
+          "type": "object",
+          "required": [
+           "file"
+          ],
+          "properties": {
+           "file": {
+            "$ref": "defs.schema.json#/$defs/entryPath"
+           }
+          },
+          "additionalProperties": false,
+          "x-section": "VRMXA §6.4, D44",
+          "x-rule": "a state's own mouth document, in its folder"
          }
         ]
        },
@@ -3992,6 +4026,20 @@ export default {
          {
           "$ref": "defs.schema.json#/$defs/nonEmptyText",
           "x-rule": "a mouth state from mouth.json, by name"
+         },
+         {
+          "type": "object",
+          "required": [
+           "file"
+          ],
+          "properties": {
+           "file": {
+            "$ref": "defs.schema.json#/$defs/entryPath"
+           }
+          },
+          "additionalProperties": false,
+          "x-section": "VRMXA §6.4, D44",
+          "x-rule": "a state's own mouth document, in its folder"
          }
         ]
        },

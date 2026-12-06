@@ -56,6 +56,7 @@ const SECTIONS = {
   'state.name': ['VRMXA §6.4, D42', 'a state document names the state it is listed under'],
   'state.part': ['VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'],
   'state.eyes': ['VRMXA §6.4, D43', 'a state\'s own eyes document is in its folder, an eyes document with one state, default, and its pictures beside it'],
+  'state.mouth': ['VRMXA §6.4, D44', 'a state\'s own mouth document is in its folder, a mouth document with two states, default and the state\'s mouth, and its files beside it'],
   'item.model': ['VRMXW §4, §5', 'model.file names the model entry'],
   'item.model-vrm': ['VRMXW §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm'],
   'item.rig': ['VRMXW §13 Rig', 'every index in rig.humanBones is a node in the model'],
@@ -406,6 +407,30 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
         if (typeof part.eyes === 'string' && !eyeNames.has(part.eyes)) F.error('state.part', join(where, path, `${band}eyes`), `names the eye state "${part.eyes}", which is not in eyes.json`);
         if (typeof part.mouth === 'string' && !mouthNames.has(part.mouth)) F.error('state.part', join(where, path, `${band}mouth`), `names the mouth state "${part.mouth}", which is not in mouth.json`);
         for (const p of Object.values(obj(part.eyes?.baked))) if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a finished texture is missing');
+        // a state's own mouth document (D44)
+        const mf = isObj(part.mouth) && typeof part.mouth.file === 'string' ? part.mouth.file : null;
+        mouthDoc: if (mf) {
+          const folder = `appearance/states/${name}/`;
+          const at = join(where, path, `${band}mouth`);
+          if (!mf.startsWith(folder) || mf.slice(folder.length).includes('/') || !mf.endsWith('.json')) { F.error('state.mouth', at, `names ${mf}: a state's own mouth document is a .json file in its folder, ${folder}`); break mouthDoc; }
+          const mb = E.get(mf);
+          if (!mb) { F.error('state.mouth', join(where, mf), `the ${name} state's mouth document is missing`); break mouthDoc; }
+          const md = parse(mb);
+          if (!isObj(md) || md.format !== 'vrmxa-mouth') { F.error('state.mouth', join(where, mf), 'is not a mouth document (format "vrmxa-mouth")'); break mouthDoc; }
+          const mfile = S.schemaForFormat(md);
+          if (mfile) schema(F, md, mfile, join(where, mf));
+          if (arr(md.states).length !== 2 || md.states[0]?.name !== 'default') F.error('state.mouth', join(where, mf), 'holds two mouth states: default, then the state\'s mouth');
+          for (const st2 of arr(md.states)) {
+            const o = st2?.offsets;
+            const files = [isObj(o) ? o.file : null, ...arr(st2?.layers).flatMap((l) => [l?.image, l?.mask, ...Object.values(obj(l?.images)), ...Object.values(obj(l?.masks))]), ...Object.entries(obj(st2?.baked)).filter(([k]) => k !== 'of').map(([, v]) => v)];
+            for (const p of files) {
+              if (typeof p !== 'string') continue;
+              if (!p.startsWith(folder)) F.error('state.mouth', join(where, mf), `names the file ${p}, outside the state's folder`);
+              else if (!E.has(p)) F.error(p === o?.file ? 'mouth.offsets' : 'layers.file', join(where, p), p === o?.file ? 'the offsets file is missing' : 'a picture is missing');
+            }
+            if (isObj(o) && typeof o.file === 'string' && E.has(o.file) && Number.isInteger(o.count) && E.get(o.file).length !== o.count * 16) F.error('mouth.offsets', join(where, o.file), `holds ${E.get(o.file).length} bytes; ${o.count} records of 16 bytes make ${o.count * 16}`);
+          }
+        }
         // a state's own eyes document (D43)
         const ef = isObj(part.eyes) && typeof part.eyes.file === 'string' ? part.eyes.file : null;
         if (ef) {

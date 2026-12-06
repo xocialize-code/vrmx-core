@@ -91,6 +91,7 @@ export function bandOf(intensity) {
  * - `eyes` is an eye state's name, `{ kind }` or `{ baked, hide }`; absent, the table's kind (an app uses it when the
  *   character has an eye state of that kind). An alias's eye kind (`alias.eyes`) comes first, and its voice label
  *   (`alias.voice`) replaces the state's.
+ * - `mouth` is a mouth state's name, or the state's own mouth document `{ file }` (D44).
  * - An eye or mouth state shows above 0.5, unless a band names it (then it shows within that band).
  * - `blush` is scaled by the intensity. `mouthFree` says the face must leave the mouth to the mouth state.
  */
@@ -118,6 +119,26 @@ export function stateLook(state, intensity = DEFAULT_INTENSITY, { doc = null, al
   };
 }
 
+/**
+ * The mouth part of a state's face, as face shapes by their edit-document names (`{ MTH_Angry: 1 }`): its mouth and
+ * teeth shapes, and the mouth part of each whole-face shape (on Spec, `Fcl_ALL_<X>` is BRW + EYE + MTH, §6.4). What
+ * the face shows of the mouth, so a mouth made for the state can start from it: once a mouth state is shown, the face
+ * leaves the mouth to it (D42d). `baseJson` is the base's glTF JSON, whose expressions are read.
+ */
+export function mouthPartOf(face, baseJson) {
+  const { weights } = faceWeights(face, baseJson);
+  const table = morphTable(baseJson);
+  const out = {};
+  const add = (name, w) => { if (table.has(name)) { const k = name.slice(4); out[k] = Math.round(Math.min(1, (out[k] || 0) + w) * 1e4) / 1e4; } };
+  for (const [name, w] of weights) {
+    const all = /^Fcl_ALL_(.+)$/.exec(name);
+    if (all) add(`Fcl_MTH_${all[1]}`, w);
+    else if (/^Fcl_(MTH|HA)_/.test(name)) add(name, w);
+  }
+  for (const k of Object.keys(out)) if (!(out[k] > 0)) delete out[k];
+  return out;
+}
+
 // ---- the face as VRM binds ---------------------------------------------------------------------------------------
 
 /** A mesh's morph target names (glTF extras, on the mesh or its first primitive). */
@@ -142,22 +163,13 @@ function morphTable(json) {
 // the edit document's shape name (BRW_Sorrow, EYE_Close_L) → the VRoid target name (Fcl_BRW_Sorrow)
 const fclName = (shape) => (String(shape).startsWith('Fcl_') ? shape : `Fcl_${shape}`);
 
-/**
- * A state's face as VRM morph binds on a model: `face.expressions` resolved to the base's own expressions' binds
- * (presets, then custom expressions the base itself has) times their weights, plus `face.morphs`, summed and held to
- * 0..1. `baseJson` is the base's glTF JSON (spec.vrm's), whose expressions are read; `json` the model the binds are
- * for (often the same). With `mouthFree`, a whole-face shape `Fcl_ALL_<X>` becomes its brow and eye shapes and the
- * mouth and teeth shapes are dropped (§6.4 "A mouth state takes the mouth"; on Spec, Fcl_ALL_<X> is exactly
- * BRW + EYE + MTH, and `Neutral` is EYE_Natural + MTH_Neutral).
- * → { binds: [{ node, index, weight }], missing: [names not found] }
- */
-export function faceBinds(face, baseJson, { json = baseJson, mouthFree = false } = {}) {
+// a face's target weights (target name → summed weight) on the base: its expressions' binds times their weights, plus
+// its morphs; and what wasn't found
+function faceWeights(face, baseJson) {
   const ex = baseJson?.extensions?.VRMC_vrm?.expressions || {};
-  const baseTable = morphTable(baseJson);
-  const table = json === baseJson ? baseTable : morphTable(json);
   const nameOf = new Map();
-  for (const [k, v] of baseTable) nameOf.set(`${v.node}:${v.index}`, k);
-  const weights = new Map(); // target name → weight
+  for (const [k, v] of morphTable(baseJson)) nameOf.set(`${v.node}:${v.index}`, k);
+  const weights = new Map();
   const missing = [];
   const add = (name, w) => weights.set(name, (weights.get(name) || 0) + w);
   for (const [name, w] of Object.entries(face?.expressions || {})) {
@@ -170,6 +182,22 @@ export function faceBinds(face, baseJson, { json = baseJson, mouthFree = false }
     }
   }
   for (const [shape, w] of Object.entries(face?.morphs || {})) add(fclName(shape), w);
+  return { weights, missing };
+}
+
+/**
+ * A state's face as VRM morph binds on a model: `face.expressions` resolved to the base's own expressions' binds
+ * (presets, then custom expressions the base itself has) times their weights, plus `face.morphs`, summed and held to
+ * 0..1. `baseJson` is the base's glTF JSON (spec.vrm's), whose expressions are read; `json` the model the binds are
+ * for (often the same). With `mouthFree`, a whole-face shape `Fcl_ALL_<X>` becomes its brow and eye shapes and the
+ * mouth and teeth shapes are dropped (§6.4 "A mouth state takes the mouth"; on Spec, Fcl_ALL_<X> is exactly
+ * BRW + EYE + MTH, and `Neutral` is EYE_Natural + MTH_Neutral).
+ * → { binds: [{ node, index, weight }], missing: [names not found] }
+ */
+export function faceBinds(face, baseJson, { json = baseJson, mouthFree = false } = {}) {
+  const table = json === baseJson ? morphTable(baseJson) : morphTable(json);
+  const { weights, missing } = faceWeights(face, baseJson);
+  const add = (name, w) => weights.set(name, (weights.get(name) || 0) + w);
   if (mouthFree) {
     for (const [name, w] of [...weights]) {
       const all = /^Fcl_ALL_(.+)$/.exec(name);
@@ -237,20 +265,21 @@ export const stateTexturePath = (state, sha) => `appearance/states/${state}/${sh
 /** Where a state's own eyes document goes (§6.4, D43): `eyes.json` for the state itself, another name for a band. */
 export const stateEyesPath = (state, file = 'eyes.json') => `appearance/states/${state}/${file}`;
 
-/** The eyes documents a state document names (§6.4 `eyes: { file }`, its own and its bands'), as paths. */
-export function stateEyesFiles(doc) {
+/** Where a state's own mouth document goes (§6.4, D44): `mouth.json` for the state itself, another name for a band. */
+export const stateMouthPath = (state, file = 'mouth.json') => `appearance/states/${state}/${file}`;
+
+// the documents a state document names for one part (`eyes: { file }`, `mouth: { file }`), its own and its bands'
+function partFiles(doc, key) {
   const out = [];
   for (const part of [doc, ...Object.values(isObj(doc?.bands) ? doc.bands : {})]) {
-    const f = isObj(part) && isObj(part.eyes) && typeof part.eyes.file === 'string' ? part.eyes.file : null;
+    const f = isObj(part) && isObj(part[key]) && typeof part[key].file === 'string' ? part[key].file : null;
     if (f && !out.includes(f)) out.push(f);
   }
   return out;
 }
-
-/** A state's own eyes documents in a bundle → { [path]: doc }; one missing or unreadable is left out. */
-export function stateEyesOf(bundle, doc) {
+function partDocs(bundle, doc, key) {
   const out = {};
-  for (const path of stateEyesFiles(doc)) {
+  for (const path of partFiles(doc, key)) {
     const bytes = bundle?.entries?.get(path);
     if (!bytes) continue;
     try { const d = JSON.parse(new TextDecoder().decode(bytes)); if (isObj(d)) out[path] = d; } catch { /* the checker reports it */ }
@@ -258,11 +287,25 @@ export function stateEyesOf(bundle, doc) {
   return out;
 }
 
+/** The eyes documents a state document names (§6.4 `eyes: { file }`, its own and its bands'), as paths. */
+export const stateEyesFiles = (doc) => partFiles(doc, 'eyes');
+/** A state's own eyes documents in a bundle → { [path]: doc }; one missing or unreadable is left out. */
+export const stateEyesOf = (bundle, doc) => partDocs(bundle, doc, 'eyes');
+/** The mouth documents a state document names (§6.4 `mouth: { file }`, D44), as paths. */
+export const stateMouthFiles = (doc) => partFiles(doc, 'mouth');
+/** A state's own mouth documents in a bundle → { [path]: doc }; one missing or unreadable is left out. */
+export const stateMouthOf = (bundle, doc) => partDocs(bundle, doc, 'mouth');
+/** The mouth state a state's own mouth document holds for it: its second, after `default` (§6.4, D44). */
+export const stateMouthState = (mouthDoc) => (isObj(mouthDoc) && Array.isArray(mouthDoc.states) ? mouthDoc.states[1] ?? null : null);
+
 // the pictures an eyes document names (layers' and finished textures)
 const eyesPictures = (d) => (d?.states || []).flatMap((s) => [
   ...(s.layers || []).flatMap((l) => [l.image, l.mask, ...Object.values(l.images || {}), ...Object.values(l.masks || {})]),
   ...Object.entries(s.baked || {}).filter(([k]) => k !== 'of').map(([, v]) => v),
 ]).filter((p) => typeof p === 'string');
+
+// the files a mouth document names (offsets, layers' pictures, finished textures)
+const mouthFiles = (d) => (d?.states || []).flatMap((s) => [s.offsets?.file, ...eyesPictures({ states: [s] })]).filter((p) => typeof p === 'string');
 
 /** Problems with a state document beyond its schema (which the checker runs): its name, its parts. */
 export function stateProblems(doc, state = doc?.state) {
@@ -298,9 +341,10 @@ export function statesOf(bundle) {
  * name used in the document (`"$iris"`) to PNG bytes: each is stored once in the state's folder, named by content
  * (rule 2 of §2), and the name is replaced by its path wherever the document uses it. Pictures already in the folder
  * that the new document still names are kept; the folder's others go. Taking a state out removes its whole folder.
- * `files` puts more files in the folder, by path: PNG bytes as they are, and the state's own eyes documents (§6.4, D43)
- * as objects, each flattened and its finished textures written beside it (`baked`). An eyes document the state names
- * but `files` doesn't give is kept as it was, with its pictures, byte for byte. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
+ * `files` puts more files in the folder, by path: bytes as they are (PNG pictures, a mouth state's offsets), the state's
+ * own eyes documents (§6.4, D43) as objects, each flattened and its finished textures written beside it (`baked`), and
+ * its own mouth documents (D44) as objects, `default` then the state's mouth. A document the state names but `files`
+ * doesn't give is kept as it was, with its files, byte for byte. Only the states' part of the manifest changes, and avatar.vrm is marked as needing to be drawn again
  * (its faces come from the states). → Promise<the bundle>
  */
 export async function setState(bundle, state, doc, { textures = null, files = null } = {}) {
@@ -337,11 +381,20 @@ export async function setState(bundle, state, doc, { textures = null, files = nu
     if (!path.startsWith(folder) || path.slice(folder.length).includes('/')) throw new Error(`state ${state}: ${path} is not in its folder, ${folder}`);
     if (v instanceof Uint8Array) bundle.entries.set(path, v);
     else if (isObj(v)) given.push([path, clone(v)]);
-    else throw new Error(`state ${state}: ${path} is neither PNG bytes nor a document`);
+    else throw new Error(`state ${state}: ${path} is neither bytes nor a document`);
   }
-  const refs = stateEyesFiles(d);
-  for (const [path, ed] of given) {
-    if (!refs.includes(path)) throw new Error(`state ${state}: the eyes document ${path} is not one the state names`);
+  const refs = stateEyesFiles(d), mouthRefs = stateMouthFiles(d);
+  for (const [path, md] of given.filter(([p]) => mouthRefs.includes(p))) {
+    if (md.format !== 'vrmxa-mouth') throw new Error(`state ${state}: ${path} is not a mouth document`);
+    if ((md.states || []).length !== 2 || md.states[0]?.name !== 'default') throw new Error(`state ${state}: ${path} holds two mouth states, default then the state's mouth`);
+    for (const p of mouthFiles(md)) {
+      if (!p.startsWith(folder)) throw new Error(`state ${state}: ${path} names ${p}, outside the state's folder`);
+      if (!bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
+    }
+    bundle.entries.set(path, jsonBytes(md));
+  }
+  for (const [path, ed] of given.filter(([p]) => !mouthRefs.includes(p))) {
+    if (!refs.includes(path)) throw new Error(`state ${state}: the document ${path} is not one the state names`);
     if (ed.format !== 'vrmxa-eyes') throw new Error(`state ${state}: ${path} is not an eyes document`);
     if ((ed.states || []).length !== 1 || ed.states[0].name !== 'default') throw new Error(`state ${state}: ${path} holds one eye state, default`);
     for (const p of eyesPictures(ed)) {
@@ -368,6 +421,7 @@ export async function setState(bundle, state, doc, { textures = null, files = nu
   const named = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(named) : isObj(v) ? Object.values(v).flatMap(named) : []);
   for (const p of named(d)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
   for (const ed of Object.values(stateEyesOf(bundle, d))) for (const p of eyesPictures(ed)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
+  for (const md of Object.values(stateMouthOf(bundle, d))) for (const p of mouthFiles(md)) if (p.startsWith(folder) && !bundle.entries.has(p) && had.has(p)) bundle.entries.set(p, had.get(p));
   bundle.entries.set(statePath(state), jsonBytes(d));
   s.appearance ||= { version: 1 };
   const listed = { ...(isObj(s.appearance.states) ? s.appearance.states : {}), [state]: { file: statePath(state), format: STATE_FORMAT, version: STATE_VERSION } };
