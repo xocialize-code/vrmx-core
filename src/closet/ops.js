@@ -113,7 +113,7 @@ export function closetProblems(closet, entries = null) {
  * Write a changed closet (and animations document, and entries) into the bundle, after checking it.
  * change: { closet, animations (undefined: unchanged; null: removed), set: [[path, bytes]], del: [path] }
  */
-async function commit(bundle, { closet, animations, set = [], del = [], look = false }) {
+async function commit(bundle, { closet, animations, textures, set = [], del = [], look = false }) {
   // a change that leaves the saved look as it was keeps avatar.vrm current when it was (VRMXA §4: the
   // new closet.json hash is written into avatar.of); one that changes the look leaves it to be redrawn
   const wasCurrent = look ? false : await avatarIsCurrent(bundle);
@@ -127,6 +127,7 @@ async function commit(bundle, { closet, animations, set = [], del = [], look = f
   for (const [p, b] of set) setEntry(bundle, p, b);
   setDocument(bundle, 'closet', closet);
   if (animations !== undefined) setDocument(bundle, 'animations', animations);
+  if (textures !== undefined) setDocument(bundle, 'textures', textures);
   bundle.avatarCurrent = wasCurrent;
   return bundle;
 }
@@ -516,9 +517,43 @@ export async function removeItem(bundle, id, opts = {}) {
   if (e.fitting?.fitted?.file) del.push(e.fitting.fitted.file);
   closet.items = closet.items.filter((x) => x.id !== id);
   const animations = dropAnimations(bundle.docs.animations, id, del);
-  await commit(bundle, { closet, animations: bundle.docs.animations ? animations : undefined, del: del.filter((p) => bundle.entries.has(p)), look: worn });
+  const textures = dropTextures(bundle, id, del);
+  await commit(bundle, { closet, animations: bundle.docs.animations ? animations : undefined, textures, del: del.filter((p) => bundle.entries.has(p)), look: worn });
   if (worn) await maybeRedraw(bundle, opts);
   return { removed: id, outfits: left };
+}
+
+/**
+ * The fine-tuned textures (VRMXA §6.5) without an item's targets: they go with the item. Layers that named only those
+ * targets go too, and their pictures join `del` unless another document still names them (the picture store is
+ * shared, named by content). → the new document, null when no target is left, or undefined when nothing changes
+ */
+function dropTextures(bundle, id, del) {
+  const doc = bundle.docs.textures;
+  if (!doc) return undefined;
+  const gone = new Set(Object.entries(doc.targets || {}).filter(([, v]) => v?.item === id).map(([t]) => t));
+  if (!gone.size) return undefined;
+  const pics = (l) => [l?.image, l?.mask, ...Object.values(l?.images || {}), ...Object.values(l?.masks || {})].filter((f) => typeof f === 'string');
+  const namesOf = (l) => [...(l?.target !== undefined ? [l.target] : []), ...(l?.targets || []), ...Object.keys(l?.images || {}), ...Object.keys(l?.masks || {})];
+  const keep = (l) => namesOf(l).some((t) => !gone.has(t));
+  const next = clone(doc);
+  next.targets = Object.fromEntries(Object.entries(doc.targets).filter(([t]) => !gone.has(t)));
+  next.layers = (doc.layers || []).filter(keep).map((l) => {
+    const c = clone(l);
+    if (Array.isArray(c.targets)) c.targets = c.targets.filter((t) => !gone.has(t));
+    for (const k of ['images', 'masks']) if (c[k]) c[k] = Object.fromEntries(Object.entries(c[k]).filter(([t]) => !gone.has(t)));
+    return c;
+  });
+  if (next.baked) next.baked = Object.fromEntries(Object.entries(next.baked).filter(([t]) => !gone.has(t)));
+  const dropped = [...(doc.layers || []).flatMap(pics), ...Object.entries(doc.baked || {}).filter(([t]) => gone.has(t)).map(([, f]) => f)];
+  const after = Object.keys(next.targets).length ? next : null;
+  const mentioned = (path) => {
+    if (after && JSON.stringify(after).includes(JSON.stringify(path))) return true;
+    for (const [p, b] of bundle.entries) if (p.endsWith('.json') && p !== documentPaths(bundle.manifest).textures?.path && new TextDecoder().decode(b).includes(JSON.stringify(path))) return true;
+    return false;
+  };
+  for (const f of new Set(dropped)) if (bundle.entries.has(f) && !mentioned(f)) del.push(f);
+  return after;
 }
 
 /** Copy an item out (§5.9): its file exactly as it arrived. Its fine-tuning stays with the character. → bytes */

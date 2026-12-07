@@ -22,6 +22,7 @@ export const DOCUMENTS = Object.freeze({
   eyes: { path: 'appearance/eyes/eyes.json', format: 'vrmxa-eyes', version: 1, section: 'appearance' },
   mouth: { path: 'appearance/mouth/mouth.json', format: 'vrmxa-mouth', version: 1, section: 'appearance' },
   skin: { path: 'appearance/skin/skin.json', format: 'vrmxa-skin', version: 1, section: 'appearance' },
+  textures: { path: 'appearance/tuned/textures.json', format: 'vrmxa-textures', version: 1, section: 'appearance' },
   closet: { path: 'closet/closet.json', format: 'vrmxa-closet', version: 1, section: 'closet' },
   animations: { path: 'animations/animations.json', format: 'vrmxa-animations', version: 1, section: 'animations' },
   voices: { path: 'voice/voices.json', format: 'vrmxa-voices', version: 1, section: 'voice' },
@@ -39,7 +40,7 @@ export function documentPaths(manifest) {
   const out = {};
   const ap = isObj(s.appearance) ? s.appearance : null;
   if (ap) {
-    for (const role of ['edits', 'eyes', 'mouth', 'skin']) {
+    for (const role of ['edits', 'eyes', 'mouth', 'skin', 'textures']) {
       const e = ap[role];
       if (isObj(e) && typeof e.file === 'string') out[role] = { path: e.file, declared: e.version };
       else if (typeof e === 'string') out[role] = { path: e };

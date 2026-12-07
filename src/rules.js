@@ -105,6 +105,11 @@ const EXACT = {
   'state.part': R('VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'),
   'state.eyes': R('VRMXA §6.4, D43', 'a state\'s own eyes document is in its folder, an eyes document with one state, default, and its pictures beside it'),
   'state.mouth': R('VRMXA §6.4, D44', 'a state\'s own mouth document is in its folder, a mouth document with two states, default and the state\'s mouth, and its files beside it'),
+  'textures.target': R('VRMXA §6.5', 'a layer\'s targets, and baked\'s, are declared in targets'),
+  'textures.item': R('VRMXA §6.5, D46', 'a fine-tuned texture belongs to an item in the closet'),
+  'textures.terms': R('VRMXA §6.5, D46d', 'an item whose licence prohibits modification is not fine-tuned'),
+  'textures.fill': R('VRMXA §6.5', 'a layer\'s fill is in fills'),
+  'textures.stale': R('VRMXA §6.5, D46c', 'a target was flattened on another revision of its item'),
   // the closet (VRMXA §7.4, §7.5; CLOSET.md §2)
   'closet.c1': R('CLOSET.md C1', 'every closet item is a valid .vrmxw'),
   'closet.c2': R('CLOSET.md C2', 'every item names the bundle\'s base, and so is of its species'),

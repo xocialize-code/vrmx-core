@@ -52,6 +52,11 @@ const SECTIONS = {
   'layers.file': ['VRMXA §6.0', 'every picture a layer or state names is there'],
   'eyes.fill': ['VRMXA §6.1', 'a layer\'s fill is in fills'],
   'skin.fill': ['VRMXA §6.3', 'a layer\'s fill is in fills'],
+  'textures.target': ['VRMXA §6.5', 'a layer\'s targets, and baked\'s, are declared in targets'],
+  'textures.item': ['VRMXA §6.5, D46', 'a fine-tuned texture belongs to an item in the closet'],
+  'textures.terms': ['VRMXA §6.5, D46d', 'an item whose licence prohibits modification is not fine-tuned'],
+  'textures.fill': ['VRMXA §6.5', 'a layer\'s fill is in fills'],
+  'textures.stale': ['VRMXA §6.5, D46c', 'a target was flattened on another revision of its item'],
   'mouth.offsets': ['VRMXA §6.2', 'offsets are count records of 16 bytes, in order, inside the face mesh'],
   'state.name': ['VRMXA §6.4, D42', 'a state document names the state it is listed under'],
   'state.part': ['VRMXA §6.4', 'a state\'s eye and mouth states are in eyes.json and mouth.json'],
@@ -84,6 +89,7 @@ class Findings {
   }
   error(code, where, message) { this.add('error', code, where, message); }
   warn(code, where, message) { this.add('warning', code, where, message); }
+  info(code, where, message) { this.add('info', code, where, message); }
 }
 
 const join = (...p) => p.filter((x) => x !== '' && x != null).join(' → ');
@@ -350,7 +356,7 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
     const s = obj(m.sections);
     const named = {};
     const ap = obj(s.appearance);
-    for (const role of ['edits', 'measurements', 'eyes', 'mouth', 'skin']) { const d = ap[role]; if (typeof d === 'string') named[role] = d; else if (isObj(d) && typeof d.file === 'string') named[role] = d.file; }
+    for (const role of ['edits', 'measurements', 'eyes', 'mouth', 'skin', 'textures']) { const d = ap[role]; if (typeof d === 'string') named[role] = d; else if (isObj(d) && typeof d.file === 'string') named[role] = d.file; }
     for (const [role, sec] of [['closet', 'closet'], ['animations', 'animations'], ['voices', 'voice']]) if (isObj(s[sec]) && typeof s[sec].file === 'string') named[role] = s[sec].file;
     const docs = {};
     for (const [role, path] of Object.entries(named)) {
@@ -371,6 +377,28 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
         if (typeof l?.fill === 'string' && !(l.fill in obj(docs.skin.fills))) F.error('skin.fill', join(where, named.skin), `a layer uses the fill "${l.fill}", which is not in fills`);
       }
       for (const p of Object.values(obj(docs.skin.baked))) if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a finished texture is missing');
+    }
+    // a worn item's fine-tuned textures (VRMXA §6.5, D46)
+    if (docs.textures) {
+      const at = join(where, named.textures);
+      const targets = obj(docs.textures.targets);
+      const items = new Map(arr(docs.closet?.items).filter((i) => typeof i?.id === 'string').map((i) => [i.id, i]));
+      for (const [t, v] of Object.entries(targets)) {
+        const item = items.get(v?.item);
+        if (!item) { F.error('textures.item', `${at} → targets.${t}`, `names the item "${v?.item}", which is not in the closet`); continue; }
+        if (item.meta?.modification === 'prohibited') F.error('textures.terms', `${at} → targets.${t}`, 'the item\'s licence prohibits modification, so it can\'t be fine-tuned');
+        if (typeof item.model === 'string' && v?.of !== item.model) F.info('textures.stale', `${at} → targets.${t}`, 'was flattened on another revision of its item: applied only while its picture keeps its name and size');
+      }
+      for (const l of arr(docs.textures.layers)) {
+        for (const p of layerPictures(l)) if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a layer picture is missing');
+        const used = [...(l?.target !== undefined ? [l.target] : []), ...arr(l?.targets), ...Object.keys(obj(l?.images)), ...Object.keys(obj(l?.masks))];
+        for (const t of used) if (!(t in targets)) F.error('textures.target', at, `a layer names the target "${t}", which is not in targets`);
+        if (typeof l?.fill === 'string' && !(l.fill in obj(docs.textures.fills))) F.error('textures.fill', at, `a layer uses the fill "${l.fill}", which is not in fills`);
+      }
+      for (const [t, p] of Object.entries(obj(docs.textures.baked))) {
+        if (!(t in targets)) F.error('textures.target', `${at} → baked.${t}`, 'is not a target');
+        if (typeof p === 'string' && !E.has(p)) F.error('layers.file', join(where, p), 'a finished texture is missing');
+      }
     }
     for (const role of ['eyes', 'mouth']) {
       const d = docs[role];

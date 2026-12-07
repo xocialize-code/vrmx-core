@@ -926,6 +926,7 @@ async function checkV5(c, R, where, opts) {
   if (docs.eyes) checkEyes(docs.eyes, E, R, join(where, paths.eyes.path), avatar);
   if (docs.mouth) checkMouth(docs.mouth, E, R, join(where, paths.mouth.path), avatar);
   if (docs.skin) checkSkin(docs.skin, E, R, join(where, paths.skin.path), avatar);
+  if (docs.textures) checkTextures(docs.textures, E, R, join(where, paths.textures.path), docs.closet);
   if (!skipped.has('appearance')) checkStates(m.sections?.appearance?.states, docs, E, R, where);
 }
 
@@ -1281,6 +1282,30 @@ function checkSkin(doc, E, R, at, avatar) {
   }
   for (const [t, f] of Object.entries(obj(doc.baked))) {
     if (!targets.includes(t)) R.error('layers.target', `${at} → baked.${t}`, 'is not a target');
+    if (!E.has(f)) R.error('layers.file', join(where, String(f)), 'a finished texture is missing');
+  }
+}
+
+// a worn item's fine-tuned textures (VRMXA §6.5, D46): each target's item is in the closet and allows modification,
+// its layers name declared targets, and its pictures are in the bundle
+function checkTextures(doc, E, R, at, closet) {
+  const where = at.split(' → ').slice(0, -1).join(' → ');
+  const targets = Object.keys(obj(doc.targets));
+  const items = new Map(arr(closet?.items).filter((i) => str(i?.id)).map((i) => [i.id, i]));
+  for (const [t, v] of Object.entries(obj(doc.targets))) {
+    const item = items.get(v?.item);
+    if (!item) { R.error('textures.item', `${at} → targets.${t}`, `names the item "${v?.item}", which is not in the closet`); continue; }
+    if (item.meta?.modification === 'prohibited') R.error('textures.terms', `${at} → targets.${t}`, 'the item\'s licence prohibits modification, so it can\'t be fine-tuned (§6.5)');
+    if (str(item.model) && v?.of !== item.model) R.info('textures.stale', `${at} → targets.${t}`, 'was flattened on another revision of its item: applied only while its picture keeps its name and size (§6.5)');
+  }
+  for (const [k, l] of arr(doc.layers).entries()) {
+    const lat = `${at} → layers[${k}]`;
+    if (!targets.length) { R.error('textures.target', lat, 'names a target, and the document has none'); continue; }
+    checkLayer(l, E, R, lat, where, targets);
+    if (str(l?.fill) && !(l.fill in obj(doc.fills))) R.error('textures.fill', lat, `uses the fill "${l.fill}", which is not in fills`);
+  }
+  for (const [t, f] of Object.entries(obj(doc.baked))) {
+    if (!targets.includes(t)) R.error('textures.target', `${at} → baked.${t}`, 'is not a target');
     if (!E.has(f)) R.error('layers.file', join(where, String(f)), 'a finished texture is missing');
   }
 }

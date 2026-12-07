@@ -67,6 +67,7 @@ The edit library (phase 2):
 | The body bake moves the head 12 % higher at Height +1, keeps every bone at scale 1 and the feet on the ground | `test/edit-bake.test.mjs` |
 | The live view puts every humanoid bone where the bake writes it (within 0.1 mm) | `test/edit-live.test.mjs`, on Spec's skeleton as three.js objects |
 | Face shapes move the face mesh; different iris colours split the iris per eye; the blush is a primitive of the face mesh (its own blended material, the skin left unpainted), and a state's blush a colour bind on its expression; colours multiply the materials | `test/edit-bake.test.mjs` |
+| A worn item's fine-tuned textures (VRMXA §6.5, D46, `appearance/tuned/textures.json`) are read, checked (the item in the closet, its licence allowing modification, declared targets, the pictures there; a target flattened on another revision is reported) and kept on save; applying `baked` when `avatar.vrm` is written waits for the editor that makes them | `test/textures.test.mjs` |
 | Drawn hair kept as a hair piece passes the item checker with the bind check against Spec; a merged piece brings its springs and colliders, its bones matched by humanoid role; the hair colour is Overlay per channel | `test/edit-bake.test.mjs` |
 | A character saved with edits, a hair piece, `avatar.vrm` and measurements reads back with identical edits and no warning | `test/edit-bake.test.mjs`; the app's `tests/character.test.js` through the app's own store |
 | The baked `avatar.vrm` loads in three-vrm and shows the edits | by eye, in the app (Chrome) and in the Mac app (WebKit), 2026-11-16 |
@@ -138,7 +139,7 @@ setSqlJsLoader(() => initSqlJs({ locateFile: (f) => `/assets/${f}` }));
 | `writeBundle(bundle, { avatarOf })` | pack it. Recomputes `files`; recomputes `avatar.of` only when `avatar.vrm` is known to be current (see below) |
 | `bundleToEntries(bundle)` / `bundleFromEntries(map)` | the open form, as a `Map` |
 | `createBundle({ avatar, base, thumbnail, … })` | a new character: new `id` and `fileId`, manifest laid out as §4 shows it |
-| `setDocument(bundle, role, doc)` | put a section document in (`edits`, `measurements`, `eyes`, `mouth`, `skin`, `closet`, `animations`, `voices`), with its place in `sections`; `null` removes it. The layered editors' pictures go in `appearance/layers/` and `appearance/baked/` (`layerPath`, `bakedPath`; VRMXA §3.3, D37) |
+| `setDocument(bundle, role, doc)` | put a section document in (`edits`, `measurements`, `eyes`, `mouth`, `skin`, `textures`, `closet`, `animations`, `voices`), with its place in `sections`; `null` removes it. The layered editors' pictures go in `appearance/layers/` and `appearance/baked/` (`layerPath`, `bakedPath`; VRMXA §3.3, D37) |
 | `setEntry(bundle, path, bytes)` | put any other file in (a picture, a clip, an item) |
 | `setDatabase(bundle, data)` | write `character.sqlite` from `{ persona, examples, listing, settings }` |
 | `setAvatar(bundle, bytes)` | replace `avatar.vrm`; marks it current; title and author follow its VRM metadata |
@@ -208,7 +209,7 @@ under the head bone), `step(dt)` sways drawn hair, `toHead(point)` for drawing s
 | `applyOutfit(bundle, id)` → `{ removed, added }`, `outfitStatus(closet)` | §5.5; which outfit the look came from and whether it changed (CLO-12) |
 | `saveOutfit(bundle, name, { over })`, `makeOutfit`, `renameOutfit`, `duplicateOutfit`, `deleteOutfit` | §5.12 |
 | `setFitting(bundle, id, fitting, { merge })` | §5.6: the character's fine-tuning, checked and clamped (`cleanFitting`) |
-| `removeItem(bundle, id, { takeOff })`, `copyOut`, `updateItem` | §5.8 (its animations go with it), §5.9, §5.11 (fine-tuning kept) |
+| `removeItem(bundle, id, { takeOff })`, `copyOut`, `updateItem` | §5.8 (its animations go with it, and its fine-tuned textures: VRMXA §6.5's targets, their layers and the pictures no other document names), §5.9, §5.11 (fine-tuning kept) |
 | `closetSnapshot`, `restoreCloset` | for an app's undo |
 | `wornPieces(bundle, { adjust })`, `mergeWorn(spec, pieces)` | what the saved look wears, each piece prepared; Spec with them merged, for a live view |
 | `drawAvatar(bundle, { spec })`, `redrawAvatar(bundle, { spec })` | `avatar.vrm` from the saved look: the edits, the hair and the worn items fitted, in layer order, lifted by the shoes, licences in `extras.vrmxaPieces` |
