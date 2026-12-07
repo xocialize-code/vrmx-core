@@ -209,7 +209,8 @@ export function itemGeometry(json, bin, id, { rig = null, all = false } = {}) {
         byAcc.set(a.POSITION, part);
         parts.push(part);
       }
-      if (prim.indices != null) part.tris.push(...readAccessor(json, bin, prim.indices));
+      // one at a time: spreading a dense mesh's indices into push() overflows the call stack (300,000 triangles did)
+      if (prim.indices != null) for (const v of readAccessor(json, bin, prim.indices)) part.tris.push(v);
       else for (let i = 0; i < part.n; i++) part.tris.push(i);
     }
   });
