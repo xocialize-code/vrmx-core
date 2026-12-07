@@ -11,8 +11,9 @@ import {
 import { bufferViewBytes } from '../src/glb.js';
 import {
   newEdits, setEdits, setEdit, editsForSave, editsHash, readEdits, bakeAvatar, measureEdits, mergeItemModel, hairDesignToItem, headFrame,
-  decodePng, encodePng, overlay, paintBlush, overlayColour, blushAlpha, faceLandmarks, scanHead, matchHead, HAIR_MARK,
+  decodePng, encodePng, overlay, paintBlush, overlayColour, blushAlpha, blushRgb, faceLandmarks, scanHead, matchHead, HAIR_MARK,
 } from '../src/edit/index.js';
+import { STATE_BLUSH_COLOUR } from '../src/states/index.js';
 import { fixture, specVrm, noSpec, SPEC_DIR } from './helpers.mjs';
 
 const nodeByName = (json, name) => json.nodes.findIndex((n) => n.name === name);
@@ -84,7 +85,7 @@ test('the body and Iris Size are written into the mesh and bones; the feet stay 
   assert.ok(Math.abs(minY(after) - minY(before)) < 0.003, `ground ${minY(before)} → ${minY(after)}`);
 });
 
-test('the face: the head shape and nose move the face mesh, the eyes split per side, the blush is painted, colours set (EDITS.md §3)', { skip: noSpec }, () => {
+test('the face: the head shape and nose move the face mesh, the eyes split per side, the blush added as its own primitive, colours set (EDITS.md §3)', { skip: noSpec }, () => {
   const spec = specVrm();
   const doc = setEdits(newEdits(), [
     ['face.headShape', 'square'], ['face.shapes.noseSize', 1], ['face.colors.irisL', [0, 1, 0]], ['face.colors.irisR', [1, 0, 0]],
@@ -107,13 +108,55 @@ test('the face: the head shape and nose move the face mesh, the eyes split per s
   const skin = matName(after.json, /Face_00_SKIN/);
   assert.deepEqual(after.json.materials[skin].pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((v) => Math.round(v * 100) / 100),
     before.json.materials[skin].pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((v, i) => Math.round(v * [1, 0.8, 0.7][i] * 100) / 100));
-  // the blush: the cheek's pixel changed, a far corner did not
+  // the blush (§3.7; VRMXA §6.4, D45): not painted into the face skin, but a primitive of the face mesh with its own
+  // blended material at the blush's strength, its texture the blush colour with the ellipse as its alpha
   const lm = faceLandmarks(before.json, before.bin);
   const i0 = imageOf(before.json, before.bin, skin), i1 = imageOf(after.json, after.bin, skin);
-  const px = (img, u, v) => { const x = Math.floor(u * img.width), y = Math.floor(v * img.height); return [...img.data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 3)]; };
+  const px = (img, u, v) => { const x = Math.floor(u * img.width), y = Math.floor(v * img.height); return [...img.data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 4)]; };
   const c = lm.cheekUV[0];
-  assert.notDeepEqual(px(i1, c.u, c.v), px(i0, c.u, c.v));
-  assert.deepEqual(px(i1, 0.01, 0.01), px(i0, 0.01, 0.01));
+  assert.deepEqual(px(i1, c.u, c.v).slice(0, 3), px(i0, c.u, c.v).slice(0, 3), 'the skin is left unpainted');
+  const bm = after.json.materials.findIndex((m) => m.extras?.vrmxaBlush === true);
+  assert.ok(bm >= 0, 'the blush material, marked');
+  const mat = after.json.materials[bm];
+  assert.equal(mat.alphaMode, 'BLEND');
+  assert.equal(mat.pbrMetallicRoughness.baseColorFactor[3], 1, "its alpha is the character's strength");
+  assert.equal(mat.extensions.VRMC_materials_mtoon.outlineWidthMode, 'none');
+  assert.equal(mat.extensions.VRMC_materials_mtoon.renderQueueOffsetNumber, -9);
+  const prims = after.json.meshes[face].primitives;
+  const bp = prims.find((p) => p.material === bm);
+  const sp = prims.find((p) => p.material === skin);
+  assert.ok(bp, 'a primitive of the face mesh');
+  assert.equal(bp.attributes.POSITION, sp.attributes.POSITION, "the skin's own vertices");
+  assert.equal(bp.targets.length, sp.targets.length, 'and its morph targets');
+  assert.ok(after.json.accessors[bp.indices].count < after.json.accessors[sp.indices].count / 4, 'only the triangles under the blush');
+  const bt = imageOf(after.json, after.bin, bm);
+  assert.equal(bt.width, 256);
+  const centre = px(bt, c.u, c.v);
+  assert.deepEqual(centre.slice(0, 3), blushRgb([1, 0.3, 0.4]));
+  assert.ok(centre[3] > 240, `alpha ${centre[3]} at the centre`);
+  assert.equal(px(bt, 0.01, 0.01)[3], 0);
+});
+
+test('a state\'s blush is a colour bind on its expression, from the character\'s own (VRMXA §6.4, D45)', { skip: noSpec }, () => {
+  const spec = specVrm();
+  // no blush of its own (white), love 0.8 and happy 0.5: the stage's pink, alpha 0, a bind on love and on happy
+  let r = bakeAvatar(spec, newEdits(), { states: { love: { format: 'vrmxa-state', version: 1, state: 'love', blush: 0.8 }, happy: { format: 'vrmxa-state', version: 1, state: 'happy', blush: 0.5 } } });
+  assert.deepEqual(checkModel(r.bytes, { kind: 'vrm' }).problems.filter((p) => p.severity === 'error'), []);
+  let { json, bin } = parseGlb(r.bytes);
+  const bm = json.materials.findIndex((m) => m.extras?.vrmxaBlush === true);
+  assert.equal(json.materials[bm].pbrMetallicRoughness.baseColorFactor[3], 0);
+  const lm = faceLandmarks(json, bin);
+  const img = imageOf(json, bin, bm);
+  const at = (u, v) => [...img.data.slice((Math.floor(v * 256) * 256 + Math.floor(u * 256)) * 4, (Math.floor(v * 256) * 256 + Math.floor(u * 256)) * 4 + 3)];
+  assert.deepEqual(at(lm.cheekUV[1].u, lm.cheekUV[1].v), blushRgb(STATE_BLUSH_COLOUR));
+  const ex = json.extensions.VRMC_vrm.expressions;
+  assert.deepEqual(ex.custom.love.materialColorBinds, [{ material: bm, type: 'color', targetValue: [1, 1, 1, 0.8] }]);
+  assert.deepEqual(ex.preset.happy.materialColorBinds, [{ material: bm, type: 'color', targetValue: [1, 1, 1, 0.5] }]);
+  assert.ok(ex.preset.happy.morphTargetBinds.length, "happy keeps the base's own face");
+  assert.equal(ex.custom.scared.materialColorBinds, undefined);
+  // nothing to blush: no material, no primitive
+  ({ json } = parseGlb(bakeAvatar(spec, newEdits()).bytes));
+  assert.equal(json.materials.findIndex((m) => m.extras?.vrmxaBlush), -1);
 });
 
 test('drawn hair becomes a hair item that passes the checker, and the hair piece is merged with its colour and glow (EDITS.md §3.2, §6)', { skip: noSpec }, async () => {

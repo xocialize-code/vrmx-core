@@ -4,21 +4,22 @@
 // Order: the hair piece is merged and the drawn hair added first, so the body's reshaping carries
 // them with the head; then the iris is split per eye (when the eyes differ), the face reshaped
 // (§3.6), the body and Iris Size written into the mesh and bones (§4, bakeBody), the textures
-// repainted (the blush, §3.7; the hair colour, §3.2) and the colours and default face shapes set
-// (§3.1, §3.2). Nothing here is DOM-bound: it runs in a browser and in Node alike.
+// repainted (the hair colour, §3.2), the colours and default face shapes set (§3.1, §3.2), the states' expressions
+// written and the blush added as a primitive of the face mesh (§3.7; VRMXA §6.4, D45). Nothing here is DOM-bound: it runs in a browser and in Node alike.
 
 import { parseGlb, buildGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { invert, worldMatrix, transformPoint, parents } from '../math.js';
 import { readEdits, editsChangeLook } from './document.js';
 import { bakeBody, bodyEdited } from './body.js';
-import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, applyPatches, irisDiffers, blushOn, SHAPES, appendView } from './face.js';
+import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, applyPatches, irisDiffers, appendView } from './face.js';
 import { hairDesignMesh, paramOf } from './hairDesign.js';
 import { mergeItemModel, HAIR_MARK } from './merge.js';
 import { headField } from './headShape.js';
 import { writeFineTuning } from '../closet/fit.js';
 import { headFollowPlan, writeHeadFollow } from './headFollow.js';
 import { decodePng, encodePng } from './png.js';
-import { paintBlush, overlayColour, hairStrandTexture } from './pixels.js';
+import { overlayColour, hairStrandTexture } from './pixels.js';
+import { writeBlush, blushPlan } from './blush.js';
 import { writeStateExpressions } from '../states/index.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
@@ -188,10 +189,11 @@ function repaint(json, state, matIndex, paint, cache) {
  * opts.textures: finished textures by material name ({ [name]: { width, height, data } }), from the layered editors
  *   (layers/documents.js layerTextures: the default eye set and the skin, VRMXA §6.0). Each replaces the image its
  *   material's base colour uses, and the MToon shade multiply follows where it used the same image. The blush is
- *   painted over them.
+ *   drawn over them by a primitive of its own (blush.js), not painted into them.
  * opts.states: the expression states' documents ({ [state]: doc }, VRMXA §6.4). Each state's face is written as its VRM
  *   expression: `confused`, `love` and `scared` always (from their documents, else §6.4's table), a preset only when its
- *   state's document gives a face. Made of the base's own expressions, as it came.
+ *   state's document gives a face. Made of the base's own expressions, as it came. A state that gives a blush also gets a
+ *   colour bind that raises the blush's material to it (D45).
  * opts.fit(json, bin, { body, bones, lift }) → { bin, report }: called once the items are merged and before the
  *   body is written in, so Spec-fit (fit/index.js fitMerged) can give the Spec-fitted items their place on this
  *   body in Spec's bind space; the body bake then carries them there. Its report is returned as `fit`.
@@ -252,13 +254,6 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   }
   if (!bodyOnly) {
     if (textures) replaceTextures(json, state, textures);
-    const cache = new Map();
-    if (lm && blushOn(face)) {
-      const strength = face.shapes.blush ?? SHAPES.blush.def;
-      (json.materials || []).forEach((m, i) => {
-        if (FACE_SKIN.test(m.name || '')) repaint(json, state, i, (img) => paintBlush(img, lm.cheekUV, face.colors.cheek, strength), cache);
-      });
-    }
     const hc = face.colors.hair;
     if (!isWhite(hc)) {
       const hairCache = new Map();
@@ -273,6 +268,9 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
     applyPatches(json, facePatches(json, face, leftIris));
     // the expression states' faces (VRMXA §6.4, D42; rule 8 of §2), made of the base's expressions as it came
     writeStateExpressions(json, parsed.json, states || {});
+    // the blush, the character's own and the states' (VRMXA §6.4, D45): a primitive of the face mesh with a material of
+    // its own, raised by a colour bind on each state's expression, never painted into the face skin (blush.js)
+    if (lm) writeBlush(json, state, lm.cheekUV, blushPlan(face, states || {}));
   }
   const vm = json.extensions?.VRMC_vrm?.meta;
   if (vm && meta && metaMode === 'replace') {

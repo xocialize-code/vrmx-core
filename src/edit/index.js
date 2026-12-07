@@ -18,5 +18,6 @@ export { pieceParts, headFollowPlan, writeHeadFollow, measuredHeadField } from '
 export { matchHead, donorHeadFromBytes, MATCH_SECTIONS, DEFAULT_SECTIONS, MATCH_KEYS, scanMatchHead, alignHead, faceHeight, readDonor, donorHead } from './headMatch.js';
 export { HAIR_PARAMS, TEXTURE_PARAMS, CROSS_SECTIONS, MAX_GROUPS, MAX_STRANDS, MAX_POINTS, newGroup, cleanDesign, designEdited, smoothStroke, thinStroke, strandMesh, hairDesignMesh, paramOf } from './hairDesign.js';
 export { overlay, paintBlush, overlayColour, blushRgb, blushAlpha, hairStrandTexture, BLUSH_SPREAD, CHEEK_BASE } from './pixels.js';
+export { writeBlush, blushPlan, BLUSH_TEXELS, BLUSH_MATERIAL, BLUSH_MARK } from './blush.js';
 export { decodePng, encodePng, isPng, PngError } from './png.js';
 export { hairDesignToItem } from './hairItem.js';

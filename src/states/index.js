@@ -40,6 +40,8 @@ export const STATE_TABLE = Object.freeze({
   love: { vrm: 'love', preset: false, face: { expressions: { happy: 0.6 } }, eyes: 'love', voice: { style: 'warm' }, slot: 'emote.love' },
   scared: { vrm: 'scared', preset: false, face: { expressions: { surprised: 0.7, sad: 0.3 } }, eyes: 'surprised', voice: { label: 'afraid' }, slot: 'emote.scared' },
 });
+/** The blush colour for a state when the character's edit document gives none (white is no blush; §6.4). */
+export const STATE_BLUSH_COLOUR = Object.freeze([1, 0.6, 0.7]);
 /** The custom expressions avatar.vrm carries for the states VRM has no preset for. */
 export const CUSTOM_STATES = Object.freeze(STATES.filter((s) => !STATE_TABLE[s].preset));
 
@@ -93,9 +95,11 @@ export function bandOf(intensity) {
  *   (`alias.voice`) replaces the state's.
  * - `mouth` is a mouth state's name, or the state's own mouth document `{ file }` (D44).
  * - An eye or mouth state shows above 0.5, unless a band names it (then it shows within that band).
- * - `blush` is scaled by the intensity. `mouthFree` says the face must leave the mouth to the mouth state.
+ * - `blush` goes from the character's own (`rest`, its blush strength, 0 when it has none) to the state's with the
+ *   intensity, as a VRM colour bind does in avatar.vrm (D45): rest + (blush − rest) × intensity. null when the state
+ *   gives none (the character's own shows). `mouthFree` says the face must leave the mouth to the mouth state.
  */
-export function stateLook(state, intensity = DEFAULT_INTENSITY, { doc = null, alias = null } = {}) {
+export function stateLook(state, intensity = DEFAULT_INTENSITY, { doc = null, alias = null, rest = 0 } = {}) {
   if (!STATES.includes(state)) throw new Error(`"${state}" is not one of the seven expression states`);
   const t = STATE_TABLE[state];
   const k = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : DEFAULT_INTENSITY));
@@ -112,7 +116,8 @@ export function stateLook(state, intensity = DEFAULT_INTENSITY, { doc = null, al
   const showMouth = mouth != null && ('mouth' in b || k > BANDS.binary);
   const voice = { ...(pick('voice') ?? t.voice) };
   if (alias?.voice) voice.label = alias.voice;
-  const blush = Number.isFinite(pick('blush')) ? pick('blush') * k : null;
+  const r = Number.isFinite(rest) ? Math.max(0, Math.min(1, rest)) : 0;
+  const blush = Number.isFinite(pick('blush')) ? r + (pick('blush') - r) * k : null;
   return {
     state, intensity: k, vrm: t.vrm, face: clone(face), eyes: clone(eyes), showEyes, mouth, showMouth, mouthFree: showMouth,
     blush, voice, slot: pick('slot') ?? t.slot,

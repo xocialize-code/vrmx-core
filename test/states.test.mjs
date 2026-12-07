@@ -64,7 +64,11 @@ test('how a state looks: the table, bands, the 0.5 switch, the blush, an alias\'
   assert.equal(low.eyes, null, 'a band\'s null removes a part');
   assert.equal(low.mouth, null);
   assert.equal(low.mouthFree, false);
-  assert.ok(Math.abs(low.blush - 0.12) < 1e-9, 'the blush scales with the intensity');
+  assert.ok(Math.abs(low.blush - 0.12) < 1e-9, 'with no blush of its own, the state\'s scales with the intensity');
+  // from the character's own to the state's (D45), as a VRM colour bind: above it and below it
+  assert.ok(Math.abs(st.stateLook('angry', 0.5, { doc, rest: 0.2 }).blush - 0.3) < 1e-9);
+  assert.ok(Math.abs(st.stateLook('angry', 0.5, { doc: { ...doc, blush: 0.1 }, rest: 0.5 }).blush - 0.3) < 1e-9);
+  assert.equal(st.stateLook('angry', 0.5, { rest: 0.5 }).blush, null, 'a state with no blush leaves the character\'s own');
   const mid = st.stateLook('angry', 0.6, { doc });
   assert.equal(mid.mouth, 'scowl');
   assert.equal(mid.showMouth, true);

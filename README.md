@@ -66,7 +66,7 @@ The edit library (phase 2):
 | The edited body measures as FITTING.md §4.3 says: Height +1 gives a stature of 176.7 cm, Waist Size +1 a waist of 53.2 cm, no edits Spec's published measurements | `test/edit-bake.test.mjs` (measureEdits) |
 | The body bake moves the head 12 % higher at Height +1, keeps every bone at scale 1 and the feet on the ground | `test/edit-bake.test.mjs` |
 | The live view puts every humanoid bone where the bake writes it (within 0.1 mm) | `test/edit-live.test.mjs`, on Spec's skeleton as three.js objects |
-| Face shapes move the face mesh; different iris colours split the iris per eye; the blush is painted at the cheek and nowhere else; colours multiply the materials | `test/edit-bake.test.mjs` |
+| Face shapes move the face mesh; different iris colours split the iris per eye; the blush is a primitive of the face mesh (its own blended material, the skin left unpainted), and a state's blush a colour bind on its expression; colours multiply the materials | `test/edit-bake.test.mjs` |
 | Drawn hair kept as a hair piece passes the item checker with the bind check against Spec; a merged piece brings its springs and colliders, its bones matched by humanoid role; the hair colour is Overlay per channel | `test/edit-bake.test.mjs` |
 | A character saved with edits, a hair piece, `avatar.vrm` and measurements reads back with identical edits and no warning | `test/edit-bake.test.mjs`; the app's `tests/character.test.js` through the app's own store |
 | The baked `avatar.vrm` loads in three-vrm and shows the edits | by eye, in the app (Chrome) and in the Mac app (WebKit), 2026-11-16 |
@@ -186,7 +186,7 @@ the bind check of items), `maxTextureSize` (8192).
 | `setEdit(doc, path, value)`, `setEdits(doc, changes)` | a new document with one (or several) edits changed; unknown keys kept; `null` removes. Paths: `body.<slider>`, `face.shapes.<key>`, `face.colors.<role>`, `face.bones.iris`, `face.headShape`, `face.morphs.<KEY>`, `hairDesign` |
 | `editProblem(path, value)`, `editLabel(path)`, `changedPaths(a, b)` | check an edit (with the reason); a person's name for it (for undo lists); which paths differ |
 | `editsForSave(doc, { editor, madeOn })`, `editsHash(doc)` | the document as a bundle stores it (version 7, no `items`); its SHA-256 as stored (for `avatar.of` and `measurements.of`) |
-| `bakeAvatar(spec, doc, { hair, meta })` | Spec + the edits + a hair piece → a VRM 1.0 (`avatar.vrm`): hair merged and drawn hair added, face reshaped, iris split, body written into mesh and bones, blush and hair colour painted, colours and default face shapes set |
+| `bakeAvatar(spec, doc, { hair, meta })` | Spec + the edits + a hair piece → a VRM 1.0 (`avatar.vrm`): hair merged and drawn hair added, face reshaped, iris split, body written into mesh and bones, hair colour painted, the blush added as a primitive of the face mesh with a colour bind for each state's (`writeBlush`, VRMX-A D45), colours and default face shapes set |
 | `measureEdits(spec, doc)` | the edited body's `vrm-body-measurements`, with `of: { base, edits }` (VRMXA §6) |
 | `mergeItemModel(json, bin, item, { humanBones, mark })` | a worn item's model into an avatar, springs and colliders carried |
 | `hairDesignToItem(spec, design, { name, meta })` | drawn hair kept as a `.vrmxw` hair item, cut by the one item writer |
@@ -378,9 +378,10 @@ Seven states, `default`, `happy`, `angry`, `sad`, `confused`, `love` and `scared
   `scripts/sync-schemas.mjs` and compared with it in a test). An app's own words come first. A state's own name means
   0.6, `default` 0. `stateName` reads the persona's earlier names (`neutral`, `relaxed` → `default`; `surprised` →
   `scared`).
-- **How a state looks.** `stateLook(state, intensity, { doc, alias })` gives the face, the eyes, the mouth, the blush,
+- **How a state looks.** `stateLook(state, intensity, { doc, alias, rest })` gives the face, the eyes, the mouth, the blush,
   the voice and the slot: the state's document over the fallback table (`STATE_TABLE`), the band below 0.4 or above
-  0.75, eye and mouth states shown above 0.5, and `mouthFree` when a mouth state takes the mouth.
+  0.75, eye and mouth states shown above 0.5, and `mouthFree` when a mouth state takes the mouth. The blush goes from
+  the character's own (`rest`) to the state's with the intensity, as avatar.vrm's colour bind does (D45).
   `faceBinds(face, baseJson, { mouthFree })` resolves a face to the base's morph binds (with `mouthFree`, `Fcl_ALL_<X>`
   becomes `Fcl_BRW_<X>` + `Fcl_EYE_<X>` and the mouth shapes go).
 - **In a bundle.** `setState(bundle, state, doc | null, { textures })` writes or removes
@@ -389,7 +390,10 @@ Seven states, `default`, `happy`, `angry`, `sad`, `confused`, `love` and `scared
   them in a bundle (`state.doc`, `state.name`, `state.part`, the schema, the pictures).
 - **In `avatar.vrm`.** Drawing `avatar.vrm` (`bakeAvatar`, and the closet's `drawAvatar` and `redrawAvatar`) writes `confused`, `love` and
   `scared` as VRM custom expressions, and a preset only when a state's document gives it a face of its own
-  (`writeStateExpressions`). Other custom expressions are left alone.
+  (`writeStateExpressions`). Other custom expressions are left alone. The blush is a primitive of the face mesh with a
+  blended material of its own, marked `extras.vrmxaBlush`, whose alpha is the character's blush strength; each state
+  that gives a blush has a colour bind on its expression that raises it to the state's (`edit/blush.js`, `writeBlush`;
+  VRMX-A §6.4, D45). Nothing is painted into the face skin, so the two never add.
 - **The persona** takes the state names: `personaStates(persona)` → `{ rest, allowed }`, `default` always allowed, the
   database's old default list of five read as all seven (D42i). `setPersona` writes state names, one for one, and
   writes the old default list back as it is, so that reading stays a reader's.
