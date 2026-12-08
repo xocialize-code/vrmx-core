@@ -14,7 +14,7 @@ import { makeGarment } from '../src/outfit/build.js';
 import { buildOutfit } from '../src/outfit/layers.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { outfitItems, recipeOfItem } from '../src/outfit/item.js';
-import { fitWorn, shapedSkinning, specContextFor, specModelFor, makeSurface } from '../src/fit/index.js';
+import { fitWorn, shapedSkinning, specContextFor, specModelFor, makeSurface, nearest } from '../src/fit/index.js';
 import { skinCover, skinThrough } from '../src/fit/specFit.js';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { specVrm, noSpec } from './helpers.mjs';
@@ -28,9 +28,34 @@ const THIN = { 'body.slender': 1, 'body.waistSize': -1 };
 const surf = (pos, tris) => makeSurface(pos, tris, { cell: 0.02 });
 const pct = (x) => `${(x * 100).toFixed(2)} %`;
 
-// the inner cloth (a fitted garment, as a surface) through the outer, over what the outer covers of it on Spec
-const coverOn = (inner, outer) => skinCover({ skin: surf(inner.pos, inner.tris) }, [surf(outer.pos, outer.tris)]);
-const through = (inner, outer, covered) => skinThrough({ skin: surf(inner.pos, inner.tris) }, [surf(outer.pos, outer.tris)], { covered }).share;
+// the body a recipe is grown on at these edits
+function shapedBody(e) {
+  const spec = parseGlb(SPEC), sk = shapedSkinning(spec.json, spec.bin, { body: bodyEdits(e) });
+  const joints = {};
+  for (const [bone, node] of Object.entries(humanBones(spec.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
+  return shapedOutfitBody(body(), { Kof: sk.Kof, joints });
+}
+const skinOf = (b) => surf(b.pos, b.index);
+// The inner cloth as the "skin" the outer must stay outside of. The measure reads a vertex's normal as "out", and a
+// cloth's own normals tip inward where its surface is jagged (a lathe's top rings, a notch in a waistband): there an
+// outer layer a centimetre outside reads as through. So each normal is turned to face away from the body under it.
+function clothSkin(g, skin) {
+  const S = surf(g.pos, g.tris), n = S.normals;
+  for (let i = 0; i < S.verts.length / 3; i++) {
+    const h = nearest(skin, [S.verts[i * 3], S.verts[i * 3 + 1], S.verts[i * 3 + 2]], 0.3);
+    if (h && h.n[0] * n[i * 3] + h.n[1] * n[i * 3 + 1] + h.n[2] * n[i * 3 + 2] < 0) for (let k = 0; k < 3; k++) n[i * 3 + k] *= -1;
+  }
+  return S;
+}
+// the inner cloth through the outer, over what the outer covers of it on Spec
+const coverOn = (inner, outer, skin) => skinCover({ skin: clothSkin(inner, skin) }, [surf(outer.pos, outer.tris)]);
+const through = (inner, outer, covered, skin) => skinThrough({ skin: clothSkin(inner, skin) }, [surf(outer.pos, outer.tris)], { covered }).share;
+const mergedParts = (g) => {
+  const pos = [], tris = [];
+  let base = 0;
+  for (const p of g.parts) { pos.push(...p.position); for (const i of p.index) tris.push(i + base); base += p.count; }
+  return { pos: Float32Array.from(pos), tris: Uint32Array.from(tris) };
+};
 
 // an outfit's items worn on a new character, merged as the stage shows them
 async function wearing(ids) {
@@ -47,12 +72,8 @@ async function wearing(ids) {
 const fit = (o, edits, opts = {}) => fitWorn(o.merged.json, o.merged.bin, o.items, { body: bodyEdits(edits) }, { spec: specContextFor(SPEC), specModel: specModelFor(SPEC), cache: new Map(), ...opts });
 
 test('builder: a garment built on a reshaped body keeps the vertices, triangles, UVs and weights it has on Spec', { skip: noSpec }, () => {
-  const spec = parseGlb(SPEC);
   for (const e of [THIN, { 'body.height': 1 }, { 'body.physique': 1, 'body.bustSize': 1 }]) {
-    const sk = shapedSkinning(spec.json, spec.bin, { body: bodyEdits(e) });
-    const joints = {};
-    for (const [bone, node] of Object.entries(humanBones(spec.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
-    const on = shapedOutfitBody(body(), { Kof: sk.Kof, joints });
+    const on = shapedBody(e);
     for (const id of ['tshirt', 'hoodie', 'pants', 'leggings', 'jacket', 'dress', 'robe']) {
       const a = makeGarment(body(), newRecipe(id)), b = makeGarment(body(), newRecipe(id), { on });
       assert.equal(b.parts.length, a.parts.length, id);
@@ -70,6 +91,27 @@ test('builder: a garment built on a reshaped body keeps the vertices, triangles,
   // on Spec itself the build is the plain one, bit for bit
   const a = makeGarment(body(), newRecipe('tshirt')), b = makeGarment(body(), newRecipe('tshirt'), { on: body() });
   assert.deepEqual(b.parts[0].position, a.parts[0].position);
+});
+
+test('builder: grown on a reshaped body, every layer that is under another on Spec stays under it', { skip: noSpec }, (t) => {
+  const shapes = { thin: THIN, heavy: { 'body.physique': 1, 'body.bustSize': 1, 'body.waistSize': 1 } };
+  const skins = Object.fromEntries(Object.entries(shapes).map(([k, e]) => { const on = shapedBody(e); return [k, { on, skin: skinOf(on) }]; }));
+  const spec = skinOf(body());
+  for (const ids of [['skirt', 'tshirt', 'robe'], ['shirt', 'pants', 'jacket']]) {
+    const recipes = ids.map((id) => newRecipe(id)), base = buildOutfit(body(), recipes).map(mergedParts);
+    const grown = Object.fromEntries(Object.entries(skins).map(([k, { on }]) => [k, buildOutfit(body(), recipes, { on }).map(mergedParts)]));
+    for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) {
+      if (i === j) continue;
+      const covered = coverOn(base[i], base[j], spec), n = covered.reduce((a, x) => a + x, 0);
+      if (n < 50) continue;
+      assert.equal(through(base[i], base[j], covered, spec), 0, `${ids[i]} under ${ids[j]} on Spec`);
+      for (const [k, { skin }] of Object.entries(skins)) {
+        const share = through(grown[k][i], grown[k][j], covered, skin);
+        t.diagnostic(`${ids[i]} under ${ids[j]} (${n} vertices), ${k}: ${pct(share)}`);
+        assert.equal(share, 0, `${ids[i]} under ${ids[j]}, ${k}`);
+      }
+    }
+  }
 });
 
 test('fitWorn: on Spec a recipe item is fitted by its recipe and left as it is', { skip: noSpec }, async () => {
@@ -91,10 +133,11 @@ test('fitWorn: at Slender +1, Waist −1 the T-shirt stays under the skirt, wher
   const [shirtId, skirtId] = o.ids;
   const of = (res, id) => res.items.find((x) => x.id === id).fitted;
   const r0 = fit(o, {});
-  const covered = coverOn(of(r0, shirtId), of(r0, skirtId));
+  const covered = coverOn(of(r0, shirtId), of(r0, skirtId), skinOf(body()));
   const sf = fit(o, THIN, { specModel: null });
   assert.deepEqual(sf.items.map((x) => x.method), ['spec-fit', 'spec-fit']);
-  const byRecipe = through(of(r, shirtId), of(r, skirtId), covered), bySpecFit = through(of(sf, shirtId), of(sf, skirtId), covered);
+  const thin = skinOf(shapedBody(THIN));
+  const byRecipe = through(of(r, shirtId), of(r, skirtId), covered, thin), bySpecFit = through(of(sf, shirtId), of(sf, skirtId), covered, thin);
   t.diagnostic(`shirt through skirt (${covered.reduce((a, x) => a + x, 0)} shirt vertices under it on Spec): by recipe ${pct(byRecipe)}, by Spec-fit ${pct(bySpecFit)}; ${r.items.map((x) => `${x.recipe.ms} ms`).join(', ')}; measured: ${r.target ? 'yes' : 'no'}`);
   assert.equal(byRecipe, 0);
   assert.ok(bySpecFit > byRecipe, 'Spec-fit crossed there when this was written');
