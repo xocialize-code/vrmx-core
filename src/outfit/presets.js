@@ -15,7 +15,7 @@ export const PRESETS = Object.freeze({
   crop: { label: 'Crop top', family: 'top', style: 'regular', values: { length: 0.12, sleeve: 0.3, fit: 0.15, neckline: 'scoop', neckDepth: 0.3 }, look: look('#ef8fa6', '#ffffff', '#d9667f') },
   hoodie: { label: 'Sweatshirt', family: 'top', style: 'loose', values: { length: 0.9, sleeve: 1, fit: 0.72, thickness: 0.7, neckDepth: 0.05 }, look: look('#2f8f83', '#f1e3c8', '#226b62', { trimWidth: 0.035 }) },
   jacket: { label: 'Jacket', family: 'outer', style: 'jacket', values: { length: 0.85, sleeve: 1, fit: 0.8, thickness: 0.8, open: 0.6 }, look: look('#6b4f3a', '#c9a66b', '#3d2b1f', { trimWidth: 0.02 }) },
-  robe: { label: 'Robe', family: 'outer', style: 'robe', values: { length: 0.66, sleeve: 1, bell: 0.65, fit: 0.6, open: 0.6, flare: 0.55, thickness: 0.7 }, look: look('#4a5a3c', '#6b7a55', '#d8c7a3', { lining: '#d8c7a3', trimWidth: 0.03 }) },
+  robe: { label: 'Robe', family: 'outer', style: 'robe', values: { length: 0.9, sleeve: 0.95, bell: 0.3, fit: 0.4, open: 0.15, flare: 0.3, thickness: 0.5 }, look: look('#4a5a3c', '#6b7a55', '#d8c7a3', { lining: '#d8c7a3', trimWidth: 0.03 }) },
   dress: { label: 'Dress', family: 'dress', style: 'basic', values: { length: 0.62, sleeve: 0.18, fit: 0.2, neckline: 'scoop', neckDepth: 0.35, flare: 0.45 }, look: look('#b23a48', '#fcd5ce', '#7a1f2b', { trimWidth: 0.01 }) },
   apron: { label: 'Apron', family: 'apron', style: 'basic', values: { length: 0.22, ruffle: 0.7, thickness: 0.2 }, look: look('#f8f6f1', '#ffffff', '#f8f6f1', { trimWidth: 0.006 }) },
   pants: { label: 'Trousers', family: 'legs', style: 'trousers', values: { length: 1, fit: 0.35, rise: 0.55, flare: 0.05 }, look: look('#2c4a6e', '#9fb3c8', '#1e3550', { pattern: 'denim', trimWidth: 0.01 }) },
@@ -27,7 +27,7 @@ export const PRESETS = Object.freeze({
   boots: { label: 'Boots', family: 'footwear', style: 'boot', values: { length: 0.6, fit: 0.3, thickness: 0.8 }, look: look('#3b2a20', '#5a4030', '#20160f', { trimWidth: 0.01 }) },
   gloves: { label: 'Gloves', family: 'gloves', style: 'basic', values: { length: 0.25, thickness: 0.2 }, look: look('#222831', '#444444', '#393e46', { trimWidth: 0.008 }) },
   beanie: { label: 'Beanie', family: 'headwear', style: 'beanie', values: { length: 0.5, fit: 0.2, thickness: 0.6 }, look: look('#e07a5f', '#f4f1de', '#c4644b', { pattern: 'knit', trimWidth: 0.03 }) },
-  witchhat: { label: 'Witch hat', family: 'headwear', style: 'witchHat', values: { length: 0.6, fit: 0.5, thickness: 0.4 }, look: look('#2f4858', '#4a6572', '#e0b23a', { lining: '#8a5a44', trimWidth: 0.05 }) },
+  witchhat: { label: 'Witch hat', family: 'headwear', style: 'witchHat', values: { length: 0.25, fit: 0.85, thickness: 0.3 }, look: look('#2f4858', '#4a6572', '#e0b23a', { lining: '#8a5a44', trimWidth: 0.05 }) },
   headband: { label: 'Frilled headband', family: 'headwear', style: 'headband', values: { ruffle: 0.8, thickness: 0.3 }, look: look('#f8f6f1', '#ffffff', '#1c1b24', { trimWidth: 0.004 }) },
 });
 

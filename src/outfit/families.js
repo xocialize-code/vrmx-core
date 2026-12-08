@@ -13,9 +13,9 @@
  * said otherwise.
  */
 export const FIELDS = Object.freeze({
-  length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family' },
+  length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family. Headwear: how low a beanie comes (above the eyes); a witch hat\'s brim, 0.2 to 0.4 m wide' },
   sleeve: { type: 'number', min: 0, max: 1, default: 0.35, means: 'where the sleeve ends, from the shoulder to the wrist; 0.02 or less is no sleeve' },
-  fit: { type: 'number', min: 0, max: 1, default: 0.35, means: 'how far the cloth stands off the body, close to loose' },
+  fit: { type: 'number', min: 0, max: 1, default: 0.35, means: 'how far the cloth stands off the body, close to loose. A witch hat: its crown\'s height, 0.30 to 0.46 m' },
   neckline: { type: 'enum', values: ['crew', 'v', 'scoop', 'boat', 'turtle'], default: 'crew', means: 'the shape of the neckline' },
   neckDepth: { type: 'number', min: 0, max: 1, default: 0.15, means: 'how deep the neckline goes' },
   rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist' },
