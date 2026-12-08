@@ -20,6 +20,9 @@ import { FAMILIES, FIELDS } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 
+/** The builders' version, written with a recipe into an item: a rebuild by another version may differ by rounding. */
+export const OUTFIT_BUILDER_VERSION = 1;
+
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const ease = (e0, e1, x) => { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };

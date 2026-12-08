@@ -1,0 +1,193 @@
+// A garment built from a recipe, written as a VRMX-W item (OUTFIT-PLAN.md §4 step 3, slice 3).
+//
+// The garment's parts are added to Spec's own glTF: a worn garment on Spec's body skin (its joints are the body
+// skin's), a hat as a mesh under the head. The one item writer then cuts the item out of it, as it cuts any other
+// (`extractItemModel`): Spec's inverse bind matrices, helper bones folded into their humanoid ancestor, the skeleton
+// pruned. The recipe goes with the item as the editable source it was made from (VRMX-W §10, W14), with every value
+// written out, the under-garment flare and the builder's version, so the garment can be built again.
+//
+// Items are one flat MToon colour for now: trim bands, patterns, prints and lining wait for a texture bake.
+
+import { clone } from '../bytes.js';
+import { parseGlb } from '../glb.js';
+import { invert, multiply, parents, worldMatrix } from '../math.js';
+import { extractItemModel } from '../item-writer.js';
+import { createItem, writeItem, readItem } from '../vrmxw.js';
+import { ITEM_TYPE_OF, FAMILIES } from './families.js';
+import { PRESETS } from './presets.js';
+import { RECIPE_VERSION, checkRecipe } from './recipe.js';
+import { outfitBody } from './body.js';
+import { makeGarment, buildValues, OUTFIT_BUILDER_VERSION } from './build.js';
+
+/** The extension an outfit item keeps its recipe in, and the file inside it. */
+export const OUTFIT_EXTENSION = 'x-xocialize.outfit-recipe';
+export const OUTFIT_RECIPE_FILE = 'recipe.json';
+export const OUTFIT_TOOL = 'VRMX outfit builder (vrmx-core)';
+
+const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
+
+/**
+ * How far each garment's under-garment flares: for an apron or a robe, the widest flare among the dresses and
+ * skirts of the outfit (0 when there is none); 0 for everything else. → [number] in the recipes' order
+ */
+export function underOf(recipes) {
+  const flares = recipes.filter((r) => r.family === 'dress' || r.family === 'skirt').map((r) => buildValues(r).flare);
+  const widest = flares.length ? Math.max(...flares) : 0;
+  return recipes.map((r) => (isOver(r) ? widest : 0));
+}
+
+const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const hexLinear = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
+
+// one flat MToon material in the look's base colour; the shade a little darker and cooler
+function lookMaterial(recipe, name) {
+  const base = hexLinear(recipe.look?.colors?.base || '#808080');
+  const shade = [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68];
+  return {
+    name: `${name}_MToon`,
+    doubleSided: true,
+    pbrMetallicRoughness: { baseColorFactor: [...base, 1], metallicFactor: 0, roughnessFactor: 1 },
+    extensions: {
+      VRMC_materials_mtoon: {
+        specVersion: '1.0', shadeColorFactor: shade,
+        shadingToonyFactor: recipe.look?.shading === 'soft' ? 0.5 : 0.9, shadingShiftFactor: 0,
+      },
+    },
+  };
+}
+
+// accessors and buffer views appended to a parsed glTF (its one buffer)
+function appender(json, bin) {
+  const parts = [bin];
+  let off = bin.length;
+  const pad = () => { const p = (4 - (off % 4)) % 4; if (p) { parts.push(new Uint8Array(p)); off += p; } };
+  pad();
+  const acc = (typed, componentType, type, minmax = false) => {
+    const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
+    json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: bytes.length });
+    parts.push(bytes); off += bytes.length; pad();
+    const nc = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type];
+    const a = { bufferView: json.bufferViews.length - 1, componentType, count: typed.length / nc, type };
+    if (minmax) {
+      a.min = [0, 1, 2].map((c) => { let m = Infinity; for (let i = c; i < typed.length; i += 3) m = Math.min(m, typed[i]); return m; });
+      a.max = [0, 1, 2].map((c) => { let m = -Infinity; for (let i = c; i < typed.length; i += 3) m = Math.max(m, typed[i]); return m; });
+    }
+    json.accessors.push(a);
+    return json.accessors.length - 1;
+  };
+  const done = () => {
+    const out = new Uint8Array(off);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    json.buffers = [{ byteLength: out.length }];
+    return out;
+  };
+  return { acc, done };
+}
+
+/**
+ * A built garment as an item's model, cut out of Spec. spec: Spec's bytes or { json, bin }; built: makeGarment's.
+ * → { glb, rig, kind ('worn' | 'pin'), attach (for a pin), springs }
+ */
+export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {}) {
+  const { json: src, bin: srcBin } = spec instanceof Uint8Array ? parseGlb(spec) : spec;
+  const json = clone(src);
+  const { acc, done } = appender(json, srcBin);
+  const pin = recipe.family === 'headwear';
+  (json.materials ||= []).push(lookMaterial(recipe, name));
+  const material = json.materials.length - 1;
+  const primitives = built.parts.map((p) => {
+    const attributes = { POSITION: acc(p.position, 5126, 'VEC3', true), NORMAL: acc(p.normal, 5126, 'VEC3'), TEXCOORD_0: acc(p.uv, 5126, 'VEC2') };
+    if (!pin) { attributes.JOINTS_0 = acc(p.joints, 5123, 'VEC4'); attributes.WEIGHTS_0 = acc(p.weights, 5126, 'VEC4'); }
+    const big = p.index instanceof Uint32Array;
+    return { attributes, indices: acc(p.index, big ? 5125 : 5123, 'SCALAR'), material, mode: 4 };
+  });
+  json.meshes.push({ name, primitives });
+  const mesh = json.meshes.length - 1;
+  const safe = name.replace(/[^\w-]+/g, '_');
+  if (pin) {
+    // a hat follows the head: under its node, placed where it sits on Spec. Every vertex was weighted wholly to the
+    // head, so this moves nothing
+    const head = body.skinJoints[body.boneIndexOfHuman.head];
+    const toHead = invert(worldMatrix(json.nodes, head, parents(json.nodes)));
+    const meshWorld = body.meshWorld;
+    json.nodes.push({ name: safe, mesh, matrix: meshWorld ? multiply(toHead, meshWorld) : toHead });
+    (json.nodes[head].children ||= []).push(json.nodes.length - 1);
+  } else {
+    json.nodes.push({ name: safe, mesh, skin: body.skinIndex, ...(body.meshWorld ? { matrix: body.meshWorld.slice() } : {}) });
+    json.scenes[json.scene ?? 0].nodes.push(json.nodes.length - 1);
+  }
+  const bin = done();
+  const cut = extractItemModel({ json, bin }, { prims: primitives.map((_, i) => [mesh, i]), kind: pin ? 'pin' : 'worn', attach: pin ? 'head' : undefined, name: safe, generator: OUTFIT_TOOL });
+  return { glb: cut.glb, rig: cut.rig, springs: cut.springs, kind: pin ? 'pin' : 'worn', attach: pin ? 'head' : null };
+}
+
+/** What an outfit item keeps of its recipe: the document written into the extension. */
+export function recipeDocument(recipe, { under = 0 } = {}) {
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, recipe: clone(recipe), build: { values: buildValues(recipe), under } };
+}
+
+/**
+ * One garment as a .vrmxw. vrm: Spec's bytes (or { json, bin }); recipe: a recipe that checks clean.
+ * opts: meta (required: authors, licenseUrl), name, under (see underOf), body (outfitBody's, to reuse),
+ *   type and slot (required for an apron, which VRMX-W has no type for), id, revision, created, thumbnail.
+ * → { bytes, item, built }
+ */
+export async function outfitItem(vrm, recipe, opts = {}) {
+  const errors = checkRecipe(recipe).filter((f) => f.severity === 'error');
+  if (errors.length) throw new Error(`the recipe has problems: ${errors.map((f) => `${f.where}: ${f.message}`).join('; ')}`);
+  const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
+  const body = opts.body || outfitBody(spec);
+  const map = ITEM_TYPE_OF[recipe.family];
+  const type = opts.type || map.type;
+  if (!type) throw new Error(`VRMX-W has no item type for ${recipe.family} (${map.open}): name a type and a slot`);
+  const under = opts.under ?? 0;
+  const name = opts.name || recipe.name || PRESETS[recipe.preset]?.label || FAMILIES[recipe.family].label;
+  const built = makeGarment(body, recipe, { under });
+  const model = garmentModel(spec, body, built, recipe, { name });
+  // shoes raise the wearer by their sole: how far below the floor they reach (VRMX-W §7.1)
+  let lift;
+  if (type === 'shoes') {
+    let low = Infinity;
+    for (const p of built.parts) for (let i = 1; i < p.position.length; i += 3) low = Math.min(low, p.position[i]);
+    lift = Math.max(0, Math.round(-low * 10000) / 10000);
+  }
+  const doc = recipeDocument(recipe, { under });
+  const item = await createItem({
+    model: model.glb, name, type, ...(opts.slot ? { slot: opts.slot } : {}), kind: model.kind, ...(model.attach ? { attach: model.attach } : {}),
+    rig: model.rig, meta: opts.meta, ...(lift !== undefined ? { lift } : {}),
+    ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}),
+    ...(opts.id ? { id: opts.id, revision: opts.revision ?? 1, created: opts.created } : {}),
+    generator: OUTFIT_TOOL,
+    origin: { made: 'authored', tool: OUTFIT_TOOL, ...(recipe.preset ? { source: `preset:${recipe.preset}` } : {}) },
+    extensions: {
+      [OUTFIT_EXTENSION]: {
+        data: { format: doc.format, version: doc.version, builder: doc.builder, file: OUTFIT_RECIPE_FILE },
+        files: { [OUTFIT_RECIPE_FILE]: new TextEncoder().encode(JSON.stringify(doc, null, 1)) },
+      },
+    },
+  });
+  return { bytes: await writeItem(item), item, built };
+}
+
+/**
+ * Every garment of an outfit as items, each apron and robe built to clear what is under it.
+ * → [{ bytes, item, built }] in the recipes' order. opts: as outfitItem (types: { index: { type, slot } } for aprons)
+ */
+export async function outfitItems(vrm, recipes, opts = {}) {
+  const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
+  const body = opts.body || outfitBody(spec);
+  const unders = underOf(recipes);
+  const out = [];
+  for (let i = 0; i < recipes.length; i++) out.push(await outfitItem(spec, recipes[i], { ...opts, ...(opts.types?.[i] || {}), name: undefined, body, under: unders[i] }));
+  return out;
+}
+
+/** The recipe an outfit item was made from, or null when it has none. → recipeDocument's shape */
+export async function recipeOfItem(input) {
+  const item = input instanceof Uint8Array ? await readItem(input) : input;
+  const ext = item.manifest?.extensions?.[OUTFIT_EXTENSION];
+  if (!ext) return null;
+  const bytes = item.entries.get(`extensions/${OUTFIT_EXTENSION}/${ext.file || OUTFIT_RECIPE_FILE}`);
+  return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+}
