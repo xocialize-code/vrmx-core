@@ -19,9 +19,10 @@ import { invert } from '../math.js';
 import { FAMILIES, FIELDS } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
+import { clearInner } from './clear.js';
 
 /** The builders' version, written with a recipe into an item: a rebuild by another version may differ by rounding. */
-export const OUTFIT_BUILDER_VERSION = 1;
+export const OUTFIT_BUILDER_VERSION = 2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -623,9 +624,12 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
  * apron or robe flares (0–1), so its panel clears it. → { parts: [{ name, count, position, normal, uv, joints
  * (the body skin's joint indices), weights, trim (distance into the cloth from a hem, for trim bands), restPosition,
  * restNormal, index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
- * lathe-only garments), landmarks }
+ * lathe-only garments), landmarks, cloth (its thickness value), cleared ({ moved, most }: how it was pushed out over
+ * `inner`) }
+ * opts.inner: the garments worn under it, as built ([makeGarment's results], ./layers.js wornOver says which): it is
+ * pushed out to clear their cloth (./clear.js).
  */
-export function makeGarment(body, recipe, { under = 0 } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [] } = {}) {
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
@@ -651,5 +655,6 @@ export function makeGarment(body, recipe, { under = 0 } = {}) {
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, make(body, v), 'hat'));
   }
-  return { parts, covered, landmarks: L };
+  const cleared = inner.length ? clearInner(body, parts, inner, v.thickness, skinSurface(body)) : { moved: 0, most: 0 };
+  return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }

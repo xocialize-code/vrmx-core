@@ -18,23 +18,14 @@ import { PRESETS } from './presets.js';
 import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
 import { makeGarment, buildValues, OUTFIT_BUILDER_VERSION } from './build.js';
+import { underOf, wornOver, buildOutfit } from './layers.js';
+
+export { underOf };
 
 /** The extension an outfit item keeps its recipe in, and the file inside it. */
 export const OUTFIT_EXTENSION = 'x-xocialize.outfit-recipe';
 export const OUTFIT_RECIPE_FILE = 'recipe.json';
 export const OUTFIT_TOOL = 'VRMX outfit builder (vrmx-core)';
-
-const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
-
-/**
- * How far each garment's under-garment flares: for an apron or a robe, the widest flare among the dresses and
- * skirts of the outfit (0 when there is none); 0 for everything else. → [number] in the recipes' order
- */
-export function underOf(recipes) {
-  const flares = recipes.filter((r) => r.family === 'dress' || r.family === 'skirt').map((r) => buildValues(r).flare);
-  const widest = flares.length ? Math.max(...flares) : 0;
-  return recipes.map((r) => (isOver(r) ? widest : 0));
-}
 
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const hexLinear = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -129,14 +120,28 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
 }
 
 /** What an outfit item keeps of its recipe: the document written into the extension. */
-export function recipeDocument(recipe, { under = 0 } = {}) {
-  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, recipe: clone(recipe), build: { values: buildValues(recipe), under } };
+export function recipeDocument(recipe, { under = 0, over = [] } = {}) {
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
+}
+
+/**
+ * Builds again the garment an outfit item's recipe document describes: over what it was worn over, with the same
+ * under-garment flare. → makeGarment's result
+ */
+export function rebuildFromDocument(body, doc) {
+  const over = doc.build?.over || [];
+  if (!over.length) return makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0 });
+  return buildOutfit(body, [...over, doc.recipe]).at(-1);
 }
 
 /**
  * One garment as a .vrmxw. vrm: Spec's bytes (or { json, bin }); recipe: a recipe that checks clean.
- * opts: meta (required: authors, licenseUrl), name, under (see underOf), body (outfitBody's, to reuse),
- *   type and slot (to write it as another type than its family's), id, revision, created, thumbnail.
+ * opts: meta (required: authors, licenseUrl), name, over (the outfit's garments listed before it that it may be worn
+ *   over, in the outfit's order: it is built to clear those it is, ./layers.js), under (see underOf; found from `over`
+ *   when left out), body (outfitBody's, to reuse), type and slot (to write it as another type than its family's), id,
+ *   revision, created, thumbnail.
+ * The item keeps its recipe, the flare it cleared and the recipes of the garments it was built over, so the recipe
+ * builds it again (rebuildFromDocument).
  * → { bytes, item, built }
  */
 export async function outfitItem(vrm, recipe, opts = {}) {
@@ -147,9 +152,13 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   const map = ITEM_TYPE_OF[recipe.family];
   const type = opts.type || map.type;
   if (!type) throw new Error(`VRMX-W has no item type for ${recipe.family} (${map.open}): name a type and a slot`);
-  const under = opts.under ?? 0;
   const name = opts.name || recipe.name || PRESETS[recipe.preset]?.label || FAMILIES[recipe.family].label;
-  const built = makeGarment(body, recipe, { under });
+  // what it is worn over, of what it was given: only those make the build (and are kept with it)
+  const given = opts.over || [];
+  const set = [...given, recipe];
+  const over = wornOver(set).at(-1).map((j) => set[j]);
+  const under = opts.under ?? underOf(set).at(-1);
+  const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe]).at(-1) : makeGarment(body, recipe, { under }));
   const model = garmentModel(spec, body, built, recipe, { name });
   // shoes raise the wearer by their sole: how far below the floor they reach (VRMX-W §7.1)
   let lift;
@@ -158,7 +167,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
     for (const p of built.parts) for (let i = 1; i < p.position.length; i += 3) low = Math.min(low, p.position[i]);
     lift = Math.max(0, Math.round(-low * 10000) / 10000);
   }
-  const doc = recipeDocument(recipe, { under });
+  const doc = recipeDocument(recipe, { under, over });
   const item = await createItem({
     model: model.glb, name, type, ...(opts.slot ? { slot: opts.slot } : {}), kind: model.kind, ...(model.attach ? { attach: model.attach } : {}),
     rig: model.rig, meta: opts.meta, ...(lift !== undefined ? { lift } : {}),
@@ -177,15 +186,20 @@ export async function outfitItem(vrm, recipe, opts = {}) {
 }
 
 /**
- * Every garment of an outfit as items, each apron and robe built to clear what is under it.
- * → [{ bytes, item, built }] in the recipes' order. opts: as outfitItem (types: { index: { type, slot } } to override)
+ * Every garment of an outfit as items, built together: each outer one clears what it is worn over (./layers.js), each
+ * apron and robe the widest skirt under it. → [{ bytes, item, built }] in the recipes' order. opts: as outfitItem
+ * (types: { index: { type, slot } } to override)
  */
 export async function outfitItems(vrm, recipes, opts = {}) {
   const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
   const body = opts.body || outfitBody(spec);
-  const unders = underOf(recipes);
+  const built = buildOutfit(body, recipes);
+  const unders = underOf(recipes), over = wornOver(recipes);
   const out = [];
-  for (let i = 0; i < recipes.length; i++) out.push(await outfitItem(spec, recipes[i], { ...opts, ...(opts.types?.[i] || {}), name: undefined, body, under: unders[i] }));
+  for (let i = 0; i < recipes.length; i++) {
+    // the garments it is worn over, given in the outfit's order, with what was built for it
+    out.push(await outfitItem(spec, recipes[i], { ...opts, ...(opts.types?.[i] || {}), name: undefined, body, under: unders[i], over: over[i].map((j) => recipes[j]), built: built[i] }));
+  }
   return out;
 }
 

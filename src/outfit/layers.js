@@ -1,0 +1,51 @@
+// An outfit's layers (vrmx-studio Docs/plans/OUTFIT-PLAN.md step 3 slice 5): which garments each one is worn over, the
+// order to build them in, and the whole outfit built so that every outer garment clears the cloth under it.
+//
+// A garment is worn over another when its family's layer (families.js LAYER_OF) is higher, or the same with the
+// garment later in the outfit's list. Families without a layer (footwear, gloves, headwear) are worn over nothing and
+// under nothing. The relation follows (layer, place in the list), so building in that order always has every inner
+// garment built first.
+import { LAYER_OF } from './families.js';
+import { makeGarment, buildValues } from './build.js';
+
+const layerOf = (r) => LAYER_OF[r.family] ?? null;
+const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
+
+/**
+ * How far each garment's under-garment flares: for an apron or a robe, the widest flare among the dresses and
+ * skirts of the outfit (0 when there is none); 0 for everything else. → [number] in the recipes' order
+ */
+export function underOf(recipes) {
+  const flares = recipes.filter((r) => r.family === 'dress' || r.family === 'skirt').map((r) => buildValues(r).flare);
+  const widest = flares.length ? Math.max(...flares) : 0;
+  return recipes.map((r) => (isOver(r) ? widest : 0));
+}
+
+/** For each garment, the indices of the garments it is worn over, in the outfit's order. */
+export function wornOver(recipes) {
+  return recipes.map((r, i) => {
+    const li = layerOf(r);
+    if (li === null) return [];
+    return recipes.map((q, j) => j).filter((j) => {
+      if (j === i) return false;
+      const lj = layerOf(recipes[j]);
+      return lj !== null && (lj < li || (lj === li && j < i));
+    });
+  });
+}
+
+/** The order to build an outfit in: every garment after the garments it is worn over. → indices */
+export function buildOrder(recipes) {
+  return recipes.map((r, i) => i).sort((a, b) => ((layerOf(recipes[a]) ?? 0) - (layerOf(recipes[b]) ?? 0)) || a - b);
+}
+
+/**
+ * Every garment of an outfit built (makeGarment), each outer one clearing what it is worn over, and an apron or robe
+ * clearing the widest skirt under it (underOf). → [makeGarment's result] in the recipes' order
+ */
+export function buildOutfit(body, recipes) {
+  const over = wornOver(recipes), unders = underOf(recipes);
+  const built = new Array(recipes.length);
+  for (const i of buildOrder(recipes)) built[i] = makeGarment(body, recipes[i], { under: unders[i], inner: over[i].map((j) => built[j]) });
+  return built;
+}

@@ -1,6 +1,6 @@
 // Outfits from recipes (vrmx-studio Docs/plans/OUTFIT-PLAN.md §3.2): the recipe, its vocabulary and presets, the
 // body levels its values are measured against, the reader adapter, and the builders.
-export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, PATTERN_TYPES, PRINT_MODES, SHADINGS, fieldsOf } from './families.js';
+export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, LAYER_OF, PATTERN_TYPES, PRINT_MODES, SHADINGS, fieldsOf } from './families.js';
 export { PRESETS, PRESET_IDS, COLOUR_NAMES } from './presets.js';
 export {
   RECIPE_VERSION, RECIPE_SCHEMA, EVIDENCE_FROM, EVIDENCE_HOW, LEGACY_KINDS,
@@ -13,4 +13,6 @@ export {
 export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
 export { outfitBody, regionWeight, BODY_REGIONS } from './body.js';
 export { makeGarment, buildValues, skirtWeights, OUTFIT_BUILDER_VERSION } from './build.js';
-export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, underOf, lookColours, garmentModel, recipeDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
+export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, lookColours, garmentModel, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
+export { underOf, wornOver, buildOrder, buildOutfit } from './layers.js';
+export { clearInner, clothThickness, layerGap } from './clear.js';

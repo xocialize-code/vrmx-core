@@ -126,6 +126,15 @@ export const ITEM_TYPE_OF = Object.freeze({
   headwear: { type: 'hat', slot: 'accessory', kind: 'pin' },
 });
 
+/**
+ * Which layer each family is worn in, from the skin out: what is worn in a higher layer is built to clear the cloth of
+ * the lower ones (./layers.js, ./clear.js). Inside one layer the outfit's order decides: a garment later in the list is
+ * worn over one earlier. Footwear, gloves and headwear (null) stand apart and neither clear nor are cleared.
+ */
+export const LAYER_OF = Object.freeze({
+  socks: 1, legs: 1, top: 1, skirt: 2, dress: 2, apron: 3, outer: 4, footwear: null, gloves: null, headwear: null,
+});
+
 /** The look's choices (the fabric, not the shape). */
 export const PATTERN_TYPES = Object.freeze(['none', 'stripes', 'plaid', 'dots', 'knit', 'denim', 'camo', 'image']);
 export const PRINT_MODES = Object.freeze(['off', 'front', 'both']);

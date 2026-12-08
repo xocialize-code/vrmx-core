@@ -8,7 +8,7 @@ import { multiply, parents, worldMatrix, localMatrix } from '../src/math.js';
 import { readItem } from '../src/vrmxw.js';
 import { checkItem } from '../src/checker.js';
 import { outfitBody } from '../src/outfit/body.js';
-import { makeGarment } from '../src/outfit/build.js';
+import { makeGarment, OUTFIT_BUILDER_VERSION } from '../src/outfit/build.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
 import { ITEM_TYPE_OF } from '../src/outfit/families.js';
@@ -99,7 +99,7 @@ test('the recipe kept in an item builds the same garment again', { skip: noSpec 
     const { bytes } = await outfitItem(spec(), recipe, { meta: META, body: body(), under: id === 'robe' ? 0.4 : 0 });
     const item = await readItem(bytes);
     const doc = await recipeOfItem(item);
-    assert.equal(item.manifest.extensions[OUTFIT_EXTENSION].builder, 1);
+    assert.equal(item.manifest.extensions[OUTFIT_EXTENSION].builder, OUTFIT_BUILDER_VERSION);
     assert.deepEqual(doc.recipe, recipe);
     assert.equal(doc.build.under, id === 'robe' ? 0.4 : 0);
     for (const k of ['length', 'sleeve', 'fit', 'flare', 'thickness', 'ruffle']) assert.ok(k in doc.build.values, k);
