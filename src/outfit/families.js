@@ -8,9 +8,14 @@
 // The values keep the meaning the shell and lathe builders give them, as fractions from 0 to 1 between two body
 // landmarks; ./levels.js turns them into heights and back.
 
+/** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
+export const COLLARS = Object.freeze(['none', 'stand', 'flat', 'round']);
+export const CUFFS = Object.freeze(['none', 'band', 'turned']);
+
 /**
  * Every value a recipe can hold: its type, its range, its default and what it means. Numbers are fractions unless
- * said otherwise.
+ * said otherwise. An `optional` value came after recipe version 1 was kept in outfits and items: a recipe may leave
+ * it out, which is its default, and a new recipe holds it only once it is set.
  */
 export const FIELDS = Object.freeze({
   length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family. Headwear: how low a beanie comes (above the eyes); a witch hat\'s brim, 0.2 to 0.4 m wide' },
@@ -26,6 +31,10 @@ export const FIELDS = Object.freeze({
   puff: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve puffs out' },
   bell: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve widens toward its end' },
   ruffle: { type: 'number', min: 0, max: 1, default: 0, means: 'how strongly a hem ruffles' },
+  collar: { type: 'enum', values: COLLARS, default: 'none', optional: true, means: 'the collar on the neckline: a stand collar rises up the neck; a flat one lies back over the cloth with points at the front; a round one lies back with no points' },
+  collarSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how tall a stand collar is (2 to 5.5 cm), or how wide a flat or round one (2 to 6 cm at the back; a flat one\'s points reach 1.5 to 4 cm further)' },
+  cuff: { type: 'enum', values: CUFFS, default: 'none', optional: true, means: 'the cuff at a sleeve\'s end: a band takes the sleeve\'s last stretch and holds it close to the arm; a turned one folds back over the sleeve and stands off it' },
+  cuffSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how long a band cuff is (1.5 to 7 cm, never more than six tenths of the sleeve), or how far a turned one folds back (3 to 9 cm)' },
 });
 
 const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
@@ -39,23 +48,23 @@ export const FAMILIES = Object.freeze({
     label: 'Top',
     style: 'regular',
     styles: {
-      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
+      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
       straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
-      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness']),
+      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
     },
   },
   outer: {
     label: 'Outer layer',
     style: 'jacket',
     styles: {
-      jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness']),
-      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness']),
+      jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness', 'cuff', 'cuffSize']),
+      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness', 'cuff', 'cuffSize']),
     },
   },
   dress: {
     label: 'Dress',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness']) },
+    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']) },
   },
   apron: {
     label: 'Apron',
@@ -145,7 +154,8 @@ export const SHADINGS = Object.freeze(['toon', 'soft']);
  * paint can tell a collar from a cuff from a hem, here from the top down: `neck` (the neckline; an apron's bib top),
  * `cuff` (a sleeve's end, an armhole, the top of a sock, a glove or a shoe), `front` (a front opening), `waist` (the
  * top of a skirt or of trousers; a dress's waist seam), `side` (an apron's sides), `hem` (the bottom; a hat's band),
- * `sole`.
+ * `sole`. Where a garment has a collar or cuffs, its `neck` or `cuff` edge is that band's free edge, and the seam
+ * where the band meets the shell is no edge.
  */
 export const EDGES = Object.freeze(['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
 

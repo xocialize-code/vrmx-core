@@ -44,7 +44,8 @@ test('all 21 presets make recipes that check clean, and the schema alone agrees'
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);
     assert.equal(r.preset, id);
-    assert.deepEqual(Object.keys(r.values).sort(), [...fieldsOf(r.family, r.style)].sort(), id);
+    // a new recipe holds every value its style uses but the optional ones (a collar, cuffs), held once they are set
+    assert.deepEqual(Object.keys(r.values).sort(), fieldsOf(r.family, r.style).filter((k) => !FIELDS[k].optional).sort(), id);
     assert.deepEqual(checkRecipe(r), [], id);
     assert.ok(v.validate(r).valid, id);
   }
@@ -106,6 +107,7 @@ test('the first generator\'s 21 kinds go to recipes and back without loss, build
       const g = { ...toLegacy(newRecipe(kind)), kind };
       for (const k of fieldsOf(LEGACY_KINDS[kind].family, LEGACY_KINDS[kind].style)) {
         const f = FIELDS[k];
+        if (f.optional) continue; // a collar and cuffs came after the first generator
         g[k] = f.type === 'enum' ? f.values[Math.floor(rnd() * f.values.length)] : f.type === 'integer' ? 2 * Math.floor(rnd() * 13) : Math.round(rnd() * 1000) / 1000;
       }
       g.colors.base = '#a1b2c3';

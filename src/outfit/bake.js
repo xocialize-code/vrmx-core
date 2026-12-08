@@ -149,6 +149,47 @@ export function needsBake(look) {
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
 }
 
+/** The edge a band's free edge is (families.js EDGES): a collar's is the garment's `neck`, a cuff's its `cuff`. */
+const BAND_EDGE = Object.freeze({ collar: 'neck', cuff: 'cuff' });
+
+/**
+ * The look one part is painted with. A collar or a cuff (./build.js bandsOf) with a colour of its own
+ * (`colors.collar`, `colors.cuff`) is plain cloth in that colour; without one it is the garment's cloth, pattern and
+ * all. Either way it takes the trim and the stripes of its own edge and none of the closure, the belt or the bow.
+ * Every other part takes the look as it is, but for the edges the garment's bands have taken (`taken`, edge names):
+ * a shell under a collar has no neck edge to trim.
+ */
+export function partLook(look, name, taken = []) {
+  const edge = BAND_EDGE[name];
+  if (!look) return look;
+  if (!edge) {
+    // an edge a band has taken is no edge of this part: no trim there and no lines
+    if (!taken.length) return look;
+    const trimAt = Array.isArray(look.trimAt) ? look.trimAt.filter((e) => !taken.includes(e)) : null;
+    const at = look.stripes?.at ? look.stripes.at.filter((e) => !taken.includes(e)) : null;
+    if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length)) return look;
+    return { ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}) };
+  }
+  const out = { ...look, closure: null, belt: null, bow: null };
+  delete out.placket;
+  if (Array.isArray(look.trimAt)) out.trimAt = look.trimAt.filter((e) => e === edge);
+  const at = look.stripes?.at?.filter((e) => e === edge) ?? [];
+  out.stripes = at.length ? { ...look.stripes, at } : null;
+  const own = look.colors?.[name];
+  if (own) {
+    out.colors = { ...look.colors, base: own };
+    out.pattern = { ...(look.pattern || {}), type: 'none' };
+    out.print = { ...(look.print || {}), mode: 'off' };
+  }
+  return out;
+}
+
+/** The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name }] */
+export function partLooks(look, parts) {
+  const taken = parts.map((p) => BAND_EDGE[p.name]).filter(Boolean);
+  return parts.map((p) => partLook(look, p.name, taken));
+}
+
 // ---- painted details --------------------------------------------------------------------------------------------
 
 /** The texel a part with a small detail on it is baked at, half the usual one. */

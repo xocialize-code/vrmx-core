@@ -20,9 +20,9 @@ import { ITEM_TYPE_OF, FAMILIES } from './families.js';
 import { PRESETS } from './presets.js';
 import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
-import { makeGarment, buildValues, OUTFIT_BUILDER_VERSION } from './build.js';
+import { makeGarment, buildValues, BAND_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
-import { needsBake, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
+import { needsBake, partLooks, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 
 export { underOf };
 
@@ -42,6 +42,16 @@ const hexLinear = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(
 export function lookColours(recipe) {
   const base = hexLinear(recipe.look?.colors?.base || '#808080');
   return { base, shade: [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68], toony: recipe.look?.shading === 'soft' ? 0.5 : 0.9 };
+}
+
+/**
+ * Whether any part of a recipe's garment is painted into a texture: its cloth, or a collar or cuffs whose own look
+ * needs one (./bake.js partLooks). parts: the garment's, as built; without them, as if every band the values ask for
+ * were built (a sleeve too short for its cuff has none).
+ */
+export function bakesAny(recipe, parts = null) {
+  parts ||= [{ name: 'shell' }, ...BAND_NAMES.filter((name) => recipe.values?.[name] && recipe.values[name] !== 'none').map((name) => ({ name }))];
+  return partLooks(recipe.look, parts).some(needsBake);
 }
 
 /** Whether a look has a lining (a lining colour). */
@@ -138,16 +148,25 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
   const json = clone(src);
   const { acc, view, done } = appender(json, srcBin);
   const pin = recipe.family === 'headwear';
-  const baked = needsBake(recipe.look);
+  // each part's own look (a collar or cuffs may have a colour of their own, ./bake.js partLook): a flat one is a
+  // flat material, shared by the parts of the same colour; a painted one is a texture of the part's own
+  const looks = partLooks(recipe.look, built.parts);
   json.materials ||= [];
-  let flat = null, liningMat = null;
-  if (!baked) { json.materials.push(lookMaterial(recipe, name)); flat = json.materials.length - 1; }
+  const flats = new Map();
+  let liningMat = null;
+  built.parts.forEach((p, k) => {
+    if (needsBake(looks[k])) return;
+    const colour = (looks[k]?.colors?.base || '').toLowerCase();
+    if (flats.has(colour)) return;
+    json.materials.push(lookMaterial({ ...recipe, look: looks[k] }, looks[k] === recipe.look ? name : `${name}_${p.name}`));
+    flats.set(colour, json.materials.length - 1);
+  });
   if (hasLining(recipe.look)) { json.materials.push(lookMaterial(recipe, `${name}_lining`, { lining: true })); liningMat = json.materials.length - 1; }
-  const primitives = built.parts.flatMap((p) => {
-    let material = flat, uv = p.uv;
-    if (baked) {
+  const primitives = built.parts.flatMap((p, k) => {
+    let material = flats.get((looks[k]?.colors?.base || '').toLowerCase()), uv = p.uv;
+    if (needsBake(looks[k])) {
       // the part's look as a texture of its own, on its own UVs (./bake.js)
-      const b = bakePart(p, recipe.look);
+      const b = bakePart(p, looks[k]);
       json.images ||= []; json.textures ||= []; json.samplers ||= [];
       json.images.push({ name: `${name}_${p.name}`, mimeType: 'image/png', bufferView: view(encodePng(b.width, b.height, b.rgb)) });
       json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
@@ -185,8 +204,8 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
 }
 
 /** What an outfit item keeps of its recipe: the document written into the extension. */
-export function recipeDocument(recipe, { under = 0, over = [] } = {}) {
-  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(needsBake(recipe.look) ? { bake: OUTFIT_BAKE_VERSION } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
+export function recipeDocument(recipe, { under = 0, over = [], parts = null } = {}) {
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(bakesAny(recipe, parts) ? { bake: OUTFIT_BAKE_VERSION } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
 }
 
 /**
@@ -232,7 +251,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
     for (const p of built.parts) for (let i = 1; i < p.position.length; i += 3) low = Math.min(low, p.position[i]);
     lift = Math.max(0, Math.round(-low * 10000) / 10000);
   }
-  const doc = recipeDocument(recipe, { under, over });
+  const doc = recipeDocument(recipe, { under, over, parts: built.parts });
   const item = await createItem({
     model: model.glb, name, type, ...(opts.slot ? { slot: opts.slot } : {}), kind: model.kind, ...(model.attach ? { attach: model.attach } : {}),
     rig: model.rig, meta: opts.meta, ...(lift !== undefined ? { lift } : {}),

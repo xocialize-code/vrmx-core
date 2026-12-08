@@ -33,7 +33,8 @@ function defaultLook() {
 
 function valuesFor(family, style, given = {}) {
   const out = {};
-  for (const k of fieldsOf(family, style)) out[k] = Object.hasOwn(given, k) ? given[k] : FIELDS[k].default;
+  // an optional value is held only once it is given
+  for (const k of fieldsOf(family, style)) if (Object.hasOwn(given, k) || !FIELDS[k].optional) out[k] = Object.hasOwn(given, k) ? given[k] : FIELDS[k].default;
   return out;
 }
 
@@ -86,7 +87,11 @@ const lookSchema = {
   properties: {
     colors: {
       type: 'object', required: ['base', 'pattern', 'trim'], additionalProperties: false,
-      properties: { base: { type: 'string', pattern: HEX }, pattern: { type: 'string', pattern: HEX }, trim: { type: 'string', pattern: HEX }, lining: { type: 'string', pattern: HEX } },
+      properties: {
+        base: { type: 'string', pattern: HEX }, pattern: { type: 'string', pattern: HEX }, trim: { type: 'string', pattern: HEX }, lining: { type: 'string', pattern: HEX },
+        collar: { type: 'string', pattern: HEX, description: 'the collar\'s own colour; the cloth\'s when absent' },
+        cuff: { type: 'string', pattern: HEX, description: 'the cuffs\' own colour; the cloth\'s when absent' },
+      },
     },
     trimWidth: { type: 'number', minimum: 0, maximum: 0.1, description: 'metres' },
     trimAt: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true, description: 'the edges that take the trim band; every edge when absent' },
@@ -156,7 +161,7 @@ export const RECIPE_SCHEMA = Object.freeze({
     properties: {
       family: { const: family },
       style: { const: style },
-      values: { type: 'object', required: [...s.fields], additionalProperties: false, properties: Object.fromEntries(s.fields.map((k) => [k, valueSchema(k)])) },
+      values: { type: 'object', required: s.fields.filter((k) => !FIELDS[k].optional), additionalProperties: false, properties: Object.fromEntries(s.fields.map((k) => [k, valueSchema(k)])) },
     },
   }))),
 });
@@ -183,7 +188,7 @@ export function checkRecipe(recipe, { where = '' } = {}) {
     for (const k of Object.keys(v)) if (!fields.includes(k)) add('outfit.value-unused', `/values/${k}`, `${recipe.family} (${recipe.style}) has no ${k}`);
     for (const k of fields) {
       const f = FIELDS[k], x = v[k];
-      if (x === undefined) add('outfit.value-missing', `/values/${k}`, `${k} is missing`);
+      if (x === undefined) { if (!f.optional) add('outfit.value-missing', `/values/${k}`, `${k} is missing`); }
       else if (f.type === 'enum' ? !f.values.includes(x) : typeof x !== 'number' || !Number.isFinite(x) || x < f.min || x > f.max)
         add('outfit.value-range', `/values/${k}`, f.type === 'enum' ? `${k} is one of ${f.values.join(', ')}` : `${k} runs from ${f.min} to ${f.max}`);
       else if (f.type === 'integer' && (!Number.isInteger(x) || x % (f.step ?? 1)))
@@ -238,8 +243,9 @@ export function fromLegacy(g) {
  */
 export function toLegacy(recipe) {
   const kind = CANONICAL[`${recipe.family}/${recipe.style}`];
-  const values = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));
-  Object.assign(values, recipe.values);
+  // the first generator has no collars or cuffs: the values that came after it stay behind
+  const values = Object.fromEntries(Object.entries(FIELDS).filter(([, f]) => !f.optional).map(([k, f]) => [k, f.default]));
+  for (const [k, x] of Object.entries(recipe.values)) if (!FIELDS[k]?.optional) values[k] = x;
   const l = recipe.look;
   return {
     kind, name: recipe.name, ...values,

@@ -34,7 +34,7 @@ const TAU = Math.PI * 2;
 /** The values a build reads: every field at its default, then the recipe's. */
 export function buildValues(recipe) {
   const v = {};
-  for (const [k, f] of Object.entries(FIELDS)) v[k] = f.default;
+  for (const [k, f] of Object.entries(FIELDS)) if (!f.optional) v[k] = f.default;
   return Object.assign(v, recipe.values);
 }
 
@@ -72,6 +72,75 @@ const upperHemY = (fam, st, v, L) => (fam === 'dress' || st === 'robe' ? L.waist
 const waistTopY = (v, L) => lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
 const skirtHemY = (v, L) => lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length);
 
+// ---- bands on an edge: collars and cuffs ---------------------------------------------------------------------------
+
+const hasSleeve = (fam, st, v) => isUpper(fam) && st !== 'straps' && v.sleeve > 0.02;
+// how long a band cuff is: it takes the sleeve's last stretch, never more than six tenths of it
+function bandCuffLength(fam, st, v, L) {
+  if (v.cuff !== 'band' || !hasSleeve(fam, st, v)) return 0;
+  const span = (L.wristX - 0.012 - (L.shoulderX + 0.035)) * v.sleeve;
+  if (span < 0.03) return 0;
+  return Math.min(lerp(0.015, 0.07, v.cuffSize ?? 0.5), span * 0.6);
+}
+// where a sleeve's shell ends along the arm: at the sleeve's end, or where its band cuff starts
+function sleeveEndX(fam, st, v, L) {
+  const end = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve), band = bandCuffLength(fam, st, v, L);
+  return band ? end - band : end;
+}
+
+/**
+ * The bands a recipe asks for on its edges, or null: a collar on the neckline, cuffs on the sleeves' ends. Each is
+ * made one of two ways. `past`: the strip of skin just beyond the shell's edge, grown as the shell is, its base on
+ * the shell's edge (a stand collar, a band cuff). `turned`: the shell's own cloth within `width` of the edge, lifted
+ * off it and folded at the edge (a flat or round collar, a turned-back cuff).
+ * → { collar?, cuff? }: { name, edge, how: 'past' | 'turned', … }
+ */
+function bandsOf(fam, st, v, L) {
+  const out = {};
+  const size = (k) => clamp01(v[k] ?? 0.5);
+  if ((fam === 'top' || fam === 'dress') && st !== 'straps' && v.collar && v.collar !== 'none') {
+    const nk = necklineOf(v, L), s = size('collarSize');
+    if (v.collar === 'stand') {
+      // up the neck to a level, a little lower at the front, never into the chin
+      const topY = Math.min(nk.cutY + lerp(0.02, 0.055, s), L.neckBaseY + 0.05);
+      if (topY - nk.cutY > 0.008) out.collar = { name: 'collar', edge: 'neck', how: 'past', far: (q) => topY - 0.006 * ease(L.neckZ - 0.02, L.neckZ + 0.04, q.p[2]) - q.p[1], snug: 1 };
+    } else {
+      const flat = v.collar === 'flat';
+      const back = flat ? lerp(0.02, 0.045, s) : lerp(0.025, 0.06, s), point = flat ? lerp(0.015, 0.04, s) : 0;
+      out.collar = {
+        name: 'collar', edge: 'neck', how: 'turned', flare: 0.003,
+        // wider toward the front, where a flat collar has its points
+        width: (q) => back + point * ease(L.neckZ + 0.03, L.neckZ + 0.09, q.s[2]),
+        // never past the shoulder, onto the sleeve
+        cap: (q) => L.shoulderX - Math.abs(q.s[0]),
+        // the gap at the front: a flat collar's opens downward from the neckline's lowest point, into two points;
+        // a round collar's ends meet there and are rounded
+        notch: flat ? (q) => (q.s[2] > L.neckZ ? Math.abs(q.s[0]) - (0.004 + Math.max(0, nk.frontY - q.s[1]) * 0.6) : 1) : null,
+        front: flat ? null : (q) => (q.s[2] > L.neckZ ? Math.abs(q.s[0]) - 0.003 : 1),
+        radius: flat ? 0 : back * 0.85,
+      };
+    }
+  }
+  if (hasSleeve(fam, st, v) && v.cuff && v.cuff !== 'none') {
+    const s = size('cuffSize');
+    if (v.cuff === 'band') {
+      const len = bandCuffLength(fam, st, v, L), end = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const onArm = (q) => clamp01((q.r.arm + q.r.hand) * 2);
+      if (len) out.cuff = { name: 'cuff', edge: 'cuff', how: 'past', far: (q) => end - Math.abs(q.p[0]) * onArm(q), snug: 0 };
+    } else {
+      const span = (L.wristX - 0.012 - (L.shoulderX + 0.035)) * v.sleeve, w = Math.min(lerp(0.03, 0.09, s), span * 0.8);
+      if (w > 0.012) out.cuff = { name: 'cuff', edge: 'cuff', how: 'turned', flare: 0.005 + s * 0.006, width: () => w, notch: null };
+    }
+  }
+  return out.collar || out.cuff ? out : null;
+}
+
+const FAR = 1 << 24, NOTCH = 1 << 25; // a band's own cut lines: its free edge, a collar's front gap
+
+/** The parts a collar and cuffs are built as, in the order a garment has them (after its shell and its skirt). */
+export const BAND_NAMES = Object.freeze(['collar', 'cuff']);
+const BAND_FRAME = Object.freeze({});
+
 // The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band, each as
 // the edge it names (families.js EDGES); a `trimOnly` field draws trim without cutting. An armhole's field is in
 // region weight, not metres.
@@ -97,7 +166,7 @@ function outline(fam, st, v, L) {
       // a strap's outer line is the top of the armhole, so it is the cuff's edge (named neck until bake 3)
       if (st === 'straps') out.push({ hem: true, edge: 'cuff', f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
     } else {
-      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const endX = sleeveEndX(fam, st, v, L);
       out.push({ hem: true, edge: 'cuff', f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
     }
     if (fam === 'outer' && v.open > 0.02) {
@@ -203,12 +272,27 @@ function between(A, B, t) {
     q.tp = [lerp(A.tp[0], B.tp[0], t), lerp(A.tp[1], B.tp[1], t), lerp(A.tp[2], B.tp[2], t)];
     q.tn = [m[0] / k, m[1] / k, m[2] / k];
   }
+  if (A.c) {
+    // a turned band's vertex: its place on Spec (s), the shell's cloth and its normal there (c, cn), how far it is
+    // from the fold (e), and the shell's vertices it lies between (w: [[vertex, share]])
+    const m = [lerp(A.cn[0], B.cn[0], t), lerp(A.cn[1], B.cn[1], t), lerp(A.cn[2], B.cn[2], t)];
+    const k = Math.hypot(m[0], m[1], m[2]) || 1;
+    q.s = [lerp(A.s[0], B.s[0], t), lerp(A.s[1], B.s[1], t), lerp(A.s[2], B.s[2], t)];
+    q.c = [lerp(A.c[0], B.c[0], t), lerp(A.c[1], B.c[1], t), lerp(A.c[2], B.c[2], t)];
+    q.cn = [m[0] / k, m[1] / k, m[2] / k];
+    q.e = lerp(A.e, B.e, t);
+    const w = new Map();
+    for (const [i, x] of A.w) w.set(i, (w.get(i) ?? 0) + x * (1 - t));
+    for (const [i, x] of B.w) w.set(i, (w.get(i) ?? 0) + x * t);
+    q.w = [...w.entries()];
+  }
   return q;
 }
 
 // Keep the part of the mesh where f >= 0. Triangles half in are split at the zero crossing; each new vertex is
-// made once per edge, and marked with `bit` (in its `on`): the cut line it lies on.
-function cutAway(mesh, f, bit = 0) {
+// made once per edge, and marked with `bit` (in its `on`): the cut line it lies on. `off`, when given, takes the
+// triangles of the other side, split along the same vertices (a band past the edge is made of them).
+function cutAway(mesh, f, bit = 0, off = null) {
   const val = mesh.verts.map((q) => { const x = f(q); return Math.abs(x) < 1e-7 ? 1e-7 : x; });
   const made = new Map();
   const at = (a, b) => {
@@ -234,7 +318,7 @@ function cutAway(mesh, f, bit = 0) {
     const inside = tri.v.map((i) => val[i] > 0);
     const n = inside.filter(Boolean).length;
     if (n === 3) { kept.push(tri); continue; }
-    if (n === 0) continue;
+    if (n === 0) { if (off) off.push(tri); continue; }
     if (n === 1) {
       const i = inside.indexOf(true), j = (i + 1) % 3, k = (i + 2) % 3;
       const v = [], uv = [];
@@ -242,6 +326,12 @@ function cutAway(mesh, f, bit = 0) {
       v[j] = at(tri.v[i], tri.v[j]); uv[j] = uvAt(tri, i, j);
       v[k] = at(tri.v[i], tri.v[k]); uv[k] = uvAt(tri, i, k);
       kept.push({ v, uv });
+      if (off) {
+        // the other side: the quad (i-j), j, k, (k-i), in the triangle's winding
+        const place = (vs, uvs) => { const pv = [], pu = []; [i, j, k].forEach((slot, s) => { pv[slot] = vs[s]; pu[slot] = uvs[s]; }); return { v: pv, uv: pu }; };
+        off.push(place([v[j], tri.v[j], tri.v[k]], [uv[j], tri.uv[j], tri.uv[k]]));
+        off.push(place([v[j], tri.v[k], v[k]], [uv[j], tri.uv[k], uv[k]]));
+      }
     } else {
       // the quad i, j, (j-k), (k-i), as two triangles in the original winding
       const k = inside.indexOf(false), i = (k + 1) % 3, j = (k + 2) % 3;
@@ -250,6 +340,8 @@ function cutAway(mesh, f, bit = 0) {
       const place = (vs, uvs) => { const v = [], uv = []; [i, j, k].forEach((slot, s) => { v[slot] = vs[s]; uv[slot] = uvs[s]; }); return { v, uv }; };
       kept.push(place([tri.v[i], tri.v[j], jk], [tri.uv[i], tri.uv[j], uvJK]));
       kept.push(place([tri.v[i], jk, ki], [tri.uv[i], uvJK, uvKI]));
+      // the other side: the corner at k
+      if (off) off.push(place([ki, jk, tri.v[k]], [uvKI, uvJK, tri.uv[k]]));
     }
   }
   mesh.tris = kept;
@@ -265,7 +357,7 @@ const skinSurface = (body) => {
 // The shell: cut out of `body` by the outline's fields, then grown out. With a target ({ body, L }: the same mesh
 // reshaped, and its landmarks), the cut is still made on `body` (so the garment keeps its vertices, triangles, UVs,
 // weights and trim) and the growing (push out, relax, keep outside the skin) is done on the target's surface.
-function growShell(body, fam, st, v, L, target = null) {
+function growShell(body, fam, st, v, L, target = null, bands = null) {
   const fields = outline(fam, st, v, L);
   const verts = [], seen = new Map(), tris = [];
   const R = BODY_REGIONS.length, HEAD = BODY_REGIONS.indexOf('head');
@@ -282,13 +374,33 @@ function growShell(body, fam, st, v, L, target = null) {
     tris.push({ v: c.map(take), uv: c.map((i) => [body.uv[i * 2], body.uv[i * 2 + 1]]) });
   }
   const mesh = { verts, tris };
-  fields.forEach((fld, k) => { if (!fld.trimOnly) cutAway(mesh, fld.f, 1 << k); });
+  // a band past an edge (bandsOf) is made of what that edge's cut takes away, cut again at the band's far side and
+  // by the fields after it; it shares the vertices on the edge with the shell
+  const past = [];
+  for (const band of Object.values(bands || {})) {
+    if (band.how !== 'past') continue;
+    const k = fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === band.edge);
+    if (k >= 0) past.push({ band, k, off: [] });
+  }
+  fields.forEach((fld, k) => { if (!fld.trimOnly) cutAway(mesh, fld.f, 1 << k, past.find((x) => x.k === k)?.off ?? null); });
+  for (const x of past) {
+    const m = { verts: mesh.verts, tris: x.off };
+    cutAway(m, x.band.far, FAR);
+    fields.forEach((fld, k) => { if (k > x.k && !fld.trimOnly) cutAway(m, fld.f, 1 << k); });
+    x.T = m.tris;
+  }
 
   // only the vertices still used, in the order the triangles meet them
   const used = new Map(), V = [];
   for (const tri of mesh.tris) tri.v = tri.v.map((i) => { let k = used.get(i); if (k === undefined) { k = V.length; V.push(mesh.verts[i]); used.set(i, k); } return k; });
   const T = mesh.tris;
   if (!T.length) return null;
+  // each band's own vertices; `shared` says which are the shell's (the band's base, on the shell's edge)
+  for (const x of past) {
+    const mine = new Map();
+    x.V = []; x.shared = [];
+    for (const tri of x.T) tri.v = tri.v.map((i) => { let k = mine.get(i); if (k === undefined) { k = x.V.length; x.V.push(mesh.verts[i]); x.shared.push(used.get(i) ?? -1); mine.set(i, k); } return k; });
+  }
 
   const hems = fields.filter((f) => f.hem);
   const trim = V.map((q) => Math.min(1, ...hems.map((f) => f.f(q))));
@@ -304,9 +416,12 @@ function growShell(body, fam, st, v, L, target = null) {
     const q = fromBody(body, i);
     covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
   }
+  // where each vertex is on the body it was cut on (a turned band is measured there)
+  const specP = V.map((q) => q.p);
   if (target) {
     // from here on, the target: each vertex where the cut put it on the reshaped body
     for (const q of V) { q.p = q.tp; q.n = q.tn; delete q.tp; delete q.tn; }
+    for (const x of past) for (const q of x.V) if (q.tp) { q.p = q.tp; q.n = q.tn; delete q.tp; delete q.tn; }
     body = target.body; L = target.L;
   }
 
@@ -341,13 +456,13 @@ function growShell(body, fam, st, v, L, target = null) {
     const armW = clamp01((q.r.arm + q.r.hand) * 2);
     if (v.puff > 0 && v.sleeve > 0.02 && armW > 0) {
       // fullest half way along the sleeve, gathered at the shoulder and the cuff
-      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const endX = sleeveEndX(fam, st, v, L);
       const s = clamp01((Math.abs(q.p[0]) - (L.shoulderX - 0.03)) / Math.max(0.03, endX - L.shoulderX + 0.03));
       d += v.puff * 0.05 * Math.sin(Math.PI * s) ** 0.7 * armW;
     }
     if (v.bell > 0 && v.sleeve > 0.02 && armW > 0) {
       // wider toward the cuff
-      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const endX = sleeveEndX(fam, st, v, L);
       const s = clamp01((Math.abs(q.p[0]) - L.elbowX * 0.7) / Math.max(0.05, endX - L.elbowX * 0.7));
       d += v.bell * 0.075 * s ** 1.6 * armW;
     }
@@ -404,7 +519,7 @@ function growShell(body, fam, st, v, L, target = null) {
   }
 
   clothEdges(V, P, edges, fields, uses);
-  return { V, T, P, trim, edges, covered };
+  return { V, T, P, trim, edges, covered, fields, uses, specP, o, past };
 }
 
 // How far in from an edge the bake can draw (the widest trim band with stripes past it, a button column): within
@@ -434,42 +549,169 @@ function clothEdges(V, P, edges, fields, uses) {
   for (const name in segs) {
     const S = segs[name], e = edges[name];
     if (!S.length) continue;
-    // the segments in a grid of EDGE_REACH cells, so a vertex meets only those near it
-    const cell = EDGE_REACH, grid = new Map();
-    const keyOf = (x, y, z) => (x + 512) + (y + 512) * 1024 + (z + 512) * 1048576;
-    for (let s = 0; s < S.length; s += 2) {
-      const A = P[S[s]], B = P[S[s + 1]];
-      const x0 = Math.floor(Math.min(A[0], B[0]) / cell), x1 = Math.floor(Math.max(A[0], B[0]) / cell);
-      const y0 = Math.floor(Math.min(A[1], B[1]) / cell), y1 = Math.floor(Math.max(A[1], B[1]) / cell);
-      const z0 = Math.floor(Math.min(A[2], B[2]) / cell), z1 = Math.floor(Math.max(A[2], B[2]) / cell);
-      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
-        const k = keyOf(x, y, z);
-        let list = grid.get(k);
-        if (!list) grid.set(k, list = []);
-        list.push(s);
-      }
-    }
-    for (let i = 0; i < V.length; i++) {
-      const p = P[i];
-      const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
-      let best = EDGE_REACH * EDGE_REACH;
-      for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
-        const list = grid.get(keyOf(x, y, z));
-        if (!list) continue;
-        for (const s of list) {
-          const A = P[S[s]], B = P[S[s + 1]];
-          const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
-          const apx = p[0] - A[0], apy = p[1] - A[1], apz = p[2] - A[2];
-          const l2 = abx * abx + aby * aby + abz * abz;
-          const t = l2 > 0 ? clamp01((apx * abx + apy * aby + apz * abz) / l2) : 0;
-          const dx = apx - abx * t, dy = apy - aby * t, dz = apz - abz * t;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < best) best = d2;
-        }
-      }
-      e[i] = best < EDGE_REACH * EDGE_REACH ? Math.sqrt(best) : Math.max(EDGE_REACH, e[i]);
+    const near = nearSegments(P, S, EDGE_REACH);
+    for (let i = 0; i < V.length; i++) e[i] = near[i] < EDGE_REACH * EDGE_REACH ? Math.sqrt(near[i]) : Math.max(EDGE_REACH, e[i]);
+  }
+}
+
+// Each point's squared straight distance to the nearest of some segments (S: pairs of indices into P), or reach²
+// where none is within reach. The segments go in a grid of reach-sized cells, so a point meets only those near it.
+function nearSegments(P, S, reach, from = P) {
+  const cell = reach, grid = new Map();
+  const keyOf = (x, y, z) => (x + 512) + (y + 512) * 1024 + (z + 512) * 1048576;
+  for (let s = 0; s < S.length; s += 2) {
+    const A = from[S[s]], B = from[S[s + 1]];
+    const x0 = Math.floor(Math.min(A[0], B[0]) / cell), x1 = Math.floor(Math.max(A[0], B[0]) / cell);
+    const y0 = Math.floor(Math.min(A[1], B[1]) / cell), y1 = Math.floor(Math.max(A[1], B[1]) / cell);
+    const z0 = Math.floor(Math.min(A[2], B[2]) / cell), z1 = Math.floor(Math.max(A[2], B[2]) / cell);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+      const k = keyOf(x, y, z);
+      let list = grid.get(k);
+      if (!list) grid.set(k, list = []);
+      list.push(s);
     }
   }
+  const out = new Float64Array(P.length);
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i];
+    const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
+    let best = reach * reach;
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+      const list = grid.get(keyOf(x, y, z));
+      if (!list) continue;
+      for (const s of list) {
+        const A = from[S[s]], B = from[S[s + 1]];
+        const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
+        const apx = p[0] - A[0], apy = p[1] - A[1], apz = p[2] - A[2];
+        const l2 = abx * abx + aby * aby + abz * abz;
+        const t = l2 > 0 ? clamp01((apx * abx + apy * aby + apz * abz) / l2) : 0;
+        const dx = apx - abx * t, dy = apy - aby * t, dz = apz - abz * t;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best) best = d2;
+      }
+    }
+    out[i] = best;
+  }
+  return out;
+}
+
+// the triangles' edges by how many triangles use each ('a_b' → count; 1 on the open boundary), and each vertex's
+// neighbours
+function topology(count, T) {
+  const nb = Array.from({ length: count }, () => new Set()), uses = new Map();
+  for (const tri of T) for (let e = 0; e < 3; e++) {
+    const a = tri.v[e], b = tri.v[(e + 1) % 3];
+    nb[a].add(b); nb[b].add(a);
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  const open = [];
+  for (const [key, c] of uses) if (c === 1) { const cut = key.indexOf('_'); open.push(+key.slice(0, cut), +key.slice(cut + 1)); }
+  return { nb, uses, open };
+}
+
+// a mesh's vertices that its triangles use, in the order they meet them: → { V, T (re-indexed, in place) }
+function compact(mesh) {
+  const used = new Map(), V = [];
+  for (const tri of mesh.tris) tri.v = tri.v.map((i) => { let k = used.get(i); if (k === undefined) { k = V.length; V.push(mesh.verts[i]); used.set(i, k); } return k; });
+  return { V, T: mesh.tris };
+}
+
+// a band's distance in from its free edge (the open boundary both of whose ends carry one of `bits`), on its cloth
+function freeEdge(V, T, P, bits) {
+  const { open } = topology(V.length, T);
+  const S = [];
+  for (let s = 0; s < open.length; s += 2) if ((V[open[s]].on || 0) & (V[open[s + 1]].on || 0) & bits) S.push(open[s], open[s + 1]);
+  const near = nearSegments(P, S, EDGE_REACH);
+  return Array.from(near, (d2) => Math.sqrt(d2));
+}
+
+/**
+ * A band past the shell's edge (bandsOf, growShell's `past`): the vertices it shares with the shell take the
+ * shell's cloth, so the two meet; the rest are pushed off the skin, relaxed with the shared ones held, and kept
+ * outside the skin. → a shell's shape { V, T, P, trim, edges }, and `shared` (each vertex's shell vertex, or -1)
+ */
+function growPast(body, sh, x) {
+  const { V, T, shared, band } = x, o = sh.o;
+  const d = o.clear + o.thick + o.ease * ease(0, 0.05, 0.02) * band.snug;
+  const P = V.map((q, i) => (shared[i] >= 0 ? sh.P[shared[i]].slice() : [q.p[0] + q.n[0] * d, q.p[1] + q.n[1] * d, q.p[2] + q.n[2] * d]));
+  const { nb, open } = topology(V.length, T);
+  const onEdge = new Uint8Array(V.length), edgeNb = V.map(() => []);
+  for (let s = 0; s < open.length; s += 2) { const a = open[s], b = open[s + 1]; onEdge[a] = onEdge[b] = 1; edgeNb[a].push(b); edgeNb[b].push(a); }
+  const relax = (factor) => {
+    const next = P.map((p) => p.slice());
+    for (let i = 0; i < V.length; i++) {
+      if (shared[i] >= 0) continue;
+      const list = onEdge[i] ? edgeNb[i] : [...nb[i]];
+      if (!list.length) continue;
+      let px = 0, py = 0, pz = 0;
+      for (const j of list) { px += P[j][0]; py += P[j][1]; pz += P[j][2]; }
+      const k = 1 / list.length;
+      next[i][0] += (px * k - next[i][0]) * factor; next[i][1] += (py * k - next[i][1]) * factor; next[i][2] += (pz * k - next[i][2]) * factor;
+    }
+    for (let i = 0; i < V.length; i++) P[i] = next[i];
+  };
+  for (let pass = 0; pass < 3; pass++) { relax(0.5); relax(-0.53); }
+  const surf = skinSurface(body), minD = o.clear + o.thick * 0.5;
+  const hit = { d: 0, q: [0, 0, 0], n: [0, 0, 0], tri: 0, bary: [0, 0, 0] };
+  for (let i = 0; i < V.length; i++) {
+    if (shared[i] >= 0) continue;
+    const h = nearest(surf, P[i], 0.05, hit);
+    if (h && h.d < minD) P[i] = [h.q[0] + h.n[0] * minD, h.q[1] + h.n[1] * minD, h.q[2] + h.n[2] * minD];
+  }
+  const free = freeEdge(V, T, P, FAR);
+  return { V, T, P, trim: free, edges: { [band.edge]: free }, shared };
+}
+
+/**
+ * A band turned back over the shell (bandsOf): the shell's own cloth within the band's width of the edge, cut at
+ * that width (and at a collar's front gap), lifted off the cloth and folded at the edge. Its width is measured from
+ * the fold on the body the shell was cut on, so it is the same triangles on any body. → a shell's shape, and
+ * `follow` (each vertex as shares of the shell's vertices) and `lift` (how far off the shell's cloth it lies), so it
+ * can be laid again on the shell when that is moved, or null
+ * when the shell has no such edge.
+ */
+function turnBand(sh, band) {
+  const { V, T, P, specP, fields, uses, o } = sh;
+  const bit = 1 << fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === band.edge);
+  const fold = [];
+  for (const [key, c] of uses) {
+    if (c !== 1) continue;
+    const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1);
+    if ((V[a].on || 0) & (V[b].on || 0) & bit) fold.push(a, b);
+  }
+  if (!fold.length) return null;
+  const REACH = 0.16, from = nearSegments(specP, fold, REACH);
+  // the cloth's normals
+  const N = V.map(() => [0, 0, 0]);
+  for (const tri of T) {
+    const [a, b, c] = tri.v;
+    const ux = P[b][0] - P[a][0], uy = P[b][1] - P[a][1], uz = P[b][2] - P[a][2];
+    const vx = P[c][0] - P[a][0], vy = P[c][1] - P[a][1], vz = P[c][2] - P[a][2];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
+  }
+  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  const mesh = {
+    verts: V.map((q, i) => ({ p: q.p, n: q.n, skin: q.skin, r: q.r, s: specP[i], c: P[i], cn: N[i], e: Math.sqrt(from[i]), w: [[i, 1]] })),
+    tris: T.map((t) => ({ v: t.v.slice(), uv: t.uv.slice() })),
+  };
+  // the width and the front gap are cut one after the other, so a collar's point is a corner
+  if (band.radius) {
+    // a round end: the width and the front line as one cut, with a rounded corner between them
+    const r = band.radius;
+    cutAway(mesh, (q) => r - Math.hypot(Math.max(r - (band.width(q) - q.e), 0), Math.max(r - band.front(q), 0)), FAR);
+  } else cutAway(mesh, (q) => band.width(q) - q.e, FAR);
+  if (band.cap) cutAway(mesh, band.cap, FAR);
+  if (band.notch) cutAway(mesh, band.notch, NOTCH);
+  if (!mesh.tris.length) return null;
+  const { V: BV, T: BT } = compact(mesh);
+  // off the cloth: a hair at the fold, a cloth's thickness within a centimetre of it, and wider toward the free edge
+  const gap = o.thick + 0.0015, hair = 0.0008;
+  const lift = BV.map((q) => hair + (gap - hair) * ease(0, 0.012, q.e) + band.flare * clamp01(q.e / band.width(q)) ** 1.5);
+  const BP = BV.map((q, i) => [q.c[0] + q.cn[0] * lift[i], q.c[1] + q.cn[1] * lift[i], q.c[2] + q.cn[2] * lift[i]]);
+  const free = freeEdge(BV, BT, BP, FAR | NOTCH);
+  return { V: BV, T: BT, P: BP, trim: free, edges: { [band.edge]: free }, follow: BV.map((q) => q.w), lift };
 }
 
 // ---- the lathe --------------------------------------------------------------------------------------------------
@@ -687,14 +929,14 @@ function shellPart(body, sh, name) {
   for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   // one output vertex per (shell vertex, uv), so the atlas's seams survive
   const key = new Map();
-  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], fc = [], index = [];
+  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], fc = [], index = [], from = [];
   const ed = Object.fromEntries(Object.keys(edges).map((k) => [k, []]));
   for (const tri of T) for (let c = 0; c < 3; c++) {
     const i = tri.v[c], u = tri.uv[c];
     const k = `${i}_${u[0].toFixed(5)}_${u[1].toFixed(5)}`;
     let id = key.get(k);
     if (id === undefined) {
-      id = pos.length / 3; key.set(k, id);
+      id = pos.length / 3; key.set(k, id); from.push(i);
       pos.push(...P[i]); nrm.push(...N[i]); uv.push(u[0], u[1]);
       const s = V[i].skin;
       for (let q = 0; q < 4; q++) { jn.push(s[q]?.[0] ?? 0); wt.push(s[q]?.[1] ?? 0); }
@@ -703,7 +945,26 @@ function shellPart(body, sh, name) {
     }
     index.push(id);
   }
-  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, index });
+  const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, index });
+  madeFrom.set(part, from);
+  return part;
+}
+
+// which building vertex each vertex of a shell's or a band's part came from (a part has one vertex for each of a
+// building vertex's uvs)
+const madeFrom = new WeakMap();
+// Each building vertex's normal (unnormalised, flat) from the triangles' winding, as shellPart's are: P a part's
+// positions, first[k] the part's first vertex made from building vertex k
+function windingNormals(count, T, P, first) {
+  const N = new Float32Array(count * 3);
+  for (const tri of T) {
+    const a = first[tri.v[0]] * 3, b = first[tri.v[1]] * 3, c = first[tri.v[2]] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    for (const k of tri.v) { N[k * 3] += x; N[k * 3 + 1] += y; N[k * 3 + 2] += z; }
+  }
+  return N;
 }
 
 function lathePart(body, L, name) {
@@ -791,10 +1052,11 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   const L0 = outfitLandmarks(body.joints);
   const target = on && on !== body ? { body: on, L: outfitLandmarks(on.joints) } : null;
   const parts = [];
-  let covered = null;
+  let covered = null, sh = null, shell = null;
+  const bands = spec.builder.includes('shell') ? bandsOf(fam, st, v, L0) : null;
   if (spec.builder.includes('shell')) {
-    const sh = growShell(body, fam, st, v, L0, target);
-    if (sh) { parts.push(shellPart(body, sh, 'shell')); covered = sh.covered; }
+    sh = growShell(body, fam, st, v, L0, target, bands);
+    if (sh) { shell = shellPart(body, sh, 'shell'); parts.push(shell); covered = sh.covered; }
   }
   // the lathes, and everything after the cut, on the body it is built on
   const L = target ? target.L : L0;
@@ -813,9 +1075,60 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, make(body, v), 'hat'));
   }
-  const cleared = inner.length ? clearInner(body, parts, inner, v.thickness, skinSurface(body)) : { moved: 0, most: 0 };
-  // where its painted details go, on the body its rest shape is on
+  // the bands on its edges, after the parts there were before them: a collar, then cuffs
+  const made = [];
+  if (sh && bands) {
+    for (const name of BAND_NAMES) {
+      const band = bands[name];
+      if (!band) continue;
+      const past = band.how === 'past' ? sh.past.find((x) => x.band === band) : null;
+      const grown = past ? (past.T.length ? growPast(body, sh, past) : null) : turnBand(sh, band);
+      if (!grown) continue;
+      made.push({ part: shellPart(body, grown, band.name), grown, rides: !past });
+      // the garment's edge there is now the band's free edge: the shell's own takes no trim
+      shell.edges[band.edge].fill(1);
+    }
+  }
+  // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
+  const cleared = inner.length ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body)) : { moved: 0, most: 0 };
+  if (made.length) {
+    // the bands stay on the shell when it was pushed out over what is under it: a band past the edge meets the
+    // shell's edge again, and a turned band is laid again on the cloth where it now is, as far off it as before
+    const first = new Int32Array(sh.V.length).fill(-1), sf = madeFrom.get(shell), S = shell.position;
+    for (let i = 0; i < sf.length; i++) if (first[sf[i]] < 0) first[sf[i]] = i;
+    // the moved cloth's normal at each of the shell's vertices, from its triangles' winding as the band was lifted
+    // by (the part's own normals are kept on the side they were, which a cliff in the cloth can turn over)
+    const N = cleared.moved && made.some((b) => b.rides) ? windingNormals(sh.V.length, sh.T, S, first) : null;
+    for (const { part, grown, rides } of made) {
+      const from = madeFrom.get(part), P = part.position;
+      if (!rides) {
+        for (let i = 0; i < part.count; i++) {
+          const k = grown.shared[from[i]];
+          if (k >= 0) for (let c = 0; c < 3; c++) P[i * 3 + c] = S[first[k] * 3 + c];
+        }
+      } else if (N) {
+        const q = [0, 0, 0], n = [0, 0, 0];
+        for (let i = 0; i < part.count; i++) {
+          q[0] = q[1] = q[2] = n[0] = n[1] = n[2] = 0;
+          for (const [k, share] of grown.follow[from[i]]) for (let c = 0; c < 3; c++) { q[c] += S[first[k] * 3 + c] * share; n[c] += N[k * 3 + c] * share; }
+          const l = grown.lift[from[i]] / (Math.hypot(n[0], n[1], n[2]) || 1);
+          for (let c = 0; c < 3; c++) P[i * 3 + c] = q[c] + n[c] * l;
+        }
+        // and its own normals, from where it now lies
+        const own = new Int32Array(grown.V.length).fill(-1);
+        for (let i = 0; i < from.length; i++) if (own[from[i]] < 0) own[from[i]] = i;
+        const BN = windingNormals(grown.V.length, grown.T, P, own);
+        for (let i = 0; i < part.count; i++) {
+          const k = from[i] * 3, l = Math.hypot(BN[k], BN[k + 1], BN[k + 2]);
+          if (l) for (let c = 0; c < 3; c++) part.normal[i * 3 + c] = BN[k + c] / l;
+        }
+      }
+      parts.push(part);
+    }
+  }
+  // where its painted details go, on the body its rest shape is on (a band takes none)
   const frame = Object.freeze(detailFrame(recipe, L));
-  for (const p of parts) p.frame = frame;
+  // a band has an edge and nothing else for a detail to stand on: no front, no waist, no place for a bow
+  for (const p of parts) p.frame = BAND_NAMES.includes(p.name) ? BAND_FRAME : frame;
   return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }
