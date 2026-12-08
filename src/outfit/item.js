@@ -7,7 +7,9 @@
 // written out, the under-garment flare and the builder's version, so the garment can be built again.
 //
 // A look with a pattern, or trim of another colour, is baked into a texture for each part (./bake.js) and drawn as
-// MToon's base colour and shade multiply textures; a flat look is one MToon colour, with no texture.
+// MToon's base colour and shade multiply textures; a flat look is one MToon colour, with no texture. A look with a
+// lining colour draws the cloth one-sided and adds its inside as a second primitive of each part, the same vertices
+// with normals turned and triangles wound the other way, in the lining colour (`liningOf`).
 
 import { clone } from '../bytes.js';
 import { parseGlb } from '../glb.js';
@@ -42,12 +44,33 @@ export function lookColours(recipe) {
   return { base, shade: [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68], toony: recipe.look?.shading === 'soft' ? 0.5 : 0.9 };
 }
 
-// one flat MToon material in the look's colours
-function lookMaterial(recipe, name) {
-  const { base, shade, toony } = lookColours(recipe);
+/** Whether a look has a lining (a lining colour). */
+export const hasLining = (look) => !!look?.colors?.lining;
+
+/** The lining's flat MToon colours, as lookColours gives the cloth's. */
+export function liningColours(recipe) {
+  return lookColours({ look: { shading: recipe.look?.shading, colors: { base: recipe.look?.colors?.lining || '#808080' } } });
+}
+
+/**
+ * A part's lining: the same cloth seen from inside, its normals turned and its triangles wound the other way (the
+ * cloth's triangles face out). The item's lining primitive and a designer's preview both take it from here.
+ * → { normal, index }
+ */
+export function liningOf(part) {
+  const normal = new Float32Array(part.normal.length);
+  for (let i = 0; i < normal.length; i++) normal[i] = -part.normal[i];
+  const I = part.index, index = new I.constructor(I.length);
+  for (let t = 0; t < I.length; t += 3) { index[t] = I[t]; index[t + 1] = I[t + 2]; index[t + 2] = I[t + 1]; }
+  return { normal, index };
+}
+
+// one flat MToon material in the look's colours (or the lining's); one-sided when the cloth is lined
+function lookMaterial(recipe, name, { lining = false } = {}) {
+  const { base, shade, toony } = lining ? liningColours(recipe) : lookColours(recipe);
   return {
     name: `${name}_MToon`,
-    doubleSided: true,
+    doubleSided: !hasLining(recipe.look),
     pbrMetallicRoughness: { baseColorFactor: [...base, 1], metallicFactor: 0, roughnessFactor: 1 },
     extensions: {
       VRMC_materials_mtoon: { specVersion: '1.0', shadeColorFactor: shade, shadingToonyFactor: toony, shadingShiftFactor: 0 },
@@ -63,7 +86,7 @@ function bakedMaterial(recipe, name, texture) {
   const { toony } = lookColours(recipe);
   return {
     name: `${name}_MToon`,
-    doubleSided: true,
+    doubleSided: !hasLining(recipe.look),
     pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: texture }, metallicFactor: 0, roughnessFactor: 1 },
     extensions: {
       VRMC_materials_mtoon: { specVersion: '1.0', shadeColorFactor: [...BAKED_SHADE], shadeMultiplyTexture: { index: texture }, shadingToonyFactor: toony, shadingShiftFactor: 0 },
@@ -117,9 +140,10 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
   const pin = recipe.family === 'headwear';
   const baked = needsBake(recipe.look);
   json.materials ||= [];
-  let flat = null;
+  let flat = null, liningMat = null;
   if (!baked) { json.materials.push(lookMaterial(recipe, name)); flat = json.materials.length - 1; }
-  const primitives = built.parts.map((p) => {
+  if (hasLining(recipe.look)) { json.materials.push(lookMaterial(recipe, `${name}_lining`, { lining: true })); liningMat = json.materials.length - 1; }
+  const primitives = built.parts.flatMap((p) => {
     let material = flat, uv = p.uv;
     if (baked) {
       // the part's look as a texture of its own, on its own UVs (./bake.js)
@@ -135,7 +159,10 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
     const attributes = { POSITION: acc(p.position, 5126, 'VEC3', true), NORMAL: acc(p.normal, 5126, 'VEC3'), TEXCOORD_0: acc(uv, 5126, 'VEC2') };
     if (!pin) { attributes.JOINTS_0 = acc(p.joints, 5123, 'VEC4'); attributes.WEIGHTS_0 = acc(p.weights, 5126, 'VEC4'); }
     const big = p.index instanceof Uint32Array;
-    return { attributes, indices: acc(p.index, big ? 5125 : 5123, 'SCALAR'), material, mode: 4 };
+    const cloth = { attributes, indices: acc(p.index, big ? 5125 : 5123, 'SCALAR'), material, mode: 4 };
+    if (liningMat == null) return [cloth];
+    const l = liningOf(p);
+    return [cloth, { attributes: { ...attributes, NORMAL: acc(l.normal, 5126, 'VEC3') }, indices: acc(l.index, big ? 5125 : 5123, 'SCALAR'), material: liningMat, mode: 4 }];
   });
   json.meshes.push({ name, primitives });
   const mesh = json.meshes.length - 1;

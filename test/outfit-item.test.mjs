@@ -12,7 +12,7 @@ import { makeGarment, OUTFIT_BUILDER_VERSION } from '../src/outfit/build.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
 import { ITEM_TYPE_OF } from '../src/outfit/families.js';
-import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, OUTFIT_EXTENSION, BAKED_SHADE } from '../src/outfit/item.js';
+import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, liningColours, hasLining, OUTFIT_EXTENSION, BAKED_SHADE } from '../src/outfit/item.js';
 import { needsBake, bakePart, encodePng } from '../src/outfit/bake.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
@@ -66,19 +66,41 @@ test('every preset is an item that checks clean, with a model that is the garmen
     const { json } = parseGlb(glb);
     assert.ok(json.nodes.length < 50 && bytes.length < 400 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
     const c = lookColours(recipe);
+    // a lined garment: each part's cloth one-sided, then its lining, the same vertices facing in, in the lining colour
+    const lined = hasLining(recipe.look), stride = lined ? 2 : 1;
+    const cloth = json.meshes[0].primitives.filter((_, i) => i % stride === 0);
+    assert.equal(json.meshes[0].primitives.length, built.parts.length * stride, id);
+    if (lined) {
+      const lc = liningColours(recipe);
+      json.meshes[0].primitives.forEach((prim, i) => {
+        const mat = json.materials[prim.material];
+        assert.equal(mat.doubleSided, false, id);
+        if (i % 2 === 0) return;
+        assert.deepEqual(mat.pbrMetallicRoughness.baseColorFactor, [...lc.base, 1], id);
+        const outer = json.meshes[0].primitives[i - 1];
+        const bin = parseGlb(glb).bin, read = (a) => readAccessor(json, bin, a);
+        assert.deepEqual(read(prim.attributes.POSITION), read(outer.attributes.POSITION), id);
+        const n = read(prim.attributes.NORMAL), on = read(outer.attributes.NORMAL);
+        for (let k = 0; k < n.length; k += 97) assert.equal(n[k], -on[k], id);
+        const li = read(prim.indices), oi = read(outer.indices);
+        assert.deepEqual([li[0], li[1], li[2]], [oi[0], oi[2], oi[1]], id);
+      });
+    } else {
+      assert.ok(json.materials.every((m) => m.doubleSided), id);
+    }
     if (!needsBake(recipe.look)) {
       // a flat look: one material in lookColours' colours (what a designer's preview draws with), no texture
-      const mat = json.materials[0];
-      assert.ok(!(json.images || []).length && json.materials.length === 1, id);
+      const mat = json.materials[cloth[0].material];
+      assert.ok(!(json.images || []).length && json.materials.length === 1 + (lined ? 1 : 0), id);
       assert.deepEqual(mat.pbrMetallicRoughness.baseColorFactor, [...c.base, 1], id);
       assert.deepEqual([mat.extensions.VRMC_materials_mtoon.shadeColorFactor, mat.extensions.VRMC_materials_mtoon.shadingToonyFactor], [c.shade, c.toony], id);
     } else {
       // a baked look: each part its own material and texture, the texture as base colour and shade multiply, and
       // the PNG in the item is the bake's, byte for byte
       const glbBin = parseGlb(glb).bin;
-      assert.equal(json.materials.length, built.parts.length, id);
+      assert.equal(json.materials.length, built.parts.length + (lined ? 1 : 0), id);
       assert.equal(json.images.length, built.parts.length, id);
-      json.meshes[0].primitives.forEach((prim, k) => {
+      cloth.forEach((prim, k) => {
         const mat = json.materials[prim.material], mt = mat.extensions.VRMC_materials_mtoon;
         const ti = mat.pbrMetallicRoughness.baseColorTexture.index;
         assert.equal(mt.shadeMultiplyTexture.index, ti, id);
@@ -88,7 +110,7 @@ test('every preset is an item that checks clean, with a model that is the garmen
         assert.deepEqual(glbBin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), encodePng(b.width, b.height, b.rgb), `${id} part ${k}`);
       });
     }
-    const prims = restPositions(glb);
+    const prims = restPositions(glb).filter((_, i) => i % stride === 0);
     assert.equal(prims.length, built.parts.length, id);
     const humanNodes = new Set(Object.values(m.rig.humanBones));
     prims.forEach((q, k) => {
@@ -124,7 +146,8 @@ test('the recipe kept in an item builds the same garment again', { skip: noSpec 
     assert.equal(doc.build.under, id === 'robe' ? 0.4 : 0);
     for (const k of ['length', 'sleeve', 'fit', 'flare', 'thickness', 'ruffle']) assert.ok(k in doc.build.values, k);
     const again = makeGarment(body(), doc.recipe, { under: doc.build.under });
-    const prims = restPositions(item.entries.get('model.glb'));
+    const stride = hasLining(recipe.look) ? 2 : 1; // a lining primitive follows each part's cloth
+    const prims = restPositions(item.entries.get('model.glb')).filter((_, i) => i % stride === 0);
     again.parts.forEach((part, k) => {
       for (let i = 0; i < part.position.length; i++) assert.ok(Math.abs(prims[k].raw[i] - part.position[i]) < 1e-6, `${id} part ${k}`);
     });
