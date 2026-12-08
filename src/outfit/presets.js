@@ -10,7 +10,7 @@ const look = (base, pattern, trim, extra = {}) => ({ colors: { base, pattern, tr
 export const PRESETS = Object.freeze({
   tshirt: { label: 'T-shirt', family: 'top', style: 'regular', values: { length: 0.72, sleeve: 0.32, fit: 0.35 }, look: look('#e9e5dc', '#c8553d', '#e9e5dc', { trimWidth: 0.008 }) },
   longsleeve: { label: 'Long sleeve', family: 'top', style: 'regular', values: { length: 0.75, sleeve: 1, fit: 0.3 }, look: look('#3d5a80', '#e0fbfc', '#293241') },
-  shirt: { label: 'Button-up shirt', family: 'top', style: 'regular', values: { length: 0.8, sleeve: 1, fit: 0.42, neckline: 'v', neckDepth: 0.22 }, look: { ...look('#dfe7f0', '#8aa6c8', '#c9d4e2'), placket: true } },
+  shirt: { label: 'Button-up shirt', family: 'top', style: 'regular', values: { length: 0.8, sleeve: 1, fit: 0.42, neckline: 'v', neckDepth: 0.22 }, look: { ...look('#dfe7f0', '#8aa6c8', '#c9d4e2'), closure: { type: 'buttons', color: '#c9d4e2' } } },
   tank: { label: 'Tank top', family: 'top', style: 'straps', values: { length: 0.7, fit: 0.2, neckline: 'scoop', neckDepth: 0.45 }, look: look('#f2f2f2', '#222222', '#f2f2f2', { trimWidth: 0.006 }) },
   crop: { label: 'Crop top', family: 'top', style: 'regular', values: { length: 0.12, sleeve: 0.3, fit: 0.15, neckline: 'scoop', neckDepth: 0.3 }, look: look('#ef8fa6', '#ffffff', '#d9667f') },
   hoodie: { label: 'Sweatshirt', family: 'top', style: 'loose', values: { length: 0.9, sleeve: 1, fit: 0.72, thickness: 0.7, neckDepth: 0.05 }, look: look('#2f8f83', '#f1e3c8', '#226b62', { trimWidth: 0.035 }) },

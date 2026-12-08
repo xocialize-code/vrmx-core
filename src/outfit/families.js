@@ -140,6 +140,35 @@ export const PATTERN_TYPES = Object.freeze(['none', 'stripes', 'plaid', 'dots', 
 export const PRINT_MODES = Object.freeze(['off', 'front', 'both']);
 export const SHADINGS = Object.freeze(['toon', 'soft']);
 
+/**
+ * A garment's edges by name. The builders give each part the distance in from each edge it has (`part.edges`), so
+ * paint can tell a collar from a cuff from a hem: `neck` (the neckline; an apron's bib top), `cuff` (a sleeve's end,
+ * an armhole, the top of a sock, a glove or a shoe), `hem` (the bottom; a hat's band), `front` (a front opening),
+ * `waist` (the top of a skirt or of trousers; a dress's waist seam), `side` (an apron's sides), `sole`.
+ */
+export const EDGES = Object.freeze(['neck', 'cuff', 'hem', 'front', 'waist', 'side', 'sole']);
+
+/** How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip. */
+export const CLOSURES = Object.freeze(['buttons', 'double', 'zip']);
+
+/** A belt's width, in metres. */
+export const BELT_WIDTH = Object.freeze({ min: 0.01, max: 0.08, default: 0.03 });
+
+/**
+ * The painted details each family takes (./bake.js draws them; a designer offers only these): a `closure` down the
+ * front, a `belt` at the waist, a `bow` at the collar. A family not named here takes none.
+ */
+export const DETAILS_OF = Object.freeze({
+  top: Object.freeze(['closure', 'belt', 'bow']),
+  outer: Object.freeze(['closure', 'belt']),
+  dress: Object.freeze(['closure', 'belt', 'bow']),
+  skirt: Object.freeze(['belt']),
+  legs: Object.freeze(['belt']),
+});
+
+/** The painted details a family takes, [] for none. */
+export const detailsOf = (family) => DETAILS_OF[family] ?? [];
+
 /** The values a family and style use, or null when either is unknown. */
 export function fieldsOf(family, styleName) {
   const f = FAMILIES[family];

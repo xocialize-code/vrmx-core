@@ -7,18 +7,29 @@
 // A texel within the look's trim width of a hem takes the trim colour. Texels no triangle covers take the colour of
 // the nearest one that does, so mipmaps never reach an unpainted colour.
 //
+// Details are painted the same way, placed by the part's frame (./build.js detailFrame): a closure down the front
+// (a button strip, two rows of buttons, a zip; along the edge of an open front), a belt with a buckle, a bow at the
+// collar. They are placed on the cloth's own rest shape (`restCloth`), not the skin's, so a strip is straight and a
+// belt level on the cloth as it hangs. A part that carries one is baked at half the texel, so a button is about ten
+// texels across.
+//
 // Same input, same bytes, in every engine: the bake uses only + − × ÷, sqrt, floor, min, max and integer hashes
 // (Math.sin, Math.pow and Math.hypot may differ in their last bit between JavaScript engines). The PNG is deflated
 // by fflate at a fixed level, as the zip writer is.
 //
 //   needsBake(look) → whether the look has anything a flat colour can't show
-//   bakePart(part, look, opts) → { width, height, rgb, uv, crop, ms }
+//   closureOf(look) → how the look closes its front ({ type, color }), or null
+//   bakePart(part, look, opts) → { width, height, rgb, uv, crop, texel, ms }
 //   encodePng(width, height, rgb) → PNG bytes
 
 import { zlibSync } from 'fflate';
+import { CLOSURES, BELT_WIDTH } from './families.js';
 
-/** The bake's version: a change to what it paints changes this, as the builder's version does for the shape. */
-export const OUTFIT_BAKE_VERSION = 1;
+/**
+ * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
+ * 2: closures (and a kept recipe's `placket`), belts and bows are painted.
+ */
+export const OUTFIT_BAKE_VERSION = 2;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt((h || '#808080').slice(i, i + 2), 16) / 255);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -109,13 +120,152 @@ function patternAt(type, scale, p, n, texel) {
   return m;
 }
 
-/** Whether a look shows anything a flat colour can't: a pattern, or trim bands of another colour. */
+/**
+ * How a look closes its front: its `closure` ({ type, color }), or, in a recipe kept from before closures had kinds,
+ * its `placket` (a button strip, the buttons in the trim colour). null for none.
+ */
+export function closureOf(look) {
+  const c = look?.closure;
+  if (c !== undefined) return c && CLOSURES.includes(c.type) ? c : null;
+  return look?.placket ? { type: 'buttons', color: look.colors?.trim } : null;
+}
+
+/**
+ * Whether a look shows anything a flat colour can't: a pattern, trim bands of another colour, or a painted detail (a
+ * closure, a belt, a bow).
+ */
 export function needsBake(look) {
   if (!look) return false;
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
+  if (closureOf(look) || look.belt || look.bow) return true;
   const c = look.colors || {};
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
+}
+
+// ---- painted details --------------------------------------------------------------------------------------------
+
+/** The texel a part with a small detail on it is baked at, half the usual one. */
+export const DETAIL_TEXEL = 0.00125;
+
+// how much of a texel a shape covers, from its signed distance inside the shape's edge (d) and the texel's size
+const cover = (d, tri) => clamp01(d / tri + 0.5);
+const mixInto = (col, c, sh, k) => { col[0] += (c[0] * sh - col[0]) * k; col[1] += (c[1] * sh - col[1]) * k; col[2] += (c[2] * sh - col[2]) * k; };
+const darken = (col, f, k) => { const m = 1 + (f - 1) * k; col[0] *= m; col[1] *= m; col[2] *= m; };
+
+// The details of a look that a part takes, with where they go on it (the part's frame, ./build.js detailFrame);
+// null when it takes none. trimW: the look's trim width, which the first and the last button keep clear of.
+function detailsOn(part, look, trimW) {
+  const f = part.frame;
+  if (!f) return null;
+  const P = part.restCloth || part.restPosition;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
+  const open = !!part.edges?.front;
+  const d = { open, fine: false };
+  const cl = closureOf(look);
+  if (cl && f.frontTop != null && f.frontBottom != null && hi > f.frontBottom && lo < f.frontTop) {
+    const two = cl.type === 'double';
+    const r = two ? 0.0065 : 0.006, pitch = two ? 0.08 : 0.075;
+    // the first button's middle: under the neckline's trim; on an open front, under where the lapels start
+    const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(0.028, trimW + r + 0.008);
+    const last = Math.floor((top - (f.frontBottom + trimW + r + 0.008)) / pitch);
+    // on an open front the buttons stand in from its edge, clear of the trim along it
+    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(0.022, trimW + r + 0.006) };
+    d.fine = true;
+  }
+  const b = look?.belt;
+  if (b && (f.beltY != null || f.beltTop != null)) {
+    const w = Math.min(BELT_WIDTH.max, Math.max(BELT_WIDTH.min, b.width ?? BELT_WIDTH.default));
+    const y = f.beltY ?? f.beltTop - 0.004 - w / 2;
+    if (hi > y - w / 2 - 0.004 && lo < y + w / 2 + 0.004) {
+      d.belt = { color: hex(b.color), buckle: b.buckle ? hex(b.buckle) : null, half: w / 2, y };
+      d.fine = true;
+    }
+  }
+  if (look?.bow && f.bowY != null && hi > f.bowY - 0.07 && lo < f.bowY + 0.022) {
+    d.bow = { color: hex(look.bow), y: f.bowY };
+    d.fine = true;
+  }
+  return d.closure || d.belt || d.bow ? d : null;
+}
+
+// one button of a column, its middle `dx` across from the texel; the buttons run down from c.top, c.pitch apart
+function paintButton(col, c, dx, y, tri) {
+  const k = Math.floor((c.top - y) / c.pitch + 0.5);
+  if (k < 0 || k > c.last) return;
+  const dy = y - (c.top - k * c.pitch);
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  // the cloth a little darker round it, then the button, darker toward its rim
+  darken(col, 0.8, cover(c.r + 0.0014 - dist, tri));
+  const k1 = cover(c.r - dist, tri);
+  if (k1 > 0) mixInto(col, c.color, 1 - 0.4 * step(c.r * 0.5, c.r, dist), k1);
+}
+
+// A closure on a texel at (x, y) of the rest shape, facing nz toward the front. On an open part, e is its distance in
+// from the edge of the opening and eg how fast that distance grows across the cloth there (the edge is measured on
+// the skin, and loose cloth is wider than the skin under it).
+function paintClosure(col, c, open, x, y, nz, e, eg, tri) {
+  if (y < c.y0 || y > c.y1 + 0.004) return;
+  const ax = Math.abs(x);
+  if (open) {
+    // along the edge of the opening: buttons on the wearer's left (both sides for two rows), a zip's teeth on both
+    if (e > c.inset + 0.02 || eg < 0.2) return;
+    if (c.type === 'zip') {
+      const k = cover((0.0034 - e) / eg, tri);
+      if (k > 0) mixInto(col, c.color, 0.78 + 0.22 * band((c.y1 - y) / 0.005, 0.5, tri / 0.005), k);
+    } else if (x > 0 || c.type === 'double') paintButton(col, c, (e - c.inset) / eg, y, tri);
+    return;
+  }
+  if (nz <= 0.25) return;
+  if (c.type === 'buttons') {
+    // the strip the buttons sit on: a little darker than the cloth, darker still at its two edges
+    const k = cover(0.016 - ax, tri);
+    if (k <= 0) return;
+    darken(col, 0.93 + (0.74 - 0.93) * cover(ax - 0.0135, tri), k);
+    paintButton(col, c, x, y, tri);
+  } else if (c.type === 'double') {
+    // the edge of the side that laps over, on the wearer's left, and a row of buttons on each side
+    darken(col, 0.74, cover(0.0012 - Math.abs(x - 0.058), tri));
+    if (ax < 0.032 + c.r + tri) paintButton(col, c, ax - 0.032, y, tri);
+  } else {
+    // a zip: its tape, its teeth in two tones, and the pull under the neckline
+    darken(col, 0.86, cover(0.0085 - ax, tri));
+    const k = cover(0.0032 - ax, tri);
+    if (k > 0) mixInto(col, c.color, 0.78 + 0.22 * band((c.y1 - y) / 0.005, 0.5, tri / 0.005), k);
+    const pull = cover(Math.min(0.0045 - ax, 0.011 - Math.abs(y - (c.y1 - 0.018))), tri);
+    if (pull > 0) mixInto(col, c.color, 0.9, pull);
+  }
+}
+
+// a belt round the part at b.y, with a buckle at the front where the front is closed
+function paintBelt(col, b, open, x, y, nz, tri) {
+  const dy = Math.abs(y - b.y);
+  const k = cover(b.half - dy, tri);
+  if (k > 0) mixInto(col, b.color, 0.78 + 0.22 * cover(b.half - 0.002 - dy, tri), k);
+  if (!b.buckle || open || nz <= 0.25) return;
+  const ax = Math.abs(x), hx = 0.018, hy = b.half + 0.004;
+  const outer = Math.min(hx - ax, hy - dy);
+  if (outer <= -tri) return;
+  // a frame, and the bar across it
+  const frame = cover(outer, tri) * (1 - cover(Math.min(hx - 0.0045 - ax, hy - 0.0045 - dy), tri));
+  const bar = cover(Math.min(0.0018 - dy, hx - ax, x + 0.004), tri);
+  mixInto(col, b.buckle, 1, Math.max(frame, bar));
+}
+
+// a ribbon bow, its knot at (0, w.y): a knot, two loops that widen away from it, and two tails
+function paintBow(col, w, x, y, nz, tri) {
+  if (nz <= 0.2) return;
+  const ax = Math.abs(x), by = y - w.y, aby = Math.abs(by);
+  if (ax > 0.052 || by > 0.024 || by < -0.072) return;
+  const knot = Math.min(0.009 - ax, 0.009 - aby);
+  const loops = Math.min(ax - 0.009, 0.05 - ax, Math.min(0.006 + (ax - 0.009) * 0.5, 0.022) - aby);
+  const tails = Math.min(-0.006 - by, by + 0.07, 0.008 - Math.abs(ax - 0.006 + by * 0.3));
+  const k = cover(Math.max(knot, loops, tails), tri);
+  if (k <= 0) return;
+  // the loops shade toward their ends; the knot is a little darker than the ribbon
+  const sh = knot >= loops && knot >= tails ? 0.86 : loops >= tails ? 0.82 + 0.18 * (1 - step(0.015, 0.05, ax)) : 0.94;
+  mixInto(col, w.color, sh, k);
 }
 
 const nextPow2 = (x) => { let p = 1; while (p < x) p *= 2; return p; };
@@ -152,9 +302,16 @@ function uvScale(part) {
  * → { width, height, rgb (Uint8Array, rows from v = 0), uv (Float32Array: the part's UVs in the texture), crop
  * ([u0, v0, u1, v1] of the part's own UVs), ms }
  */
-export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize = 32 } = {}) {
+export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 } = {}) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const { index: I, uv, restPosition: RP, restNormal: RN, trim } = part;
+  const trimW = look?.trimWidth ?? 0;
+  const details = detailsOn(part, look, trimW);
+  texel ||= details?.fine ? DETAIL_TEXEL : 0.0025;
+  const front = details?.closure && details.open ? part.edges.front : null;
+  const RC = part.restCloth || RP;
+  const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
+  const col = [0, 0, 0];
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
   for (let i = 0; i < uv.length; i += 2) {
     if (uv[i] < u0) u0 = uv[i]; if (uv[i] > u1) u1 = uv[i];
@@ -173,7 +330,6 @@ export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize =
   const base = hex(look?.colors?.base), pat = hex(look?.colors?.pattern), trm = hex(look?.colors?.trim);
   const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   const scale = look?.pattern?.scale || 1;
-  const trimW = look?.trimWidth ?? 0;
   const trimOn = trimW > 0 && look?.colors?.trim;
   // the texel's size on the cloth, for soft edges: the larger of its two sides
   const tex = Math.max(su / (W * cu), sv / (H * cv));
@@ -199,6 +355,18 @@ export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize =
       }
       tri = Math.sqrt(Math.max(jx, jy));
     }
+    // on an open front: how fast the distance from its edge grows across this triangle's cloth
+    let eg = 0;
+    if (front) {
+      const de1 = front[b] - front[a], de2 = front[c] - front[a];
+      let g11 = 0, g12 = 0, g22 = 0;
+      for (let k = 0; k < 3; k++) {
+        const d1 = RC[3 * b + k] - RC[3 * a + k], d2 = RC[3 * c + k] - RC[3 * a + k];
+        g11 += d1 * d1; g12 += d1 * d2; g22 += d2 * d2;
+      }
+      const dg = g11 * g22 - g12 * g12;
+      if (dg > 1e-18) eg = Math.sqrt(Math.max(0, (de1 * de1 * g22 - 2 * de1 * de2 * g12 + de2 * de2 * g11) / dg));
+    }
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx)));
     const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(H - 1, Math.floor(Math.max(ay, by, cy)));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -213,7 +381,7 @@ export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize =
       }
       const nl = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1;
       n[0] /= nl; n[1] /= nl; n[2] /= nl;
-      let col0, col1, col2;
+      let col0, col1, col2, cx0, cy0;
       if (type === 'camo') {
         const m = patternAt(type, scale, p, n, tri);
         const c = m < 0.25 ? base : m > 0.75 ? pat : camoMid;
@@ -222,10 +390,26 @@ export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize =
         const m = type === 'none' ? 0 : patternAt(type, scale, p, n, tri);
         col0 = base[0] + (pat[0] - base[0]) * m; col1 = base[1] + (pat[1] - base[1]) * m; col2 = base[2] + (pat[2] - base[2]) * m;
       }
+      if (closure && !zipOnEdge) {
+        // under the trim: the strip runs into the bands at the neckline and the hem
+        col[0] = col0; col[1] = col1; col[2] = col2;
+        cx0 = w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c]; cy0 = w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1];
+        paintClosure(col, closure, details.open, cx0, cy0, n[2], front ? w0 * front[a] + w1 * front[b] + w2 * front[c] : 0, eg, tri);
+        col0 = col[0]; col1 = col[1]; col2 = col[2];
+      }
       if (trimOn) {
         const tr = w0 * trim[a] + w1 * trim[b] + w2 * trim[c];
         const k = clamp01((trimW - tr) / tri + 0.5);
         col0 += (trm[0] - col0) * k; col1 += (trm[1] - col1) * k; col2 += (trm[2] - col2) * k;
+      }
+      if (details && (details.belt || details.bow || zipOnEdge)) {
+        // over the trim: a zip's teeth along an open front's edge, a belt across a waistband, a bow on the neckline's band
+        col[0] = col0; col[1] = col1; col[2] = col2;
+        cx0 = w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c]; cy0 = w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1];
+        if (zipOnEdge) paintClosure(col, closure, true, cx0, cy0, n[2], w0 * front[a] + w1 * front[b] + w2 * front[c], eg, tri);
+        if (details.belt) paintBelt(col, details.belt, details.open, cx0, cy0, n[2], tri);
+        if (details.bow) paintBow(col, details.bow, cx0, cy0, n[2], tri);
+        col0 = col[0]; col1 = col[1]; col2 = col[2];
       }
       const o = (y * W + x) * 3;
       rgb[o] = Math.round(clamp01(col0) * 255); rgb[o + 1] = Math.round(clamp01(col1) * 255); rgb[o + 2] = Math.round(clamp01(col2) * 255);
@@ -234,7 +418,7 @@ export function bakePart(part, look, { texel = 0.0025, maxSize = 1024, minSize =
   }
   fillEmpty(rgb, painted, W, H);
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  return { width: W, height: H, rgb, uv: out, crop: [u0, v0, u1, v1], ms: t1 - t0 };
+  return { width: W, height: H, rgb, uv: out, crop: [u0, v0, u1, v1], texel, ms: t1 - t0 };
 }
 
 // every unpainted texel takes the colour of the nearest painted one (breadth first, four neighbours)

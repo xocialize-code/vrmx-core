@@ -56,39 +56,52 @@ function clothOffsets(fam, st, v) {
   return { clear: 0.0028, ease: 0.002 + v.fit * 0.04, thick: t, passes: 2 + Math.round(v.fit * 9) };
 }
 
-// The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band; a
-// `trimOnly` field draws trim without cutting.
+// The neckline of an upper garment: the height it is cut at beside the neck, how far it dips at the front and the
+// back, and its half width. `frontY` is its lowest point, at the front centre.
+function necklineOf(v, L) {
+  const turtle = v.neckline === 'turtle';
+  const cutY = turtle ? L.neckBaseY + 0.055 : L.neckBaseY - 0.012;
+  const half = v.neckline === 'boat' ? 0.16 : v.neckline === 'v' ? 0.08 : 0.09;
+  const front = (turtle ? 0 : 0.03) + v.neckDepth * (v.neckline === 'boat' ? 0.05 : 0.17);
+  const back = 0.012 + v.neckDepth * 0.03;
+  return { cutY, half, front, back, frontY: cutY - front };
+}
+
+// where an upper garment's shell ends, a pair of trousers' or a skirt's top, and a skirt's hem
+const upperHemY = (fam, st, v, L) => (fam === 'dress' || st === 'robe' ? L.waistY - 0.035 : lerp(L.underbustY, L.crotchY + 0.035, v.length));
+const waistTopY = (v, L) => lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
+const skirtHemY = (v, L) => lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length);
+
+// The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band, each as
+// the edge it names (families.js EDGES); a `trimOnly` field draws trim without cutting. An armhole's field is in
+// region weight, not metres.
 function outline(fam, st, v, L) {
   const out = [];
   const onArm = (q) => clamp01((q.r.arm + q.r.hand) * 2);
   if (isUpper(fam)) {
-    const hemY = fam === 'dress' || st === 'robe' ? L.waistY - 0.035 : lerp(L.underbustY, L.crotchY + 0.035, v.length);
-    out.push({ hem: true, f: (q) => q.p[1] - hemY });
+    const hemY = upperHemY(fam, st, v, L);
+    out.push({ hem: true, edge: fam === 'dress' || st === 'robe' ? 'waist' : 'hem', f: (q) => q.p[1] - hemY });
     // the neckline, deeper at the front than the back; away from the neck it grows, so the arms (level with the
     // shoulders in the T-pose) are neither cut nor trimmed
-    const turtle = v.neckline === 'turtle';
-    const cutY = turtle ? L.neckBaseY + 0.055 : L.neckBaseY - 0.012;
-    const half = v.neckline === 'boat' ? 0.16 : v.neckline === 'v' ? 0.08 : 0.09;
-    const front = (turtle ? 0 : 0.03) + v.neckDepth * (v.neckline === 'boat' ? 0.05 : 0.17);
-    const back = 0.012 + v.neckDepth * 0.03;
+    const { cutY, half, front, back } = necklineOf(v, L);
     const across = (x) => (v.neckline === 'v' ? Math.max(0, 1 - Math.abs(x) / half) : Math.max(0, 1 - (x / half) ** 2));
     out.push({
-      hem: true,
+      hem: true, edge: 'neck',
       f: (q) => {
         const depth = lerp(back, front, ease(-0.02, 0.03, q.p[2] - L.neckZ));
         return cutY - depth * across(q.p[0]) - q.p[1] + Math.max(0, Math.abs(q.p[0]) - (half + 0.015)) * 3;
       },
     });
     if (st === 'straps' || v.sleeve <= 0.02) {
-      out.push({ hem: true, f: (q) => 0.42 - (q.r.arm + q.r.hand) });
-      if (st === 'straps') out.push({ hem: true, f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
+      out.push({ hem: true, edge: 'cuff', f: (q) => 0.42 - (q.r.arm + q.r.hand) });
+      if (st === 'straps') out.push({ hem: true, edge: 'neck', f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
     } else {
       const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
-      out.push({ hem: true, f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
+      out.push({ hem: true, edge: 'cuff', f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
     }
     if (fam === 'outer' && v.open > 0.02) {
       out.push({
-        hem: true,
+        hem: true, edge: 'front',
         f: (q) => {
           if (!(q.p[2] > L.hipsZ + 0.02)) return 1;
           return Math.abs(q.p[0]) - (0.004 + v.open * 0.02 + Math.max(0, q.p[1] - L.underbustY) * v.open * 0.7);
@@ -96,29 +109,53 @@ function outline(fam, st, v, L) {
       });
     }
   } else if (isLegs(fam)) {
-    const top = lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
+    const top = waistTopY(v, L);
     const hemY = lerp(L.crotchY - 0.05, L.ankleY - 0.02, v.length);
-    out.push({ hem: true, f: (q) => top - q.p[1] });
-    out.push({ hem: true, f: (q) => q.p[1] - hemY });
+    out.push({ hem: true, edge: 'waist', f: (q) => top - q.p[1] });
+    out.push({ hem: true, edge: 'hem', f: (q) => q.p[1] - hemY });
   } else if (fam === 'apron') {
     // the bib, a front panel from the waist to above the bust
     const top = L.underbustY + 0.075, bottom = L.waistY - 0.03;
-    out.push({ hem: true, f: (q) => top - q.p[1] });
+    out.push({ hem: true, edge: 'neck', f: (q) => top - q.p[1] });
     out.push({ hem: false, f: (q) => q.p[1] - bottom });
-    out.push({ hem: true, f: (q) => (0.052 + (top - q.p[1]) * 0.12) - Math.abs(q.p[0]) });
+    out.push({ hem: true, edge: 'side', f: (q) => (0.052 + (top - q.p[1]) * 0.12) - Math.abs(q.p[0]) });
     out.push({ hem: false, f: (q) => q.n[2] - 0.25 });
   } else if (fam === 'socks') {
     const top = lerp(L.ankleY + 0.05, L.crotchY - 0.07, v.length);
-    out.push({ hem: true, f: (q) => top - q.p[1] });
+    out.push({ hem: true, edge: 'cuff', f: (q) => top - q.p[1] });
   } else if (fam === 'footwear') {
     const top = st === 'boot' ? lerp(0.2, 0.46, v.length) : lerp(L.ankleY - 0.005, L.ankleY + 0.05, v.length);
-    out.push({ hem: true, f: (q) => top - q.p[1] });
-    out.push({ hem: true, trimOnly: true, f: (q) => (q.p[1] + 0.004) * 0.9 });
+    out.push({ hem: true, edge: 'cuff', f: (q) => top - q.p[1] });
+    out.push({ hem: true, edge: 'sole', trimOnly: true, f: (q) => (q.p[1] + 0.004) * 0.9 });
   } else if (fam === 'gloves') {
     const cut = L.wristX - 0.02 - v.length * 0.14;
-    out.push({ hem: true, f: (q) => Math.abs(q.p[0]) * onArm(q) - cut });
+    out.push({ hem: true, edge: 'cuff', f: (q) => Math.abs(q.p[0]) * onArm(q) - cut });
   }
   return out;
+}
+
+/**
+ * Where a garment's painted details go (./bake.js), on the body its rest shape is on: `frontTop` and `frontBottom`
+ * (a front closure's run, from the neckline's lowest point to the hem), `bowY` (a bow's knot, just under the
+ * neckline), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
+ * under, for a skirt or trousers), `lapelY` (where an outer layer's open front starts to widen). Only what the
+ * family takes is given.
+ */
+export function detailFrame(recipe, L) {
+  const fam = recipe.family, st = recipe.style, v = buildValues(recipe);
+  const frame = {};
+  if (isUpper(fam)) {
+    const frontY = necklineOf(v, L).frontY;
+    frame.frontTop = frontY;
+    frame.frontBottom = fam === 'dress' || st === 'robe' ? skirtHemY(v, L) : upperHemY(fam, st, v, L);
+    frame.beltY = L.waistY - 0.02;
+    // an open front widens above the underbust, as lapels do: buttons along it start there
+    if (fam === 'outer') frame.lapelY = L.underbustY;
+    else frame.bowY = frontY - 0.018;
+  } else if (isLegs(fam) || fam === 'skirt') {
+    frame.beltTop = waistTopY(v, L);
+  }
+  return frame;
 }
 
 // ---- the shell --------------------------------------------------------------------------------------------------
@@ -248,6 +285,12 @@ function growShell(body, fam, st, v, L, target = null) {
 
   const hems = fields.filter((f) => f.hem);
   const trim = V.map((q) => Math.min(1, ...hems.map((f) => f.f(q))));
+  // the same distance from each named edge on its own (the trim is the least of them)
+  const edges = {};
+  for (const name of new Set(hems.map((f) => f.edge))) {
+    const own = hems.filter((f) => f.edge === name);
+    edges[name] = V.map((q) => Math.min(1, ...own.map((f) => f.f(q))));
+  }
   // the skin it hides (every field more than 2 cm inside), by the body it was cut on
   const covered = new Uint8Array(body.count);
   for (let i = 0; i < body.count; i++) {
@@ -353,7 +396,7 @@ function growShell(body, fam, st, v, L, target = null) {
     }
   }
 
-  return { V, T, P, trim, covered };
+  return { V, T, P, trim, edges, covered };
 }
 
 // ---- the lathe --------------------------------------------------------------------------------------------------
@@ -411,7 +454,7 @@ export function skirtWeights(body, L, topY, y, side) {
   return all.filter((s) => s[0] !== undefined);
 }
 
-function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0 }) {
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side' }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
   const nR = 30, nA = 64;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
@@ -455,6 +498,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
         skin: skirtWeights(body, L, topY, ys[k], Math.cos(th)),
         uv: [a / nA, k / (nR - 1)],
         trim: Math.min(ys[k] - hemY, (topY - ys[k]) * 1.5, sideDist),
+        edges: { hem: ys[k] - hemY, waist: (topY - ys[k]) * 1.5, ...(to - from < 1 ? { [sides]: sideDist } : {}) },
       });
     }
   }
@@ -558,7 +602,7 @@ function pointedHat(body, v) {
 const toMeshSpace = (body) => (body.meshWorld ? invert(body.meshWorld) : null);
 
 function shellPart(body, sh, name) {
-  const { V, T, P, trim } = sh;
+  const { V, T, P, trim, edges } = sh;
   const N = V.map(() => [0, 0, 0]);
   for (const tri of T) {
     const [a, b, c] = tri.v;
@@ -570,7 +614,8 @@ function shellPart(body, sh, name) {
   for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   // one output vertex per (shell vertex, uv), so the atlas's seams survive
   const key = new Map();
-  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], index = [];
+  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], fc = [], index = [];
+  const ed = Object.fromEntries(Object.keys(edges).map((k) => [k, []]));
   for (const tri of T) for (let c = 0; c < 3; c++) {
     const i = tri.v[c], u = tri.uv[c];
     const k = `${i}_${u[0].toFixed(5)}_${u[1].toFixed(5)}`;
@@ -580,16 +625,21 @@ function shellPart(body, sh, name) {
       pos.push(...P[i]); nrm.push(...N[i]); uv.push(u[0], u[1]);
       const s = V[i].skin;
       for (let q = 0; q < 4; q++) { jn.push(s[q]?.[0] ?? 0); wt.push(s[q]?.[1] ?? 0); }
-      tr.push(trim[i]); fp.push(...V[i].p); fn.push(...V[i].n);
+      tr.push(trim[i]); fp.push(...V[i].p); fn.push(...V[i].n); fc.push(...P[i]);
+      for (const k in ed) ed[k].push(edges[k][i]);
     }
     index.push(id);
   }
-  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index });
+  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, index });
 }
 
 function lathePart(body, L, name) {
   const pos = [], uv = [], jn = [], wt = [], tr = [], index = [];
+  // a lathe that names no edges has one: its trim, measured from its hem (a hat's band)
+  const names = Object.keys(L.verts[0]?.edges ?? { hem: 0 });
+  const ed = Object.fromEntries(names.map((k) => [k, []]));
   for (const q of L.verts) {
+    for (const k of names) ed[k].push(q.edges ? q.edges[k] : q.trim);
     pos.push(...q.p); uv.push(q.uv[0], q.uv[1]);
     const s = q.skin.slice().sort((a, b) => b[1] - a[1]).slice(0, 4);
     const sum = s.reduce((t, x) => t + x[1], 0) || 1;
@@ -598,7 +648,7 @@ function lathePart(body, L, name) {
   }
   for (const t of L.tris) index.push(...t);
   const nrm = smoothNormals(pos, index);
-  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp: pos.slice(), fn: nrm.slice(), index });
+  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp: pos.slice(), fn: nrm.slice(), index });
 }
 
 // vertex normals as the sum of the faces round each vertex (each face's cross product, so larger faces count more)
@@ -615,7 +665,7 @@ function smoothNormals(pos, index) {
   return Array.from(n);
 }
 
-function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
+function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null, index }) {
   const m = toMeshSpace(body);
   if (m) {
     for (let i = 0; i < pos.length; i += 3) {
@@ -629,13 +679,18 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
     }
   }
   const count = pos.length / 3;
-  return {
+  const part = {
     name, count,
     position: Float32Array.from(pos), normal: Float32Array.from(nrm), uv: Float32Array.from(uv),
     joints: Uint16Array.from(jn), weights: Float32Array.from(wt), trim: Float32Array.from(tr),
+    edges: Object.fromEntries(Object.entries(ed).map(([k, a]) => [k, Float32Array.from(a)])),
     restPosition: Float32Array.from(fp), restNormal: Float32Array.from(fn),
+    // the cloth's own place at rest, before it is cleared over what is worn under it: a lathe's is its rest position
+    restCloth: fc ? Float32Array.from(fc) : null,
     index: count > 65535 ? Uint32Array.from(index) : Uint16Array.from(index),
   };
+  part.restCloth ||= part.restPosition;
+  return part;
 }
 
 // ---- the build --------------------------------------------------------------------------------------------------
@@ -643,8 +698,10 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
 /**
  * Build one garment. body: outfitBody's; recipe: a checked recipe. opts.under: how far the skirt or dress under an
  * apron or robe flares (0–1), so its panel clears it. → { parts: [{ name, count, position, normal, uv, joints
- * (the body skin's joint indices), weights, trim (distance into the cloth from a hem, for trim bands), restPosition,
- * restNormal, index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
+ * (the body skin's joint indices), weights, trim (distance into the cloth from a hem, for trim bands), edges ({ name:
+ * Float32Array }: the same distance from each edge the part has, families.js EDGES), frame (where its painted details
+ * go, detailFrame), restPosition, restNormal (the skin a shell vertex was grown from; a lathe's own place), restCloth
+ * (the cloth's own place at rest, in the body's space, before it is cleared over what is under it), index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
  * lathe-only garments), landmarks, cloth (its thickness value), cleared ({ moved, most }: how it was pushed out over
  * `inner`) }
  * opts.inner: the garments worn under it, as built ([makeGarment's results], ./layers.js wornOver says which): it is
@@ -670,7 +727,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   const L = target ? target.L : L0;
   body = target ? target.body : body;
   if (fam === 'skirt' || fam === 'dress') {
-    const topY = fam === 'dress' ? L.waistY - 0.005 : lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
+    const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
     parts.push(lathePart(body, sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle }), 'skirt'));
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it
@@ -678,11 +735,14 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   } else if (fam === 'outer' && st === 'robe') {
     // the robe's skirt, open at the front
     const gap = 0.025 + v.open * 0.05;
-    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0 }), 'skirt'));
+    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0, sides: 'front' }), 'skirt'));
   } else if (fam === 'headwear') {
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, make(body, v), 'hat'));
   }
   const cleared = inner.length ? clearInner(body, parts, inner, v.thickness, skinSurface(body)) : { moved: 0, most: 0 };
+  // where its painted details go, on the body its rest shape is on
+  const frame = Object.freeze(detailFrame(recipe, L));
+  for (const p of parts) p.frame = frame;
   return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }

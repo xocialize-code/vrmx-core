@@ -3,7 +3,8 @@
 // read. An item keeps the recipe it was made from (VRMXW W14).
 
 import { Validator } from '@cfworker/json-schema';
-import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, fieldsOf } from './families.js';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, fieldsOf } from './families.js';
+import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
 
 export const RECIPE_VERSION = 1;
@@ -23,7 +24,8 @@ function defaultLook() {
     pattern: { type: 'none', scale: 1, image: null },
     print: { image: null, mode: 'off', scale: 1 },
     shading: 'toon',
-    placket: false,
+    closure: null,
+    belt: null,
     bow: null,
   };
 }
@@ -95,8 +97,18 @@ const lookSchema = {
       properties: { image: { type: ['string', 'null'] }, mode: { enum: [...PRINT_MODES] }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 10 } },
     },
     shading: { enum: [...SHADINGS] },
-    placket: { type: 'boolean' },
-    bow: { type: ['string', 'null'], pattern: HEX },
+    closure: {
+      type: ['object', 'null'], required: ['type', 'color'], additionalProperties: false,
+      description: 'how the front closes, painted: a button strip, two rows of buttons or a zip, in this colour',
+      properties: { type: { enum: [...CLOSURES] }, color: { type: 'string', pattern: HEX } },
+    },
+    belt: {
+      type: ['object', 'null'], required: ['color', 'width'], additionalProperties: false,
+      description: 'a painted belt at the waist: its colour, its width in metres, and its buckle\'s colour (null for none)',
+      properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: BELT_WIDTH.min, maximum: BELT_WIDTH.max }, buckle: { type: ['string', 'null'], pattern: HEX } },
+    },
+    bow: { type: ['string', 'null'], pattern: HEX, description: 'a painted ribbon bow at the collar, in this colour' },
+    placket: { type: 'boolean', description: 'kept from before closures had kinds: a button strip in the trim colour, read when `closure` is absent' },
   },
 };
 
@@ -227,6 +239,6 @@ export function toLegacy(recipe) {
     colors: { ...l.colors }, trimWidth: l.trimWidth,
     pattern: { type: l.pattern.type, scale: l.pattern.scale ?? 1, imageId: l.pattern.image ?? null },
     print: { imageId: l.print.image ?? null, mode: l.print.mode, scale: l.print.scale ?? 1 },
-    style: l.shading === 'soft' ? 'realistic' : 'toon', placket: !!l.placket, bow: l.bow ?? null,
+    style: l.shading === 'soft' ? 'realistic' : 'toon', placket: closureOf(l)?.type === 'buttons', bow: l.bow ?? null,
   };
 }
