@@ -163,3 +163,39 @@ test('skin and cloth are compared in one space: an edited, taller body raised by
   assert.ok(Math.abs(he.share - hp.share) < 3, `${hp.share} % → ${he.share} %`);
   assert.equal(Object.keys(re.hidden.by).length, 2, 'the dress and the shoes both hide');
 });
+
+test('positions are read at the file\'s rest pose: cloth moved in its own space, its bind matrices moved back, hides the same', { skip: noSpec }, async () => {
+  const { b, ids } = await wearing([DRESS]);
+  const off = await drawAvatar(b, { spec: SPEC, hideSkin: false });
+  const on = await drawAvatar(b, { spec: SPEC });
+  const g = parseGlb(off.bytes);
+  const bin = g.bin.slice();
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const mats = new Set(on.hidden.items[0].materials);
+  const D = 0.1, skins = new Set(), done = new Set();
+  g.json.nodes.forEach((node) => {
+    if (node.mesh == null) return;
+    for (const p of g.json.meshes[node.mesh].primitives) {
+      if (!mats.has(p.material)) continue;
+      skins.add(node.skin);
+      const a = g.json.accessors[p.attributes.POSITION];
+      if (done.has(p.attributes.POSITION)) continue;
+      done.add(p.attributes.POSITION);
+      const v = g.json.bufferViews[a.bufferView], stride = v.byteStride || 12, at = (v.byteOffset || 0) + (a.byteOffset || 0);
+      for (let i = 0; i < a.count; i++) dv.setFloat32(at + i * stride, dv.getFloat32(at + i * stride, true) + D, true);
+      if (a.min) { a.min[0] += D; a.max[0] += D; }
+    }
+  });
+  // IBM' = IBM · T(−D): world · IBM' · (p + D) = world · IBM · p
+  for (const s of skins) {
+    const a = g.json.accessors[g.json.skins[s].inverseBindMatrices], v = g.json.bufferViews[a.bufferView], at = (v.byteOffset || 0) + (a.byteOffset || 0);
+    for (let j = 0; j < a.count; j++) {
+      const o = at + j * 64, m = (i) => dv.getFloat32(o + i * 4, true);
+      for (let r = 0; r < 3; r++) dv.setFloat32(o + (12 + r) * 4, m(12 + r) - D * m(r), true);
+    }
+  }
+  const moved = buildGlb(g.json, bin);
+  const r = hideSkin(moved, [{ id: ids[0], materials: [...mats] }], { of: 'a'.repeat(64) });
+  const share = (rep, json) => imageBy(rep, BODY, json).share;
+  assert.ok(Math.abs(share(r.report, g.json) - share(on.hidden, parseGlb(on.bytes).json)) < 0.05, `${share(on.hidden, parseGlb(on.bytes).json)} % → ${share(r.report, g.json)} %`);
+});
