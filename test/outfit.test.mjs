@@ -35,7 +35,7 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
     assert.equal(ITEM_TYPES[m.type].slot, m.slot, family);
     assert.ok(SLOTS.includes(m.slot));
   }
-  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['apron', 'headwear', 'legs']);
+  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['apron', 'headwear', 'legs', 'outer']);
 });
 
 test('all 21 presets make recipes that check clean, and the schema alone agrees', () => {
@@ -94,13 +94,16 @@ test('newRecipe lays changes over a preset; restyle keeps the shared values', ()
   assert.throws(() => restyle(r, 'robe'), /no style/);
 });
 
-test('the first generator\'s 21 kinds go to recipes and back without loss', () => {
+test('the first generator\'s 21 kinds go to recipes and back without loss, building by family and style', () => {
+  // the kind each family and style builds as; kinds built the same way share it
+  const builds = { tshirt: 'tshirt', longsleeve: 'tshirt', shirt: 'tshirt', crop: 'tshirt', tank: 'tank', hoodie: 'hoodie', jacket: 'jacket', robe: 'robe', dress: 'dress', apron: 'apron', pants: 'pants', shorts: 'pants', leggings: 'leggings', skirt: 'skirt', socks: 'socks', shoes: 'shoes', boots: 'boots', gloves: 'gloves', beanie: 'beanie', witchhat: 'witchhat', headband: 'headband' };
+  assert.deepEqual(Object.keys(builds).sort(), [...PRESET_IDS].sort());
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const kind of PRESET_IDS) {
     for (let n = 0; n < 5; n++) {
       // a garment as the first generator holds it: every value at the top level, its kind's own randomised
-      const g = toLegacy(newRecipe(kind));
+      const g = { ...toLegacy(newRecipe(kind)), kind };
       for (const k of fieldsOf(LEGACY_KINDS[kind].family, LEGACY_KINDS[kind].style)) {
         const f = FIELDS[k];
         g[k] = f.type === 'enum' ? f.values[Math.floor(rnd() * f.values.length)] : f.type === 'integer' ? 2 * Math.floor(rnd() * 13) : Math.round(rnd() * 1000) / 1000;
@@ -109,11 +112,12 @@ test('the first generator\'s 21 kinds go to recipes and back without loss', () =
       g.pattern = { type: 'dots', scale: 1.5, imageId: null };
       const r = fromLegacy(g);
       assert.deepEqual(checkRecipe(r), [], kind);
-      assert.deepEqual(toLegacy(r), g, kind);
+      assert.equal(r.preset, kind);
+      // shorts never flare in the first generator; as trousers they say so with flare 0
+      assert.deepEqual(toLegacy(r), { ...g, kind: builds[kind], ...(kind === 'shorts' ? { flare: 0 } : {}) }, kind);
     }
-    assert.equal(toLegacy(newRecipe(kind)).kind, kind);
+    assert.equal(toLegacy(newRecipe(kind)).kind, builds[kind]);
   }
-  // a recipe from a family builds as its style's first kind
   assert.equal(toLegacy(newRecipe('legs')).kind, 'pants');
   assert.equal(toLegacy(restyle(newRecipe('shorts'), 'leggings')).kind, 'leggings');
   assert.equal(toLegacy(newRecipe('headwear', { style: 'witchHat' })).kind, 'witchhat');
@@ -129,8 +133,9 @@ test('outfit landmarks from Spec\'s joints are the ones the first generator meas
 });
 
 test('a recipe\'s hem height matches the hem measured on step 2\'s meshes', () => {
-  // Shell garments: within 8 mm, but loose tops and jackets, whose ease lowers the hem (up to 19 mm). The lathe's
-  // hem below the knee lands up to 66 mm lower on the built mesh than its own formula; that is the builder's (slice 2).
+  // Shell garments: within 8 mm, but loose tops and jackets, whose ease lowers the hem (up to 19 mm). A lathe hem
+  // below the knee was measured up to 66 mm lower than the formula; where that comes from (the sweep, or the posed
+  // measurement) is not yet located, so lathe lengths below the knee are not verified here.
   let shell = 0, lathe = 0;
   for (const r of TRUTH.renders) {
     for (const g of r.garments) {
@@ -208,6 +213,7 @@ test('a reader\'s answer becomes recipes, with evidence saying how far to trust 
   assert.deepEqual(top.evidence['values.sleeve'], { from: 'reader', how: 'guess', said: 'short' });
   assert.deepEqual(top.evidence['values.neckline'], { from: 'reader', how: 'guess', said: 'crew' });
   assert.deepEqual(top.evidence['look.colors.base'], { from: 'reader', how: 'bin', said: 'orange' });
+  assert.deepEqual(top.evidence.style, { from: 'reader', how: 'guess', said: 'tshirt' });
   assert.equal(lengthBin(hemHeight(legs)), 'below knee');
   assert.equal(hat.values.length, PRESETS.beanie.values.length); // n/a keeps the preset
   assert.equal(hat.evidence['values.length'], undefined);
@@ -230,6 +236,12 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   assert.deepEqual(bare.recipes.map((r) => [r.family, r.style]), [['top', 'straps'], ['skirt', 'basic']]);
   assert.deepEqual(codes(bare.findings), ['outfit.reading.repeat', 'outfit.reading.wrong-shape']);
   assert.equal(lengthBin(hemHeight(bare.recipes[1])), 'knee');
+  // "above waist" is not trusted for a top (most hip-length tops were read so in step 2): the preset's length stays
+  const above = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }, { kind: 'crop', color: 'pink', length: 'above waist' }] });
+  assert.equal(above.recipes[0].values.length, PRESETS.shirt.values.length);
+  assert.deepEqual(above.recipes[0].evidence['values.length'], { from: 'preset', how: 'guess', said: 'above waist' });
+  assert.equal(lengthBin(hemHeight(above.recipes[1])), 'above waist');
+  assert.ok(above.findings.every((f) => f.code === 'outfit.reading.length-kept'));
 
   // wrappers, one garment each
   const wrapped = fromReading({ garments: [{ garments: [{ kind: 'boots', color: 'brown', length: 'knee' }] }] });

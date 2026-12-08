@@ -19,7 +19,7 @@ export const PRESETS = Object.freeze({
   dress: { label: 'Dress', family: 'dress', style: 'basic', values: { length: 0.62, sleeve: 0.18, fit: 0.2, neckline: 'scoop', neckDepth: 0.35, flare: 0.45 }, look: look('#b23a48', '#fcd5ce', '#7a1f2b', { trimWidth: 0.01 }) },
   apron: { label: 'Apron', family: 'apron', style: 'basic', values: { length: 0.22, ruffle: 0.7, thickness: 0.2 }, look: look('#f8f6f1', '#ffffff', '#f8f6f1', { trimWidth: 0.006 }) },
   pants: { label: 'Trousers', family: 'legs', style: 'trousers', values: { length: 1, fit: 0.35, rise: 0.55, flare: 0.05 }, look: look('#2c4a6e', '#9fb3c8', '#1e3550', { pattern: 'denim', trimWidth: 0.01 }) },
-  shorts: { label: 'Shorts', family: 'legs', style: 'trousers', values: { length: 0.18, fit: 0.4, rise: 0.5 }, look: look('#c2b280', '#8a7a50', '#a39265') },
+  shorts: { label: 'Shorts', family: 'legs', style: 'trousers', values: { length: 0.18, fit: 0.4, rise: 0.5, flare: 0 }, look: look('#c2b280', '#8a7a50', '#a39265') },
   leggings: { label: 'Leggings or tights', family: 'legs', style: 'leggings', values: { length: 0.97, fit: 0, rise: 0.75, thickness: 0.05 }, look: look('#1d1d24', '#444444', '#1d1d24', { trimWidth: 0 }) },
   skirt: { label: 'Skirt', family: 'skirt', style: 'basic', values: { length: 0.42, rise: 0.6, flare: 0.4, pleats: 0 }, look: look('#3a3f58', '#c9b37e', '#2a2e40', { pattern: 'plaid' }) },
   socks: { label: 'Socks', family: 'socks', style: 'basic', values: { length: 0.3, thickness: 0.05 }, look: look('#f4f1ea', '#c8553d', '#c8553d') },

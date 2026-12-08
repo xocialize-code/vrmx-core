@@ -107,13 +107,14 @@ export const FAMILIES = Object.freeze({
 export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES));
 
 /**
- * How a family would be written as a VRMX-W item (its type, VRMXW §6) and worn (its slot, VRMXA §7.2). Three are
+ * How a family would be written as a VRMX-W item (its type, VRMXW §6) and worn (its slot, VRMXA §7.2). Four are
  * open and block export, not the recipe: legs and skirt share `bottoms`, so leggings can't go under a skirt; an apron
- * has no type; VRMX-W pins a hat to the head, where the builders skin headwear.
+ * has no type; VRMX-W pins a hat to the head, where the builders skin headwear; VRMX-A puts jackets in `tops` and
+ * robes in `onepiece`, not in `outer`.
  */
 export const ITEM_TYPE_OF = Object.freeze({
   top: { type: 'top', slot: 'tops' },
-  outer: { type: 'coat', slot: 'outer' },
+  outer: { type: 'coat', slot: 'outer', open: 'VRMX-A §7.2 puts jackets in tops and robes in onepiece' },
   dress: { type: 'dress', slot: 'onepiece' },
   apron: { type: null, slot: null, open: 'no item type for an apron' },
   skirt: { type: 'skirt', slot: 'bottoms' },

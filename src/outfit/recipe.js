@@ -189,10 +189,14 @@ export const LEGACY_KINDS = Object.freeze(Object.fromEntries(Object.entries(PRES
 const CANONICAL = {};
 for (const [id, p] of Object.entries(PRESETS)) CANONICAL[`${p.family}/${p.style}`] ??= id;
 
-/** A garment of the first generator (its kind, its values at the top level, its look) → a recipe. */
+/**
+ * A garment of the first generator (its kind, its values at the top level, its look) → a recipe. Its shorts never
+ * flare, so a recipe from them has no flare: the recipe's values alone say how it builds.
+ */
 export function fromLegacy(g) {
   const k = LEGACY_KINDS[g.kind];
   if (!k) throw new Error(`no kind "${g.kind}"`);
+  const given = g.kind === 'shorts' ? { ...g, flare: 0 } : g;
   const look = {
     colors: { ...g.colors },
     trimWidth: g.trimWidth ?? 0.012,
@@ -204,18 +208,17 @@ export function fromLegacy(g) {
   };
   return {
     version: RECIPE_VERSION, family: k.family, style: k.style, preset: g.kind, name: g.name ?? PRESETS[g.kind].label,
-    values: valuesFor(k.family, k.style, g), look, evidence: {},
+    values: valuesFor(k.family, k.style, given), look, evidence: {},
   };
 }
 
 /**
- * A recipe → a garment of the first generator: the kind it builds as (its preset when that is one of the old kinds
- * in the same family and style, else the style's first), its values at the top level with every unused value at
- * its default, and its look.
+ * A recipe → a garment of the first generator: the kind its family and style build as (the style's first kind;
+ * the preset never chooses the build), its values at the top level with every unused value at its default, and its
+ * look.
  */
 export function toLegacy(recipe) {
-  const p = PRESETS[recipe.preset];
-  const kind = p && p.family === recipe.family && p.style === recipe.style ? recipe.preset : CANONICAL[`${recipe.family}/${recipe.style}`];
+  const kind = CANONICAL[`${recipe.family}/${recipe.style}`];
   const values = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));
   Object.assign(values, recipe.values);
   const l = recipe.look;

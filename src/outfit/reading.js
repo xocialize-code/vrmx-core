@@ -11,6 +11,13 @@ import { PRESETS, COLOUR_NAMES } from './presets.js';
 import { newRecipe, checkRecipe } from './recipe.js';
 import { SPEC_LANDMARKS, LENGTH_BINS, SLEEVE_BINS, binHeight, lengthForHeight, sleeveForBin } from './levels.js';
 
+/**
+ * Length bins not written into a family's length, because the reader gives them wrongly more often than not.
+ * Measured in step 2 (OUTFIT-PLAN §9): Mage-VL called 14 of 21 hip-length tops "above waist", which would make them
+ * crop tops. A crop top read as such takes its own preset's length.
+ */
+export const UNTRUSTED_BINS = Object.freeze({ top: Object.freeze(['above waist']) });
+
 /** The triggers a reading can raise. */
 export const READING_TRIGGERS = Object.freeze(['no-json', 'wrong-shape', 'out-of-vocabulary']);
 
@@ -87,7 +94,8 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
 
     const r = newRecipe(preset ?? family);
     r.evidence.family = { from: 'reader', how: 'exact', said: g.kind };
-    if (preset) r.evidence.style = { from: 'reader', how: 'exact', said: g.kind };
+    // the style comes from the exact garment name, which the reader gets less often than the family (§9: 75 against 97 of 110)
+    if (preset) r.evidence.style = { from: 'reader', how: 'guess', said: g.kind };
     const fields = fieldsOf(r.family, r.style);
 
     if (colour && COLOUR_NAMES[colour]) {
@@ -101,7 +109,11 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     } else if (pattern) note('outfit.reading.pattern', `"${g.pattern}" is not a pattern the recipe knows; the preset's was kept`, `${where}/pattern`);
 
     const length = norm(g.length);
-    if (fields.includes('length') && LENGTH_BINS.includes(length)) {
+    if (fields.includes('length') && UNTRUSTED_BINS[r.family]?.includes(length)) {
+      // kept as what the reader said, with the preset's length
+      r.evidence['values.length'] = { from: 'preset', how: 'guess', said: length };
+      note('outfit.reading.length-kept', `"${length}" is not trusted for a ${r.family}; the preset's length was kept`, `${where}/length`);
+    } else if (fields.includes('length') && LENGTH_BINS.includes(length)) {
       const v = lengthForHeight(r.family, r.style, binHeight(length, landmarks), landmarks);
       if (v !== null) {
         r.values.length = Math.round(v * 1000) / 1000;

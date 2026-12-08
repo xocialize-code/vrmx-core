@@ -10,4 +10,4 @@ export {
   outfitLandmarks, SPEC_LANDMARKS, lengthSpan, measuresTop, hemHeight, lengthForHeight, LENGTH_BINS, lengthBin, binHeight,
   sleeveEnd, sleeveForEnd, SLEEVE_BINS, sleeveBin, sleeveForBin,
 } from './levels.js';
-export { READING_TRIGGERS, replyJson, fromReading } from './reading.js';
+export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
