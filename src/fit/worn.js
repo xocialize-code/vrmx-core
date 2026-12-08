@@ -437,18 +437,26 @@ function recipeContext(specModel, json, sk) {
   }
   if (body.meshWorld) return { ok: false, refused: 'Spec\'s body mesh is not in bind space' };
   for (const n of body.skinJoints) if ((json.nodes[n]?.name ?? null) !== (specModel.json.nodes[n]?.name ?? null)) return { ok: false, refused: 'the merged model does not keep Spec\'s nodes' };
-  if (sk.identity) return { ok: true, body, on: null };
+  if (sk.identity) return { ok: true, body, on: null, memo: null };
   const joints = {};
   for (const [bone, node] of Object.entries(sk.humanBones || {})) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
-  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }) };
+  // the garments built on this body in this fit, so one worn over by another is built once (buildOutfit's memo)
+  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map() };
 }
 
 // a recipe document's garment, built on `body` (cut there) and, with `on`, grown on that body: as outfit/item.js
 // rebuildFromDocument, over what it was built over
-function buildRecipe(body, doc, on) {
+function buildRecipe(body, doc, on, memo = null) {
   const over = doc.build?.over || [];
-  if (!over.length) return makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0, on });
-  return buildOutfit(body, [...over, doc.recipe], { on }).at(-1);
+  if (!over.length) {
+    const key = memo ? JSON.stringify([doc.recipe, doc.build?.under ?? 0, []]) : null;
+    const had = memo?.get(key);
+    if (had) return had;
+    const g = makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0, on });
+    if (memo) memo.set(key, g);
+    return g;
+  }
+  return buildOutfit(body, [...over, doc.recipe], { on, memo }).at(-1);
 }
 
 const close = (a, b, tol) => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > tol) return false; return true; };
@@ -498,7 +506,7 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   if (frame.refused) return frame.refused;
   let built = frame.built;
   if (!sk.identity) {
-    try { built = buildRecipe(ctx.body, it.recipe, ctx.on); } catch (e) { return `its recipe does not build on this body: ${e.message}`; }
+    try { built = buildRecipe(ctx.body, it.recipe, ctx.on, ctx.memo); } catch (e) { return `its recipe does not build on this body: ${e.message}`; }
     if (built.parts.length !== frame.built.parts.length || built.parts.some((p, k) => p.count !== frame.built.parts[k].count)) return 'its recipe builds another mesh on this body';
   }
   const n = g.n;

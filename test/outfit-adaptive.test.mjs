@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseGlb } from '../src/index.js';
+import { parseGlb, readAccessor } from '../src/index.js';
 import { addItem, putOn, wornPieces, mergeWorn, drawAvatar } from '../src/closet/index.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
@@ -77,9 +77,8 @@ test('fitWorn: on Spec a recipe item is fitted by its recipe and left as it is',
   const r = fit(o, {});
   assert.deepEqual(r.items.map((x) => x.method), ['recipe', 'recipe']);
   for (const [acc, e] of r.accessors) {
-    const before = parseGlb(mergeWorn(SPEC, await wornPieces(o.b)));
     assert.ok(e.skin, 'it carries the body\'s weights');
-    assert.equal(e.pos.length, before.json.accessors[acc].count * 3);
+    assert.deepEqual(e.pos, readAccessor(o.merged.json, o.merged.bin, acc), 'the positions are the item\'s own');
   }
 });
 
