@@ -343,7 +343,7 @@ test('the bake: the shade of the folds is painted, the same bytes each time; a f
     hashes.push(pngHash(b));
   }
   t.diagnostic(`bakes: ${hashes.join(' ')}`);
-  // pinned: a browser's page paints these bytes too (no sine in the bake itself; ./bake.js)
+  // pinned: a browser's page and the Mac app's paint these bytes too (2026-12-08; no sine in the bake itself, ./bake.js)
   assert.deepEqual(hashes, ['7b07b4de6007084c', '9f41e4ae53cfd776']);
   // without the mark a part's look carries (partLook), nothing is shaded: a skirt's own cloth has no folds painted
   const flatLook = { ...looks[2], trimAt: [] };
