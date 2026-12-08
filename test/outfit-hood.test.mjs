@@ -346,7 +346,7 @@ test('the bake: a lined hood shows the lining inside its rim, the same bytes eac
   assert.equal(share(0.02, HOOD_LIP - 0.12, own), 0);
   assert.equal(pngHash(bakePart(g.parts[k], looks[k])), pngHash(b), 'the same bytes again');
   t.diagnostic(`bake: ${pngHash(b)}`);
-  // pinned: a browser's page paints these bytes too (2026-12-08; no sine in the bake itself, ./bake.js)
+  // pinned: a browser's page and the Mac app's paint these bytes too (2026-12-08; no sine in the bake itself, ./bake.js)
   assert.equal(pngHash(b), '785789c78f46a632');
   // an unlined hood has no inside painted: with the same trim it is its colour and the trim, nothing else
   const unlined = partLook({ ...r.look, colors: { ...r.look.colors, lining: null } }, 'hood');
