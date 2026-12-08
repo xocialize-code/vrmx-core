@@ -191,12 +191,12 @@ export function recipeDocument(recipe, { under = 0, over = [] } = {}) {
 
 /**
  * Builds again the garment an outfit item's recipe document describes: over what it was worn over, with the same
- * under-garment flare. → makeGarment's result
+ * under-garment flare. opts.on: build it on that body, cut as on `body` (makeGarment's `on`). → makeGarment's result
  */
-export function rebuildFromDocument(body, doc) {
+export function rebuildFromDocument(body, doc, { on = null } = {}) {
   const over = doc.build?.over || [];
-  if (!over.length) return makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0 });
-  return buildOutfit(body, [...over, doc.recipe]).at(-1);
+  if (!over.length) return makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0, on });
+  return buildOutfit(body, [...over, doc.recipe], { on }).at(-1);
 }
 
 /**

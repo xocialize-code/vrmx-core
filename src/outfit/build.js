@@ -123,17 +123,23 @@ function outline(fam, st, v, L) {
 
 // ---- the shell --------------------------------------------------------------------------------------------------
 
-// a building vertex from body vertex i: place, welded normal, weights, region weights
-function fromBody(body, i) {
+// a building vertex from body vertex i: place, welded normal, weights, region weights; with a target body (the same
+// mesh reshaped, ./body.js shapedOutfitBody), also its place and normal there (tp, tn), which the cut carries along
+function fromBody(body, i, target = null) {
   const R = BODY_REGIONS.length, w = body.weldOf[i];
   const r = {};
   for (let k = 0; k < R; k++) r[BODY_REGIONS[k]] = body.regionW[i * R + k];
-  return {
+  const q = {
     p: [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]],
     n: [body.weldNormal[w * 3], body.weldNormal[w * 3 + 1], body.weldNormal[w * 3 + 2]],
     skin: body.skin[i].map((s) => s.slice()),
     r,
   };
+  if (target) {
+    q.tp = [target.pos[i * 3], target.pos[i * 3 + 1], target.pos[i * 3 + 2]];
+    q.tn = [target.weldNormal[w * 3], target.weldNormal[w * 3 + 1], target.weldNormal[w * 3 + 2]];
+  }
+  return q;
 }
 
 // a vertex part way (t) from A to B: weights merged (the four largest, renormalised), everything else interpolated
@@ -148,7 +154,14 @@ function between(A, B, t) {
   for (const k in A.r) r[k] = lerp(A.r[k], B.r[k], t);
   const n = [lerp(A.n[0], B.n[0], t), lerp(A.n[1], B.n[1], t), lerp(A.n[2], B.n[2], t)];
   const l = Math.hypot(n[0], n[1], n[2]) || 1;
-  return { p: [lerp(A.p[0], B.p[0], t), lerp(A.p[1], B.p[1], t), lerp(A.p[2], B.p[2], t)], n: [n[0] / l, n[1] / l, n[2] / l], skin, r };
+  const q = { p: [lerp(A.p[0], B.p[0], t), lerp(A.p[1], B.p[1], t), lerp(A.p[2], B.p[2], t)], n: [n[0] / l, n[1] / l, n[2] / l], skin, r };
+  if (A.tp) {
+    const m = [lerp(A.tn[0], B.tn[0], t), lerp(A.tn[1], B.tn[1], t), lerp(A.tn[2], B.tn[2], t)];
+    const k = Math.hypot(m[0], m[1], m[2]) || 1;
+    q.tp = [lerp(A.tp[0], B.tp[0], t), lerp(A.tp[1], B.tp[1], t), lerp(A.tp[2], B.tp[2], t)];
+    q.tn = [m[0] / k, m[1] / k, m[2] / k];
+  }
+  return q;
 }
 
 // Keep the part of the mesh where f >= 0. Triangles half in are split at the zero crossing; each new vertex is
@@ -205,14 +218,17 @@ const skinSurface = (body) => {
   return s;
 };
 
-function growShell(body, fam, st, v, L) {
+// The shell: cut out of `body` by the outline's fields, then grown out. With a target ({ body, L }: the same mesh
+// reshaped, and its landmarks), the cut is still made on `body` (so the garment keeps its vertices, triangles, UVs,
+// weights and trim) and the growing (push out, relax, keep outside the skin) is done on the target's surface.
+function growShell(body, fam, st, v, L, target = null) {
   const fields = outline(fam, st, v, L);
   const verts = [], seen = new Map(), tris = [];
   const R = BODY_REGIONS.length, HEAD = BODY_REGIONS.indexOf('head');
   const take = (i) => {
     const w = body.weldOf[i];
     let id = seen.get(w);
-    if (id === undefined) { id = verts.length; verts.push(fromBody(body, i)); seen.set(w, id); }
+    if (id === undefined) { id = verts.length; verts.push(fromBody(body, i, target?.body)); seen.set(w, id); }
     return id;
   };
   const idx = body.index;
@@ -232,6 +248,17 @@ function growShell(body, fam, st, v, L) {
 
   const hems = fields.filter((f) => f.hem);
   const trim = V.map((q) => Math.min(1, ...hems.map((f) => f.f(q))));
+  // the skin it hides (every field more than 2 cm inside), by the body it was cut on
+  const covered = new Uint8Array(body.count);
+  for (let i = 0; i < body.count; i++) {
+    const q = fromBody(body, i);
+    covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
+  }
+  if (target) {
+    // from here on, the target: each vertex where the cut put it on the reshaped body
+    for (const q of V) { q.p = q.tp; q.n = q.tn; delete q.tp; delete q.tn; }
+    body = target.body; L = target.L;
+  }
 
   // neighbours, and the open boundary (edges used once)
   const nb = V.map(() => new Set());
@@ -326,12 +353,6 @@ function growShell(body, fam, st, v, L) {
     }
   }
 
-  // the skin it hides (every field more than 2 cm inside)
-  const covered = new Uint8Array(body.count);
-  for (let i = 0; i < body.count; i++) {
-    const q = fromBody(body, i);
-    covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
-  }
   return { V, T, P, trim, covered };
 }
 
@@ -628,19 +649,26 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
  * `inner`) }
  * opts.inner: the garments worn under it, as built ([makeGarment's results], ./layers.js wornOver says which): it is
  * pushed out to clear their cloth (./clear.js).
+ * opts.on: another body to build it on, the same mesh reshaped (./body.js shapedOutfitBody): the garment is cut where
+ * it is cut on `body`, so it keeps the vertices, triangles, UVs and weights it has there, and is grown, swept and
+ * cleared on `on` (an adaptive recipe, FITTING.md §5.8). Its parts and covered mask are then `on`'s.
  */
-export function makeGarment(body, recipe, { under = 0, inner = [] } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [], on = null } = {}) {
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
   const v = buildValues(recipe);
-  const L = outfitLandmarks(body.joints);
+  const L0 = outfitLandmarks(body.joints);
+  const target = on && on !== body ? { body: on, L: outfitLandmarks(on.joints) } : null;
   const parts = [];
   let covered = null;
   if (spec.builder.includes('shell')) {
-    const sh = growShell(body, fam, st, v, L);
+    const sh = growShell(body, fam, st, v, L0, target);
     if (sh) { parts.push(shellPart(body, sh, 'shell')); covered = sh.covered; }
   }
+  // the lathes, and everything after the cut, on the body it is built on
+  const L = target ? target.L : L0;
+  body = target ? target.body : body;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
     parts.push(lathePart(body, sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle }), 'skirt'));

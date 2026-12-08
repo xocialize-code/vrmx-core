@@ -11,7 +11,7 @@ export {
   sleeveEnd, sleeveForEnd, SLEEVE_BINS, sleeveBin, sleeveForBin,
 } from './levels.js';
 export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
-export { outfitBody, regionWeight, BODY_REGIONS } from './body.js';
+export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body.js';
 export { makeGarment, buildValues, skirtWeights, OUTFIT_BUILDER_VERSION } from './build.js';
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, garmentModel, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
 export { underOf, wornOver, buildOrder, buildOutfit } from './layers.js';

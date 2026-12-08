@@ -14,17 +14,17 @@ const r4 = (v) => (Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null);
  * json, bin: the merged model; items: [{ id, manifest, fitting }]; edits: { body, bones, lift };
  * opts: { spec, cache, covered (from an earlier call, reused), pose (null, or { humanoid bone: z radians }, e.g.
  * RELAXED_POSE: skin through cloth also in that pose, with the body's weights and with the item's own), weights
- * (false: the items keep their own weights, fitWorn) }.
+ * (false: the items keep their own weights, fitWorn), specModel (Spec's glTF: items with a recipe are rebuilt, fitWorn) }.
  * → { identity, ms, msMeasure, estimated, refused, items: [{ id, name, method, rule, ms, vertices, pushed,
  *     through, throughBones, uncovered, easeRms, hemsMm, hemsDs, warnings, refused?, posedThrough?, posedThroughOwn? }], covered }
  */
-export function checkWorn(json, bin, items, edits, { spec, cache = new Map(), covered = null, pose = null, weights = true } = {}) {
+export function checkWorn(json, bin, items, edits, { spec, cache = new Map(), covered = null, pose = null, weights = true, specModel = null } = {}) {
   // what each item covers on Spec (its own skin, before any edit)
   if (!covered) {
-    const base = fitWorn(json, bin, items, {}, { spec, cache });
+    const base = fitWorn(json, bin, items, {}, { spec, cache, specModel });
     covered = new Map(base.items.filter((x) => x.fitted).map((x) => [x.id, skinCover(spec, [surf(x.fitted.pos, x.fitted.tris)])]));
   }
-  const r = fitWorn(json, bin, items, edits, { spec, cache, checks: true, verdict: true, weights });
+  const r = fitWorn(json, bin, items, edits, { spec, cache, checks: true, verdict: true, weights, specModel });
   const name = (id) => items.find((i) => i.id === id)?.manifest?.name || id;
   const posed = pose ? posedWorn(json, r, spec, { pose, covered }) : null;
   const out = {
@@ -76,11 +76,11 @@ export function posedWorn(json, result, spec, { pose = RELAXED_POSE, covered } =
  * Every Body slider at −1 and +1 (FITTING.md §8), with the worst of each figure per item; with `pose`, skin
  * through in that pose too (posedWorn). → { rows, worst }
  */
-export function sweepWorn(json, bin, items, { spec, cache = new Map(), bones = {}, pose = null, weights = true } = {}) {
+export function sweepWorn(json, bin, items, { spec, cache = new Map(), bones = {}, pose = null, weights = true, specModel = null } = {}) {
   let covered = null;
   const rows = [];
   for (const key of Object.keys(BODY_SLIDERS)) for (const v of [-1, 1]) {
-    const c = checkWorn(json, bin, items, { body: { [key]: v }, bones }, { spec, cache, covered, pose, weights });
+    const c = checkWorn(json, bin, items, { body: { [key]: v }, bones }, { spec, cache, covered, pose, weights, specModel });
     covered = c.covered;
     rows.push({ slider: key, value: v, items: c.items.filter((x) => x.through != null).map(({ id, name, through, throughBones, uncovered, easeRms, hemsMm, ms, pushed, posedThrough, posedThroughOwn }) => ({ id, name, through, throughBones, uncovered, easeRms, hemsMm, ms, pushed, ...(pose ? { posedThrough, posedThroughOwn } : {}) })) });
   }

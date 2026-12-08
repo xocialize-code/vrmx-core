@@ -41,11 +41,12 @@ export function buildOrder(recipes) {
 
 /**
  * Every garment of an outfit built (makeGarment), each outer one clearing what it is worn over, and an apron or robe
- * clearing the widest skirt under it (underOf). → [makeGarment's result] in the recipes' order
+ * clearing the widest skirt under it (underOf). opts.on: built on that body, cut as on `body` (makeGarment's `on`).
+ * → [makeGarment's result] in the recipes' order
  */
-export function buildOutfit(body, recipes) {
+export function buildOutfit(body, recipes, { on = null } = {}) {
   const over = wornOver(recipes), unders = underOf(recipes);
   const built = new Array(recipes.length);
-  for (const i of buildOrder(recipes)) built[i] = makeGarment(body, recipes[i], { under: unders[i], inner: over[i].map((j) => built[j]) });
+  for (const i of buildOrder(recipes)) built[i] = makeGarment(body, recipes[i], { under: unders[i], inner: over[i].map((j) => built[j]), on });
   return built;
 }

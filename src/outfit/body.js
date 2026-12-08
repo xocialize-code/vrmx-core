@@ -150,5 +150,56 @@ export function outfitBody(vrm) {
   };
 }
 
+/**
+ * A body read by outfitBody, reshaped: every vertex carried by its own skinning (Kof: node → the joint's 4×4 skinning
+ * matrix, column-major, from the body's bind space to the reshaped one, as fit/worn.js shapedSkinning gives), the
+ * welded normals made again on the new surface, and the joints where the reshaped skeleton puts them. Welds, weights,
+ * UVs and regions stay the body's, so a garment cut on the body can be grown on this one (build.js makeGarment's `on`).
+ * The head's points, for hats, are carried by the head joint alone. joints: { bone: [x, y, z] } of the reshaped skeleton.
+ * → a body of outfitBody's shape (meshWorld must be null: the shell is worked in bind space)
+ */
+export function shapedOutfitBody(base, { Kof, joints }) {
+  if (base.meshWorld) throw new Error('a reshaped outfit body needs the body mesh in bind space (its node has a transform)');
+  const n = base.count, pos = new Float32Array(n * 3);
+  const M = new Float64Array(16);
+  for (let i = 0; i < n; i++) {
+    M.fill(0);
+    let ws = 0;
+    for (const [j, w] of base.skin[i]) { const K = Kof(base.skinJoints[j]); for (let k = 0; k < 16; k++) M[k] += w * K[k]; ws += w; }
+    if (ws > 1e-6) for (let k = 0; k < 16; k++) M[k] /= ws; else { M.fill(0); M[0] = M[5] = M[10] = M[15] = 1; }
+    const x = base.pos[i * 3], y = base.pos[i * 3 + 1], z = base.pos[i * 3 + 2];
+    pos[i * 3] = M[0] * x + M[4] * y + M[8] * z + M[12];
+    pos[i * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13];
+    pos[i * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+  }
+  const weldNormal = new Float32Array(base.weldCount * 3), index = base.index;
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+    const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const i of [index[t], index[t + 1], index[t + 2]]) { const q = base.weldOf[i] * 3; weldNormal[q] += nx; weldNormal[q + 1] += ny; weldNormal[q + 2] += nz; }
+  }
+  for (let i = 0; i < base.weldCount; i++) {
+    const l = Math.hypot(weldNormal[i * 3], weldNormal[i * 3 + 1], weldNormal[i * 3 + 2]) || 1;
+    weldNormal[i * 3] /= l; weldNormal[i * 3 + 1] /= l; weldNormal[i * 3 + 2] /= l;
+  }
+  // the head's points moved as the head joint moves (hats only read them)
+  let headPoints = base.headPoints, headBox = base.headBox;
+  const head = base.skinJoints[base.boneIndexOfHuman.head];
+  if (head != null) {
+    const K = Kof(head);
+    headPoints = new Float64Array(base.headPoints.length);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < headPoints.length; i += 3) {
+      const x = base.headPoints[i], y = base.headPoints[i + 1], z = base.headPoints[i + 2];
+      const p = [K[0] * x + K[4] * y + K[8] * z + K[12], K[1] * x + K[5] * y + K[9] * z + K[13], K[2] * x + K[6] * y + K[10] * z + K[14]];
+      for (let k = 0; k < 3; k++) { headPoints[i + k] = p[k]; lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+    }
+    headBox = [lo, hi];
+  }
+  return { ...base, pos, weldNormal, joints: { ...base.joints, ...joints }, headPoints, headBox };
+}
+
 /** A body vertex's weight in one region. */
 export const regionWeight = (body, i, region) => body.regionW[i * BODY_REGIONS.length + BODY_REGIONS.indexOf(region)];

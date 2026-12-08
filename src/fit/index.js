@@ -23,12 +23,18 @@ export { vertexNormals, nearest, rayHit, weldGroups } from './geom.js';
 export { garmentOntoSpec, donorContext } from './donor.js';
 export { VERDICT, FITS, WARNS, FAILS, fitVerdict, estimatedShare } from './verdict.js';
 
-const specCache = new WeakMap();
+const specCache = new WeakMap(), modelCache = new WeakMap();
 /** Spec's context for spec.vrm's bytes, made once per bytes object (the app and the CLI keep one). */
 export function specContextFor(specBytes) {
   let c = specCache.get(specBytes);
   if (!c) { c = specContext(parseGlb(specBytes)); specCache.set(specBytes, c); }
   return c;
+}
+/** Spec's glTF ({ json, bin }) for spec.vrm's bytes, parsed once per bytes object: fitWorn's `specModel`. */
+export function specModelFor(specBytes) {
+  let m = modelCache.get(specBytes);
+  if (!m) { m = parseGlb(specBytes); modelCache.set(specBytes, m); }
+  return m;
 }
 
 /**
@@ -120,11 +126,12 @@ export function writeBodyWeights(json, bin, result) {
 }
 
 /**
- * Fit and write in one step, for the bake: → { bin, result }. items: [{ id, manifest, fitting }];
- * edits: { body, bones, lift }; opts: { spec (context), cache, adjusts, weights (false: keep the items' own) }.
+ * Fit and write in one step, for the bake: → { bin, result }. items: [{ id, manifest, fitting, recipe? }];
+ * edits: { body, bones, lift }; opts: { spec (context), cache, adjusts, weights (false: keep the items' own),
+ * specModel (Spec's glTF: items with a recipe are built again from it, fitWorn) }.
  */
-export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true } = {}) {
-  const result = fitWorn(json, bin, items, edits, { spec, cache, weights });
+export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true, specModel = null } = {}) {
+  const result = fitWorn(json, bin, items, edits, { spec, cache, weights, specModel });
   if (!result.accessors.size) return { bin, result };
   return { bin: applyFitResult(json, bin, result, adjusts), result };
 }

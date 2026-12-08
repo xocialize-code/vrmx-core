@@ -26,6 +26,9 @@ import { fitVerdict, estimatedShare } from './verdict.js';
 import { bodyWeights } from './weights.js';
 
 import { SPEC_FIT_SLOTS, methodFor as closetMethod } from '../closet/fit.js';
+import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
+import { makeGarment, OUTFIT_BUILDER_VERSION } from '../outfit/build.js';
+import { buildOutfit } from '../outfit/layers.js';
 
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
@@ -261,33 +264,46 @@ function hashFloats(a) {
  * context, specContext), cache (a Map kept between calls, for fit coordinates), checks (true: run
  * FITTING.md §8's checks on the result), verdict (true: each item's fit verdict, verdict.js), shape
  * ((itemId, segment, s, θ) → { radius, ease } multipliers: the seam for reshaping controls), weights (true,
- * the default: the body's weights under each garment, weights.js; false keeps the item's own, for comparison) }.
+ * the default: the body's weights under each garment, weights.js; false keeps the item's own, for comparison),
+ * specModel (Spec's glTF, { json, bin }: with it, an item that keeps its outfit recipe, `items[k].recipe` as
+ * outfit/item.js recipeOfItem reads it, is built again from the recipe on this body instead of Spec-fitted: an
+ * adaptive recipe, FITTING.md §5.8, reported as method `recipe`; it falls back to Spec-fit, saying why in
+ * `recipeRefused`) }.
  *
  * → { identity, accessors: Map(POSITION accessor → { pos, normals?, normalAcc, targets: Map(acc → delta),
  *     skin?: { nodes, weights } (per vertex, 4 each: merged-model nodes; the body's weights) })
  *     (all in Spec's bind space, ready for the bake or the live view), items: [{ id, method, rule,
  *     stats, refused?, checks?, springs: [{ spring, node, name, ratio }] }], target (the body's context), ms }
  */
-export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true } = {}) {
+export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true, specModel = null } = {}) {
   const t0 = now();
   if (!spec) spec = specContext({ json, bin });
   const sk = shapedSkinning(json, bin, edits);
   sk.humanBones = humanBones(json);
-  const out = { identity: sk.identity, accessors: new Map(), items: [], target: null, ms: 0, lift: sk.lift };
+  const out = { identity: sk.identity, accessors: new Map(), items: [], target: null, ms: 0, msMeasure: 0, lift: sk.lift };
   Object.defineProperty(out, 'skinning', { value: sk, enumerable: false }); // for the posed check (checks.js)
   const asked = items.filter((it) => specFits(it.manifest, it.fitting));
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it) });
   if (!asked.length) { out.ms = now() - t0; return out; }
-  // the target body, measured (§5.2)
-  let target = spec;
-  if (!sk.identity) {
-    const base = spec.body.skin ? spec.body : readSkin(json, bin);
-    const body = shapeBody(base, sk);
-    target = measuredContext(body, { ref: spec });
-    if (!target) throw new Error('the edited body could not be measured');
-  }
-  out.target = target;
-  out.msMeasure = now() - t0;
+  // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
+  let target = null;
+  const measure = () => {
+    if (target) return target;
+    const t1 = now();
+    target = spec;
+    if (!sk.identity) {
+      const base = spec.body.skin ? spec.body : readSkin(json, bin);
+      const body = shapeBody(base, sk);
+      target = measuredContext(body, { ref: spec });
+      if (!target) throw new Error('the edited body could not be measured');
+    }
+    out.target = target;
+    out.msMeasure = (out.msMeasure || 0) + now() - t1;
+    return target;
+  };
+  // the recipes' bodies (FITTING.md §5.8): Spec's outfit body, and the same body reshaped by these edits
+  const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk) : null;
+  if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe))) measure();
   const order = asked.map((it, k) => ({ it, k, rank: [Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, SLOT_RANK[it.manifest.slot] ?? 2, k] }))
     .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
   const done = []; // fitted inner garments: { rank, src surface, tgt surface }
@@ -296,6 +312,12 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     out.items.push(rec);
     const g = itemGeometry(json, bin, it.id);
     if (!g) { rec.method = 'bones'; rec.refused = 'no skinned meshes to fit'; continue; }
+    if (it.recipe && specModel) {
+      const why = !recipes.ok ? recipes.refused : fitByRecipe(it, g, sk, recipes, cache, { weights, checks, verdict, spec, target, out, rec });
+      if (!why) { done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
+      rec.recipeRefused = why;
+      measure();
+    }
     if (target.refused) { rec.method = 'bones'; rec.refused = target.refused; continue; }
     const rule = fitRule(it.manifest.fit, it.fitting?.rule || null);
     rec.rule = rule;
@@ -396,6 +418,144 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
 }
 
 const methodFor = (it) => closetMethod(it.manifest, it.fitting);
+
+// ---- adaptive recipes (FITTING.md §5.8) -----------------------------------------------------------------------------
+
+const RECIPE_FORMAT = 'vrmx-outfit-recipe';
+const outfitBodies = new WeakMap(); // Spec's json → its outfit body
+
+/**
+ * What rebuilding recipes on this body needs: Spec's outfit body (cached by Spec's glTF) and the same body reshaped by
+ * the shaped skinning. The merged model must hold Spec's nodes where Spec has them (mergeWorn appends), since the
+ * garments' joints are Spec's. → { ok: true, body, on } | { ok: false, refused }
+ */
+function recipeContext(specModel, json, sk) {
+  let body = outfitBodies.get(specModel.json);
+  if (!body) {
+    try { body = outfitBody(specModel); } catch (e) { return { ok: false, refused: `Spec's body could not be read for outfits: ${e.message}` }; }
+    outfitBodies.set(specModel.json, body);
+  }
+  if (body.meshWorld) return { ok: false, refused: 'Spec\'s body mesh is not in bind space' };
+  for (const n of body.skinJoints) if ((json.nodes[n]?.name ?? null) !== (specModel.json.nodes[n]?.name ?? null)) return { ok: false, refused: 'the merged model does not keep Spec\'s nodes' };
+  if (sk.identity) return { ok: true, body, on: null };
+  const joints = {};
+  for (const [bone, node] of Object.entries(sk.humanBones || {})) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
+  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }) };
+}
+
+// a recipe document's garment, built on `body` (cut there) and, with `on`, grown on that body: as outfit/item.js
+// rebuildFromDocument, over what it was built over
+function buildRecipe(body, doc, on) {
+  const over = doc.build?.over || [];
+  if (!over.length) return makeGarment(body, doc.recipe, { under: doc.build?.under ?? 0, on });
+  return buildOutfit(body, [...over, doc.recipe], { on }).at(-1);
+}
+
+const close = (a, b, tol) => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > tol) return false; return true; };
+
+/**
+ * Which built part each of an item's vertex lists is (FITTING.md §5.8): the item's model is what its recipe builds on
+ * Spec, part for part, a lined part twice (the lining, the same vertices with its normals turned). Cached with the
+ * build on Spec. → { built, map: [{ k, lining }], covered } | { refused }
+ */
+function recipeFrame(it, g, body, cache) {
+  const doc = it.recipe;
+  const key = `recipe:${it.id}:${hashFloats(g.pos)}:${hashText(JSON.stringify(doc))}`;
+  let f = cache.get(key);
+  if (f) return f;
+  if (doc?.format !== RECIPE_FORMAT || !doc.recipe) f = { refused: 'its recipe is not an outfit recipe document' };
+  else if (doc.builder !== OUTFIT_BUILDER_VERSION) f = { refused: `made by outfit builder ${doc.builder ?? '?'}; this is ${OUTFIT_BUILDER_VERSION}` };
+  else {
+    let built = null;
+    try { built = buildRecipe(body, doc, null); } catch (e) { f = { refused: `its recipe does not build: ${e.message}` }; }
+    if (built) {
+      const map = [];
+      for (const p of g.parts) {
+        const k = built.parts.findIndex((b) => b.count === p.n && close(b.position, p.pos, 1e-5));
+        if (k < 0) { map.length = 0; break; }
+        const nrm = g.normals, b = built.parts[k];
+        let dot = 0;
+        if (nrm) for (let i = 0; i < Math.min(p.n, 32) * 3; i++) dot += nrm[p.offset * 3 + i] * b.normal[i];
+        map.push({ k, lining: dot < 0 });
+      }
+      f = map.length === g.parts.length ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
+    }
+  }
+  cache.set(key, f);
+  return f;
+}
+
+/**
+ * Fit one item by building it again from its recipe on this body (FITTING.md §5.8): the garment is cut as on Spec, so
+ * it keeps the item's vertices, triangles, UVs and (on Spec) positions, and is grown, swept and cleared over what it was
+ * built over on the reshaped body. Its positions go back into Spec's bind space through the skinning of the weights it
+ * was built with (the body's under it, `entry.skin`; with `weights` false, the item's own). Fills `rec` and the result's
+ * accessors. → null when it was fitted, or why not (it then takes Spec-fit)
+ */
+function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, target, out, rec }) {
+  const t0 = now();
+  const frame = recipeFrame(it, g, ctx.body, cache);
+  if (frame.refused) return frame.refused;
+  let built = frame.built;
+  if (!sk.identity) {
+    try { built = buildRecipe(ctx.body, it.recipe, ctx.on); } catch (e) { return `its recipe does not build on this body: ${e.message}`; }
+    if (built.parts.length !== frame.built.parts.length || built.parts.some((p, k) => p.count !== frame.built.parts[k].count)) return 'its recipe builds another mesh on this body';
+  }
+  const n = g.n;
+  const fitted = new Float32Array(n * 3), pre = new Float32Array(n * 3), preN = g.normals ? new Float32Array(n * 3) : null;
+  const nodes = new Int32Array(n * 4), wts = new Float32Array(n * 4);
+  const joints = ctx.body.skinJoints;
+  g.parts.forEach((p, q) => {
+    const { k, lining } = frame.map[q];
+    const b = built.parts[k], s = lining ? -1 : 1;
+    fitted.set(b.position, p.offset * 3);
+    for (let i = 0; i < p.n * 4; i++) {
+      const o = p.offset * 4 + i;
+      if (weights) { nodes[o] = joints[b.joints[i]]; wts[o] = b.weights[i]; } else { nodes[o] = g.nodes[o]; wts[o] = g.weights[o]; }
+    }
+    for (let i = 0; i < p.n; i++) {
+      const v = (p.offset + i) * 3;
+      if (sk.identity) {
+        pre[v] = g.pos[v]; pre[v + 1] = g.pos[v + 1]; pre[v + 2] = g.pos[v + 2];
+        if (preN) { preN[v] = g.normals[v]; preN[v + 1] = g.normals[v + 1]; preN[v + 2] = g.normals[v + 2]; }
+        continue;
+      }
+      const { M, t } = blendK(sk.Kof, nodes, wts, (p.offset + i) * 4);
+      const x = apply3(inv3(M), [b.position[i * 3] - t[0], b.position[i * 3 + 1] - t[1], b.position[i * 3 + 2] - t[2]]);
+      pre[v] = x[0]; pre[v + 1] = x[1]; pre[v + 2] = x[2];
+      if (preN) {
+        const m = apply3(transpose3(M), [s * b.normal[i * 3], s * b.normal[i * 3 + 1], s * b.normal[i * 3 + 2]]);
+        const l = Math.hypot(m[0], m[1], m[2]) || 1;
+        preN[v] = m[0] / l; preN[v + 1] = m[1] / l; preN[v + 2] = m[2] / l;
+      }
+    }
+  });
+  for (const p of g.parts) {
+    const entry = { item: it.id, pos: pre.slice(p.offset * 3, (p.offset + p.n) * 3), normalAcc: p.normalAcc, normals: preN ? preN.slice(p.offset * 3, (p.offset + p.n) * 3) : null, targets: new Map() };
+    if (weights) entry.skin = { nodes: nodes.slice(p.offset * 4, (p.offset + p.n) * 4), weights: wts.slice(p.offset * 4, (p.offset + p.n) * 4) };
+    out.accessors.set(p.acc, entry);
+  }
+  const ms = now() - t0;
+  rec.method = 'recipe';
+  rec.recipe = { builder: it.recipe.builder, ms: Math.round(ms * 10) / 10, cleared: built.cleared || null };
+  rec.stats = { ms, vertices: n, pushed: 0, warnings: [] };
+  rec.fitted = { pos: fitted, tris: g.tris };
+  if (checks) rec.bind = { pre, own: pre, tris: g.tris, ownSkin: { nodes, weights: wts }, bodySkin: null };
+  if (verdict) {
+    // the skin it covers on Spec, vertex for vertex the edited body's
+    const covered = frame.covered ||= skinCover(spec, [makeSurface(g.pos, g.tris, { cell: 0.02 })]);
+    const th = sk.identity ? { share: 0 } : skinThrough(target, [makeSurface(fitted, g.tris, { cell: 0.02 })], { covered: target.skin.verts.length === spec.skin.verts.length ? covered : null });
+    rec.verdict = fitVerdict({ through: th.share, girthRatios: {}, pushedShare: 0, easeRms: 0, estimatedShare: 0, estimated: target.estimated, hemsDs: 0, hemsMm: 0, ms: Math.round(ms * 10) / 10 });
+  }
+  return null;
+}
+
+// FNV-1a over a string: the cache key of a recipe document
+function hashText(t) {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(16);
+}
 
 const SEG_OF = ['torso', 'armL', 'armR', 'legL', 'legR'];
 /**
