@@ -35,7 +35,7 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
     assert.equal(ITEM_TYPES[m.type].slot, m.slot, family);
     assert.ok(SLOTS.includes(m.slot));
   }
-  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['apron', 'legs', 'outer']);
+  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['legs', 'outer']);
 });
 
 test('all 21 presets make recipes that check clean, and the schema alone agrees', () => {

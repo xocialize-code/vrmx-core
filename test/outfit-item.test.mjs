@@ -16,7 +16,6 @@ import { outfitItem, outfitItems, recipeOfItem, underOf, OUTFIT_EXTENSION } from
 import { specVrm, noSpec } from './helpers.mjs';
 
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
-const APRON = { type: 'bodyAccessory' };
 let SPEC = null, BODY = null;
 const spec = () => (SPEC ??= specVrm());
 const body = () => (BODY ??= outfitBody(spec()));
@@ -56,10 +55,10 @@ function restPositions(glb) {
 test('every preset is an item that checks clean, with a model that is the garment as built', { skip: noSpec }, async () => {
   for (const [id, p] of Object.entries(PRESETS)) {
     const recipe = newRecipe(id);
-    const { bytes, item, built } = await outfitItem(spec(), recipe, { meta: META, body: body(), ...(p.family === 'apron' ? APRON : {}) });
+    const { bytes, item, built } = await outfitItem(spec(), recipe, { meta: META, body: body() });
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
-    assert.equal(m.type, ITEM_TYPE_OF[p.family].type ?? APRON.type, id);
+    assert.equal(m.type, ITEM_TYPE_OF[p.family].type, id);
     assert.equal(m.kind, p.family === 'headwear' ? 'pin' : 'worn', id);
     if (m.kind === 'pin') assert.equal(m.attach.bone, 'head');
     const glb = item.entries.get('model.glb');
@@ -108,12 +107,12 @@ test('the recipe kept in an item builds the same garment again', { skip: noSpec 
   }
 });
 
-test('an outfit: aprons and robes clear the widest skirt under them; an apron needs a type named', { skip: noSpec }, async () => {
+test('an outfit: aprons and robes clear the widest skirt under them; an apron is a body accessory', { skip: noSpec }, async () => {
   const recipes = [newRecipe('dress', { values: { flare: 0.7 } }), newRecipe('skirt', { values: { flare: 0.3 } }), newRecipe('apron'), newRecipe('robe'), newRecipe('boots')];
   assert.deepEqual(underOf(recipes), [0, 0, 0.7, 0.7, 0]);
   assert.deepEqual(underOf([newRecipe('robe')]), [0]);
-  await assert.rejects(outfitItem(spec(), newRecipe('apron'), { meta: META, body: body() }), /no item type for apron/);
-  const items = await outfitItems(spec(), recipes, { meta: META, body: body(), types: { 2: APRON } });
+  const items = await outfitItems(spec(), recipes, { meta: META, body: body() });
+  assert.equal(items[2].item.manifest.type, 'bodyAccessory');
   assert.equal(items.length, 5);
   assert.deepEqual(await Promise.all(items.map(async (x) => (await recipeOfItem(x.item)).build.under)), [0, 0, 0.7, 0.7, 0]);
   for (const x of items) assert.deepEqual(await checkItem(x.bytes), []);

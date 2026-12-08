@@ -130,7 +130,7 @@ export function recipeDocument(recipe, { under = 0 } = {}) {
 /**
  * One garment as a .vrmxw. vrm: Spec's bytes (or { json, bin }); recipe: a recipe that checks clean.
  * opts: meta (required: authors, licenseUrl), name, under (see underOf), body (outfitBody's, to reuse),
- *   type and slot (required for an apron, which VRMX-W has no type for), id, revision, created, thumbnail.
+ *   type and slot (to write it as another type than its family's), id, revision, created, thumbnail.
  * → { bytes, item, built }
  */
 export async function outfitItem(vrm, recipe, opts = {}) {
@@ -172,7 +172,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
 
 /**
  * Every garment of an outfit as items, each apron and robe built to clear what is under it.
- * → [{ bytes, item, built }] in the recipes' order. opts: as outfitItem (types: { index: { type, slot } } for aprons)
+ * → [{ bytes, item, built }] in the recipes' order. opts: as outfitItem (types: { index: { type, slot } } to override)
  */
 export async function outfitItems(vrm, recipes, opts = {}) {
   const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;

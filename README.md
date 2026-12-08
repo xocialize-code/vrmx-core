@@ -292,7 +292,7 @@ how far to trust it. The builders turn a recipe into skinned meshes on a body; w
 | `outfitLandmarks(joints)`, `SPEC_LANDMARKS` | the heights and widths values are measured against, from a body's T-pose joints |
 | `hemHeight`, `lengthForHeight`, `lengthBin`, `binHeight`, `sleeveEnd`, `sleeveForEnd`, `sleeveBin`, `sleeveForBin` | a value to a height and back, and to the coarse bins a reader answers in |
 | `fromReading(reply)`, `replyJson` | a picture reader's answer → recipes, with the triggers for Claude's help (`no-json`, `wrong-shape`, `out-of-vocabulary`) |
-| `ITEM_TYPE_OF` | each family's VRMX-W type and VRMX-A slot (headwear is a pin on the head), with what is still open (an apron has no type; leggings under a skirt; VRMX-A's place for jackets and robes) |
+| `ITEM_TYPE_OF` | each family's VRMX-W type and VRMX-A slot (headwear is a pin on the head), an apron as a `bodyAccessory`, with what is still open (leggings under a skirt; VRMX-A's place for jackets and robes) |
 | `fromLegacy`, `toLegacy` | the first clothing generator's garments to recipes and back |
 | `outfitBody(vrm)` | a VRM 1.0's body skin in its bind pose, read for building: positions, weights, welds, regions, joints, the head's shape |
 | `makeGarment(body, recipe, { under })` | a recipe → skinned parts (positions, normals, uvs, joints, weights, trim, triangles) and the skin it hides; shell garments grown from the body's skin, skirts and hats swept round an axis |

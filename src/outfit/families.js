@@ -108,15 +108,16 @@ export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES));
 
 /**
  * How a family is written as a VRMX-W item (its type, VRMXW §6) and worn (its slot, VRMXA §7.2). Headwear is a pin
- * on the head (every vertex of it is weighted wholly to the head). Three are open: an apron has no type, so writing
- * one needs a type and slot named; legs and skirt share `bottoms`, so leggings can't go under a skirt; VRMX-A puts
- * jackets in `tops` and robes in `onepiece`, where VRMX-W's `coat` is `outer`.
+ * on the head (every vertex of it is weighted wholly to the head). An apron is a `bodyAccessory`: VRMX-W has no apron
+ * type, and a body accessory is worn on the skeleton beside the clothes. Two are open: legs and skirt share
+ * `bottoms`, so leggings can't go under a skirt; VRMX-A puts jackets in `tops` and robes in `onepiece`, where
+ * VRMX-W's `coat` is `outer`.
  */
 export const ITEM_TYPE_OF = Object.freeze({
   top: { type: 'top', slot: 'tops' },
   outer: { type: 'coat', slot: 'outer', open: 'VRMX-A §7.2 puts jackets in tops and robes in onepiece' },
   dress: { type: 'dress', slot: 'onepiece' },
-  apron: { type: null, slot: null, open: 'no item type for an apron' },
+  apron: { type: 'bodyAccessory', slot: 'accessory' },
   skirt: { type: 'skirt', slot: 'bottoms' },
   legs: { type: 'pants', slot: 'bottoms', open: 'leggings share bottoms with a skirt' },
   socks: { type: 'socks', slot: 'socks' },
