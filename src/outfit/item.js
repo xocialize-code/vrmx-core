@@ -45,13 +45,15 @@ export function lookColours(recipe) {
 }
 
 /**
- * Whether any part of a recipe's garment is painted into a texture: its cloth, or a collar, cuffs, a frill or a
+ * Whether any part of a recipe's garment is painted into a texture: its cloth, or a collar, cuffs, a hood, a frill or a
  * petticoat whose own look needs one (./bake.js partLooks). parts: the garment's, as built; without them, as if every
  * such part the values ask for were built (a sleeve too short for its cuff has none).
  */
 export function bakesAny(recipe, parts = null) {
   const v = recipe.values || {};
-  parts ||= [{ name: 'shell' }, ...BAND_NAMES.filter((name) => v[name] && v[name] !== 'none').map((name) => ({ name })), ...HANG_NAMES.filter((name) => v[name] > 0).map((name) => ({ name }))];
+  // (a garment with a hood has no collar, ./build.js)
+  const hooded = !!v.hood && v.hood !== 'none';
+  parts ||= [{ name: 'shell' }, ...BAND_NAMES.filter((name) => v[name] && v[name] !== 'none' && !(hooded && name === 'collar')).map((name) => ({ name })), ...(hooded ? [{ name: 'hood' }] : []), ...HANG_NAMES.filter((name) => v[name] > 0).map((name) => ({ name }))];
   return partLooks(recipe.look, parts).some(needsBake);
 }
 

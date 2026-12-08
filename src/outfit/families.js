@@ -8,6 +8,8 @@
 // The values keep the meaning the shell and lathe builders give them, as fractions from 0 to 1 between two body
 // landmarks; ./levels.js turns them into heights and back.
 
+/** The hoods a garment can have (./build.js hoodOf builds it): worn down, in a pouch on the back. */
+export const HOODS = Object.freeze(['none', 'down']);
 /** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
 export const COLLARS = Object.freeze(['none', 'stand', 'flat', 'round']);
 export const CUFFS = Object.freeze(['none', 'band', 'turned']);
@@ -35,6 +37,8 @@ export const FIELDS = Object.freeze({
   collarSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how tall a stand collar is (2 to 5.5 cm), or how wide a flat or round one (2 to 6 cm at the back; a flat one\'s points reach 1.5 to 4 cm further)' },
   cuff: { type: 'enum', values: CUFFS, default: 'none', optional: true, means: 'the cuff at a sleeve\'s end: a band takes the sleeve\'s last stretch and holds it close to the arm; a turned one folds back over the sleeve and stands off it' },
   cuffSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how long a band cuff is (1.5 to 7 cm, never more than six tenths of the sleeve), or how far a turned one folds back (3 to 9 cm)' },
+  hood: { type: 'enum', values: HOODS, default: 'none', optional: true, means: 'a hood sewn to the neckline, a part of its own: worn down, it lies in a pouch on the back with its rim standing round the neck. A garment with a hood has no collar' },
+  hoodSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how large the hood is: its pouch hangs 16 to 27 cm down the back, and its rim stands 5 to 8 cm above the neckline behind the neck' },
   frill: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'a gathered strip of cloth sewn along the hem, a part of its own: how deep it is (2 to 8 cm); 0 is none. The hem\'s own wave is `ruffle`' },
   petticoat: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'an under-skirt showing below the hem, or below the hem\'s frill: how far it shows (1.5 to 6 cm); 0 is none' },
 });
@@ -50,9 +54,9 @@ export const FAMILIES = Object.freeze({
     label: 'Top',
     style: 'regular',
     styles: {
-      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
+      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize']),
       straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
-      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
+      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize']),
     },
   },
   outer: {

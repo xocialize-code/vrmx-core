@@ -95,10 +95,11 @@ function sleeveEndX(fam, st, v, L) {
  * off it and folded at the edge (a flat or round collar, a turned-back cuff).
  * → { collar?, cuff? }: { name, edge, how: 'past' | 'turned', … }
  */
-function bandsOf(fam, st, v, L) {
+function bandsOf(fam, st, v, L, hooded = false) {
   const out = {};
   const size = (k) => clamp01(v[k] ?? 0.5);
-  if ((fam === 'top' || fam === 'dress') && st !== 'straps' && v.collar && v.collar !== 'none') {
+  // a hood is sewn to the neckline, so a garment with one has no collar
+  if (!hooded && (fam === 'top' || fam === 'dress') && st !== 'straps' && v.collar && v.collar !== 'none') {
     const nk = necklineOf(v, L), s = size('collarSize');
     if (v.collar === 'stand') {
       // up the neck to a level, a little lower at the front, never into the chin
@@ -1002,6 +1003,200 @@ const headCentre = (body) => {
   return { lo, hi, eyeY, cx: (lo[0] + hi[0]) / 2, cz: (lo[2] + hi[2]) / 2 };
 };
 
+// ---- a hood ------------------------------------------------------------------------------------------------------
+
+// A hood's grid: its columns round the neck, and down each column a row tucked under the neckline, the rows up the
+// inside to the rim, the rim's three, the rows down the outside, and a row tucked under its lower edge.
+const HOOD_COLS = 48, HOOD_IN = 3, HOOD_OUT = 10, HOOD_ROWS = 1 + HOOD_IN + 3 + HOOD_OUT + 1;
+/** Where down a hood's UVs the top of its rim is: above it (smaller v) is the hood's inside, below it its outside. */
+export const HOOD_LIP = (HOOD_IN + 2) / (HOOD_ROWS - 1);
+const DEG = Math.PI / 180;
+const hasHood = (fields, v) => fields.includes('hood') && !!v.hood && v.hood !== 'none';
+
+// The cloth seen from behind: the farthest back (the least z) it reaches at each (x, y), in cells, smoothed over the
+// cells that have cloth. P flat positions, I flat triangles. → (x, y) => z, Infinity where there is no cloth
+function backOf(P, I, { x0, x1, y0, y1, cell }) {
+  const nx = Math.ceil((x1 - x0) / cell), ny = Math.ceil((y1 - y0) / cell), z = new Float32Array(nx * ny).fill(Infinity);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ax = P[a], ay = P[a + 1], bx = P[b], by = P[b + 1], qx = P[c], qy = P[c + 1];
+    const d = (by - qy) * (ax - qx) + (qx - bx) * (ay - qy);
+    if (Math.abs(d) < 1e-12) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, qx) - x0) / cell)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, qx) - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(ay, by, qy) - y0) / cell)), j1 = Math.min(ny - 1, Math.floor((Math.max(ay, by, qy) - y0) / cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = x0 + (i + 0.5) * cell, y = y0 + (j + 0.5) * cell;
+      const w0 = ((by - qy) * (x - qx) + (qx - bx) * (y - qy)) / d, w1 = ((qy - ay) * (x - qx) + (ax - qx) * (y - qy)) / d, w2 = 1 - w0 - w1;
+      if (w0 < -0.02 || w1 < -0.02 || w2 < -0.02) continue;
+      const zz = w0 * P[a + 2] + w1 * P[b + 2] + w2 * P[c + 2];
+      if (zz < z[j * nx + i]) z[j * nx + i] = zz;
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const was = z.slice();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (!Number.isFinite(was[j * nx + i])) continue;
+      let sum = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const jj = j + dj, ii = i + di;
+        if (jj < 0 || jj >= ny || ii < 0 || ii >= nx) continue;
+        const q = was[jj * nx + ii];
+        if (Number.isFinite(q)) { sum += q; n++; }
+      }
+      z[j * nx + i] = sum / n;
+    }
+  }
+  return (x, y) => {
+    const fx = (x - x0) / cell - 0.5, fy = (y - y0) / cell - 0.5, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
+    let sum = 0, wsum = 0;
+    for (const [ii, jj, w] of [[i, j, (1 - tx) * (1 - ty)], [i + 1, j, tx * (1 - ty)], [i, j + 1, (1 - tx) * ty], [i + 1, j + 1, tx * ty]]) {
+      if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
+      const q = z[jj * nx + ii];
+      if (Number.isFinite(q)) { sum += q * w; wsum += w; }
+    }
+    return wsum > 1e-6 ? sum / wsum : Infinity;
+  };
+}
+
+/**
+ * A hood worn down, sewn to the shell's neck edge: `s` its size, 0 to 1. One sheet of cloth in HOOD_COLS columns
+ * round the neck from the back (to where the neck edge ends at an open front, or 165° round a closed one). Each
+ * column starts tucked under the neckline, rises up the inside to a rim standing off the neck (far behind it: the
+ * pouch's mouth), turns over the rim, and comes down the outside: to just past the seam at the sides and the front
+ * (a roll round the neck), and at the back down to the pouch's outline, drawn across the back, as far behind the
+ * cloth as the cloth seen from behind is (backOf) and a loft more. Then every vertex is kept clear of the garment's
+ * own cloth and of the skin. The numbers of vertices and triangles, the UVs and the sizes come from the value alone.
+ * Each vertex is kept as shares of the cloth's vertices nearest it (`follow`), so the hood goes where that cloth
+ * goes, and takes their weights; but the neck's and the head's only where it is sewn to the neckline, less up to the
+ * rim and none from there on: a hood worn down lies on the shoulders and the back, and stays there when the head turns.
+ */
+function hoodOf(body, L, sh, s) {
+  const { V, T, P, fields, uses, edges } = sh;
+  const field = fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === 'neck');
+  if (field < 0 || !edges.neck) return null;
+  const bit = 1 << field, cx = 0, cz = L.neckZ;
+  // the seam: the shell's neck edge, by angle from the back (0 at the back, positive toward the wearer's left)
+  const seam = [], seen = new Set();
+  for (const [key, c] of uses) {
+    if (c !== 1) continue;
+    const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1);
+    if (!((V[a].on || 0) & (V[b].on || 0) & bit)) continue;
+    for (const i of [a, b]) {
+      if (seen.has(i)) continue;
+      seen.add(i);
+      const dx = P[i][0] - cx, dz = P[i][2] - cz;
+      seam.push([Math.atan2(dx, -dz), Math.hypot(dx, dz), P[i][1], i]);
+    }
+  }
+  if (seam.length < 8) return null;
+  seam.sort((a, b) => a[0] - b[0]);
+  const seamAt = (phi) => {
+    const hi = seam.findIndex((q) => q[0] >= phi);
+    const b = seam[hi < 0 ? 0 : hi], a = seam[(hi < 0 ? seam.length : hi) - 1] ?? seam[seam.length - 1];
+    let span = b[0] - a[0], at = phi - a[0];
+    if (span <= 0) span += TAU;
+    if (at < 0) at += TAU;
+    const t = span > 1e-9 ? clamp01(at / span) : 0;
+    return [lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  };
+  // how far round the neck edge goes on each side: all the way on a closed neckline, to its ends at an open front
+  const PHI = Math.min(165 * DEG, -seam[0][0] - 0.06, seam[seam.length - 1][0] - 0.06);
+  if (PHI < 100 * DEG) return null;
+  const polar = (phi, r, y) => [cx + Math.sin(phi) * r, y, cz - Math.cos(phi) * r];
+  // its sizes, from the value alone
+  const depth = lerp(0.16, 0.27, s), rimHigh = lerp(0.045, 0.075, s), lean = lerp(0.03, 0.055, s);
+  const bulge = lerp(0.022, 0.045, s), lip = 0.006 + 0.004 * s, wide = lerp(66, 84, s) * DEG, square = 2.6;
+  const nC = HOOD_COLS, nI = HOOD_IN, nO = HOOD_OUT, rows = HOOD_ROWS;
+  const flatP = new Float32Array(P.length * 3), flatT = new Int32Array(T.length * 3);
+  for (let i = 0; i < P.length; i++) flatP.set(P[i], i * 3);
+  for (let t = 0; t < T.length; t++) flatT.set(T[t].v, t * 3);
+  const [, backY] = seamAt(0), [sideR, sideY] = seamAt(wide);
+  const back = backOf(flatP, flatT, { x0: -0.3, x1: 0.3, y0: backY - depth - 0.06, y1: backY + 0.1, cell: 0.006 });
+  // the pouch's outline across the back: from the roll at the side of the neck, round its lowest point, and up again
+  // (no wider than the shoulders, however wide the neckline is)
+  const W = Math.min((sideR + 0.018) * Math.sin(wide), L.shoulderX * lerp(1.12, 1.2, s)), y0 = sideY + 0.002, H = y0 - (backY - depth);
+  const pos = Array.from({ length: rows * (nC + 1) });
+  for (let j = 0; j <= nC; j++) {
+    const phi = lerp(-PHI, PHI, j / nC), af = Math.abs(phi), sg = Math.sign(phi);
+    // f: how much of the rim there is (it comes down to the neckline at its ends); wr: how far it stands off the seam;
+    // m: how much of the pouch this column has
+    const f = 1 - ease(PHI - 65 * DEG, PHI, af), wr = 1 - ease(35 * DEG, 100 * DEG, af);
+    const m = af < wide ? ease(0, 0.3, 1 - af / wide) : 0;
+    const [seamR, seamY] = seamAt(phi);
+    const high = 0.008 + (rimHigh * (0.7 + 0.3 * wr) - 0.008) * f, rho = 0.003 + (lip - 0.003) * f;
+    const yc = seamY + high - rho, rc = seamR + (0.006 + lean * wr) * f + 0.002;
+    const col = [polar(phi, seamR - 0.002, seamY - 0.003)];
+    for (let i = 1; i <= nI; i++) { const t = i / (nI + 1); col.push(polar(phi, lerp(seamR, rc - rho, t ** 1.4), seamY + (yc - seamY) * (1 - (1 - t) ** 1.8))); }
+    col.push(polar(phi, rc - rho, yc), polar(phi, rc, yc + rho), polar(phi, rc + rho, yc));
+    const R0 = col[col.length - 1];
+    // where the outside ends: by the seam (the roll), or on the pouch's outline
+    const roll = polar(phi, seamR + 0.014 * f + 0.004, seamY + 0.002);
+    let B = roll, tuck = polar(phi, seamR + 0.007 * f + 0.002, seamY + 0.001);
+    if (m > 0) {
+      const th = (af / wide) * Math.PI / 2;
+      const xB = sg * W * Math.sin(th) ** (2 / square), yB = y0 - H * Math.cos(th) ** (2 / square), zB = back(xB, yB);
+      if (Number.isFinite(zB)) {
+        const zt = back(xB * 0.97, yB + 0.005);
+        const on = [xB, yB, zB - 0.003], under = [xB * 0.97, yB + 0.005, (Number.isFinite(zt) ? zt : zB) - 0.0015];
+        B = B.map((x, c) => lerp(x, on[c], m));
+        tuck = tuck.map((x, c) => lerp(x, under[c], m));
+      }
+    }
+    for (let k = 1; k <= nO; k++) {
+      const u = k / nO, x = lerp(R0[0], B[0], u ** 0.75), y = lerp(R0[1], B[1], u);
+      let z = lerp(R0[2], B[2], u);
+      if (m > 0) {
+        const zc = back(x, y);
+        if (Number.isFinite(zc)) z = Math.min(z, zc - 0.003 - bulge * m * f * Math.sin(Math.PI * u ** 1.25));
+      }
+      col.push([x, y, z]);
+    }
+    col.push(tuck);
+    for (let i = 0; i < rows; i++) pos[i * (nC + 1) + j] = col[i];
+  }
+  // kept clear of the garment's own cloth (but for the rows inside the neckline: past the cloth's edge there is no
+  // inside or outside), and of the skin
+  const cloth = makeSurface(flatP, flatT, { cell: 0.03 }), skin = skinSurface(body);
+  const hit = { d: 0, q: [0, 0, 0], n: [0, 0, 0], tri: 0, bary: [0, 0, 0] };
+  for (let pass = 0; pass < 3; pass++) for (let i = nC + 1; i < pos.length; i++) {
+    const p = pos[i];
+    if (i >= (nI + 4) * (nC + 1)) {
+      const h = nearest(cloth, p, 0.05, hit);
+      if (h && h.d < 0.0025) {
+        const t = h.tri * 3, edge = edges.neck[flatT[t]] * h.bary[0] + edges.neck[flatT[t + 1]] * h.bary[1] + edges.neck[flatT[t + 2]] * h.bary[2];
+        if (edge >= 0.004) { const mv = 0.0025 - h.d; p[0] += h.n[0] * mv; p[1] += h.n[1] * mv; p[2] += h.n[2] * mv; }
+      }
+    }
+    const k = nearest(skin, p, 0.03, hit);
+    if (k && k.d < 0.004) { const mv = 0.004 - k.d; p[0] += k.n[0] * mv; p[1] += k.n[1] * mv; p[2] += k.n[2] * mv; }
+  }
+  // each vertex by the cloth nearest it: where it goes when the cloth is moved, and how it is weighted
+  const neck = body.boneIndexOfHuman.neck, head = body.boneIndexOfHuman.head, chest = body.boneIndexOfHuman.upperChest ?? body.boneIndexOfHuman.chest;
+  const lipRow = nI + 2, verts = [];
+  const far = new Float64Array(rows);
+  for (let j = 0; j <= nC; j++) {
+    // along the column from the rim's top, both ways: the rim is the hood's `neck` edge
+    far[lipRow] = 0;
+    for (let i = lipRow + 1; i < rows; i++) far[i] = far[i - 1] + Math.hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i - 1) * (nC + 1) + j][c]));
+    for (let i = lipRow - 1; i >= 0; i--) far[i] = far[i + 1] + Math.hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i + 1) * (nC + 1) + j][c]));
+    for (let i = 0; i < rows; i++) {
+      const p = pos[i * (nC + 1) + j], h = nearest(cloth, p, 0.2, hit);
+      const follow = h ? [0, 1, 2].map((c) => [flatT[h.tri * 3 + c], h.bary[c]]).filter((x) => x[1] > 1e-6) : [[seam[0][3], 1]];
+      const skinOf = new Map();
+      // sewn to the neckline, its first row turns with the neck as the cloth there does; less up to the rim, and
+      // from the rim on not at all
+      const turns = i < lipRow ? 1 - ease(0, lipRow, i) : 0;
+      for (const [k, share] of follow) for (const [J, w] of V[k].skin) {
+        const part = w * share * (J === neck || J === head ? turns : 1);
+        if (part > 0) skinOf.set(J, (skinOf.get(J) || 0) + part);
+      }
+      if (!skinOf.size) skinOf.set(chest, 1);
+      verts[i * (nC + 1) + j] = { p, skin: [...skinOf], uv: [j / nC, i / (rows - 1)], trim: far[i], edges: { neck: far[i] }, follow };
+    }
+  }
+  return { verts, tris: gridTris(rows, nC, false) };
+}
+
 function knitCap(body, v) {
   const { hi, eyeY, cx, cz: c } = headCentre(body);
   const cz = c - 0.005, top = hi[1];
@@ -1229,7 +1424,8 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   const target = on && on !== body ? { body: on, L: outfitLandmarks(on.joints) } : null;
   const parts = [];
   let covered = null, sh = null, shell = null;
-  const bands = spec.builder.includes('shell') ? bandsOf(fam, st, v, L0) : null;
+  const hooded = hasHood(spec.fields, v);
+  const bands = spec.builder.includes('shell') ? bandsOf(fam, st, v, L0, hooded) : null;
   if (spec.builder.includes('shell')) {
     sh = growShell(body, fam, st, v, L0, target, bands);
     if (sh) { shell = shellPart(body, sh, 'shell'); parts.push(shell); covered = sh.covered; }
@@ -1237,6 +1433,20 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   // the lathes, and everything after the cut, on the body it is built on
   const L = target ? target.L : L0;
   body = target ? target.body : body;
+  // a hood on its neckline, made from the cloth before it is cleared and put on after
+  let hood = null;
+  if (hooded && shell) {
+    const made = hoodOf(body, L, sh, clamp01(v.hoodSize ?? 0.5));
+    if (made) {
+      hood = { part: lathePart(body, made, 'hood'), follow: made.verts.map((q) => q.follow), was: inner.length ? shell.position.slice() : null };
+      // its UVs above the rim's top are the hood's inside, for the paint (./bake.js)
+      hood.part.inside = Object.freeze({ to: HOOD_LIP });
+      // worn out over whatever is worn over its garment: an outer garment is not cleared over it (./clear.js)
+      hood.part.out = true;
+      // the garment's neck edge is now the hood's rim: the shell's own takes no trim
+      shell.edges.neck.fill(1);
+    }
+  }
   // what hangs from its hem (a frill, a petticoat), built with the skirt and put on after it is cleared
   const hangs = hangsOf(spec.fields, v), hung = [];
   let swept = null;
@@ -1330,6 +1540,19 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
       parts.push(part);
     }
   }
+  if (hood) {
+    if (hood.was && cleared.moved) {
+      // the hood goes where the cloth under it went
+      const first = new Int32Array(sh.V.length).fill(-1), sf = madeFrom.get(shell), S = shell.position, W = hood.was, P = hood.part.position;
+      for (let i = 0; i < sf.length; i++) if (first[sf[i]] < 0) first[sf[i]] = i;
+      for (let i = 0; i < hood.part.count; i++) for (const [k, share] of hood.follow[i]) {
+        const a = first[k] * 3;
+        for (let c = 0; c < 3; c++) P[i * 3 + c] += (S[a + c] - W[a + c]) * share;
+      }
+      hood.part.normal.set(smoothNormals(P, hood.part.index));
+    }
+    parts.push(hood.part);
+  }
   if (hung.length) {
     if (inner.length) {
       // what hangs from the hem goes where the hem went, then clears what is worn under it on its own account: a
@@ -1365,6 +1588,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   const bandFrame = new Map(made.map((b) => [b.part, b.rides && b.part.name === 'collar' ? bowOn : BAND_FRAME]));
   // and so has what hangs from a hem
   for (const h of hung) bandFrame.set(h.part, BAND_FRAME);
+  if (hood) bandFrame.set(hood.part, BAND_FRAME);
   for (const p of parts) p.frame = bandFrame.get(p) ?? frame;
   return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }

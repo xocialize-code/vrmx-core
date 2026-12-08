@@ -99,9 +99,9 @@ test('the vocabulary: collars and cuffs, the styles that take them, and that the
   assert.deepEqual([...BAND_NAMES], ['collar', 'cuff']);
   const four = ['collar', 'collarSize', 'cuff', 'cuffSize'];
   for (const k of four) assert.equal(FIELDS[k].optional, true, k);
-  // nothing else is optional but what hangs from a hem (./outfit-frills.test.mjs): every value a recipe had before
-  // is still held by every recipe
-  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), [...four, 'frill', 'petticoat']);
+  // nothing else is optional but a hood (./outfit-hood.test.mjs) and what hangs from a hem
+  // (./outfit-frills.test.mjs): every value a recipe had before is still held by every recipe
+  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), [...four, 'hood', 'hoodSize', 'frill', 'petticoat']);
   const has = (family, style) => four.filter((k) => fieldsOf(family, style).includes(k));
   assert.deepEqual(has('top', 'regular'), four);
   assert.deepEqual(has('top', 'loose'), four);

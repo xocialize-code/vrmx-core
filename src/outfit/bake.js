@@ -34,7 +34,8 @@ import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
  *    each is read on its own and the nearer taken at each texel (was: the nearer at each vertex), so the corner is
  *    square; a strap top's armhole is its cuff edge all round (the strap's outer line was named neck).
  * Since 3, with nothing painted before it changed: a gathered part (a frill, a petticoat; ./build.js hangStrip) has
- * the shade of its folds painted.
+ * the shade of its folds painted; a hood (./build.js hoodOf) of a lined garment has its inside painted in the lining's
+ * colour.
  */
 export const OUTFIT_BAKE_VERSION = 3;
 
@@ -148,6 +149,8 @@ export function needsBake(look) {
   if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
   // a gathered part's folds are painted (partLook marks its look): toon shading alone leaves them flat
   if (look.gathers) return true;
+  // a hood's inside is painted in the lining's colour (partLook marks its look)
+  if (look.inside) return true;
   const c = look.colors || {};
   if (Array.isArray(look.trimAt) && !look.trimAt.length) return false;
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
@@ -158,17 +161,18 @@ const BAND_EDGE = Object.freeze({ collar: 'neck', cuff: 'cuff' });
 /**
  * The parts with a look of their own, and the garment's edges each one's trim and lines can follow: a collar and a
  * cuff (./build.js bandsOf) have their free edge; a frill sewn along a hem has the hem, and an apron's the sides it
- * ends at; a petticoat has none.
+ * ends at; a petticoat has none. A hood (./build.js hoodOf) has its rim, which is the garment's `neck` edge.
  */
-const OWN_EDGES = Object.freeze({ collar: ['neck'], cuff: ['cuff'], frill: ['hem', 'side'], petticoat: [] });
+const OWN_EDGES = Object.freeze({ collar: ['neck'], cuff: ['cuff'], hood: ['neck'], frill: ['hem', 'side'], petticoat: [] });
 /** Of those, the gathered ones (./build.js HANG_NAMES): their folds are painted. */
 const GATHERED = Object.freeze(['frill', 'petticoat']);
 /** The edge each of those parts takes from the rest of the garment, where it takes one: the hem is the frill's. */
-const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, frill: 'hem' });
+const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, hood: 'neck', frill: 'hem' });
 
 /**
- * The look one part is painted with. A collar, a cuff, a frill or a petticoat (./build.js bandsOf, HANG_NAMES) with a
- * colour of its own (`colors.collar`, `colors.cuff`, `colors.frill`, `colors.petticoat`) is plain cloth in that
+ * The look one part is painted with. A collar, a cuff, a hood, a frill or a petticoat (./build.js bandsOf, hoodOf,
+ * HANG_NAMES) with a colour of its own (`colors.collar`, `colors.cuff`, `colors.hood`, `colors.frill`,
+ * `colors.petticoat`) is plain cloth in that
  * colour; without one it is the garment's cloth, pattern and all. Either way it takes the trim and the stripes of its
  * own edge (a petticoat has none, so neither) and none of the closure or the belt. A bow is
  * painted across a collar that is turned over the cloth where the bow is (its `frame` holds the bow's place,
@@ -191,6 +195,8 @@ export function partLook(look, name, taken = [], frame = null) {
   delete out.placket;
   // what hangs from a hem is gathered: its folds are painted into its texture (bakePart), so it always has one
   if (GATHERED.includes(name)) out.gathers = true;
+  // a hood shows its inside round the neck: in a lined garment that is the lining, painted into its texture
+  if (name === 'hood' && look.colors?.lining) out.inside = true;
   if (Array.isArray(look.trimAt)) out.trimAt = look.trimAt.filter((e) => edges.includes(e));
   else if (!edges.length) out.trimAt = [];
   const at = look.stripes?.at?.filter((e) => edges.includes(e)) ?? [];
@@ -424,6 +430,8 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   // a gathered part's folds (./build.js hangStrip): how many across its UVs, which way they start, and where down
   // the part they deepen
   const folds = look?.gathers && part.folds ? part.folds : null;
+  // a hood's inside (./build.js hoodOf): its UVs above the top of its rim, in the lining's colour
+  const inside = look?.inside && part.inside && look.colors?.lining ? { to: part.inside.to, colour: hex(look.colors.lining) } : null;
   const col = [0, 0, 0];
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
   for (let i = 0; i < uv.length; i += 2) {
@@ -505,6 +513,11 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
       } else {
         const m = type === 'none' ? 0 : patternAt(type, scale, p, n, tri);
         col0 = base[0] + (pat[0] - base[0]) * m; col1 = base[1] + (pat[1] - base[1]) * m; col2 = base[2] + (pat[2] - base[2]) * m;
+      }
+      if (inside) {
+        // plain lining above the rim's top, the cloth below it; the edge is the rim's own top row
+        const k = clamp01((inside.to - (w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1])) * H * cv + 0.5);
+        col0 += (inside.colour[0] - col0) * k; col1 += (inside.colour[1] - col1) * k; col2 += (inside.colour[2] - col2) * k;
       }
       if (closure && !zipOnEdge) {
         // under the trim: the strip runs into the bands at the neckline and the hem

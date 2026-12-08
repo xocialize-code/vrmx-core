@@ -100,7 +100,8 @@ function overFolds(p, n) {
 
 // one surface over every inner part, with outward normals, for nearest-point queries
 function innerSurface(inner, skin, space, body) {
-  const parts = inner.flatMap((g) => g.parts);
+  // but for a part worn out over whatever is over its garment (a hood, ./build.js hoodOf: `part.out`)
+  const parts = inner.flatMap((g) => g.parts).filter((p) => !p.out);
   let nv = 0, nt = 0;
   for (const p of parts) { nv += p.count; nt += p.index.length; }
   const verts = new Float32Array(nv * 3), normals = new Float32Array(nv * 3), tris = new Int32Array(nt);
