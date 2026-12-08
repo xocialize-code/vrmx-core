@@ -467,7 +467,10 @@ test('a bow lies on a collar turned over the cloth: it is painted across the col
     const r = mk(id, v, { colors: { base: '#2b2b33', collar: WHITE, cuff: WHITE }, bow, trimAt: [] });
     assert.deepEqual(checkRecipe(r), []);
     const g = makeGarment(body(), r), looks = partLooks(r.look, g.parts);
-    return Object.fromEntries(g.parts.map((p, k) => [p.name, { frame: p.frame, look: looks[k], bow: needsBake(looks[k]) ? red(bakePart(p, looks[k])) : 0 }]));
+    return Object.fromEntries(g.parts.map((p, k) => {
+      const b = needsBake(looks[k]) ? bakePart(p, looks[k]) : null;
+      return [p.name, { frame: p.frame, look: looks[k], bow: b ? red(b) : 0, hash: b ? pngHash(b) : null }];
+    }));
   };
   for (const [name, id, v] of [['a dress\'s round collar', 'dress', { sleeve: 0.3, puff: 0.8, collar: 'round', cuff: 'band' }], ['a top\'s flat collar', 'longsleeve', { collar: 'flat', collarSize: 0.6, cuff: 'turned' }]]) {
     const x = of(id, v);
@@ -478,6 +481,9 @@ test('a bow lies on a collar turned over the cloth: it is painted across the col
     // the cuffs take none, and stay a flat colour
     assert.deepEqual([x.cuff.look.bow, x.cuff.bow, Object.keys(x.cuff.frame).length], [null, 0, 0], name);
   }
+  // pinned: the dress's cloth, skirt and collar are the same pictures in Node, a browser and the Mac app
+  const dress = of('dress', { sleeve: 0.3, puff: 0.8, collar: 'round', cuff: 'band', cuffSize: 0.3 });
+  assert.deepEqual([dress.shell.hash, dress.skirt.hash, dress.collar.hash, dress.cuff.hash], ['460c4a274f9db111', '5f499122d68c17d7', '8c3837852660e7a8', null]);
   // a stand collar is above the neckline, clear of the bow: it takes none
   const stand = of('longsleeve', { neckDepth: 0, collar: 'stand' });
   assert.deepEqual([stand.collar.look.bow, stand.collar.bow, Object.keys(stand.collar.frame).length], [null, 0, 0]);
