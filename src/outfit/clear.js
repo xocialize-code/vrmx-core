@@ -117,34 +117,73 @@ function innerSurface(inner, skin, space, body) {
   return makeSurface(verts, tris, { normals, cell: 0.03 });
 }
 
-function neighboursOf(part) {
+// The vertices of a part that are one place: a seam's two sides (a part's vertices are split where its UVs are), a
+// sweep's first and last columns, a hat's point. → place: each vertex's first vertex at its position; smooth: its
+// first there that has its normal too (a hard edge's two sides share the place and not the normal). Until builder 3
+// each vertex was pushed and shaded on its own, and where a garment was pushed out over another a seam's sides came
+// apart (by up to 6 mm) and took normals of their own (a line down the seam).
+const SAME_NORMAL = 0.9999;
+function sharedOf(part) {
+  const pos = part.position, nrm = part.normal, at = new Map();
+  const place = new Int32Array(part.count), smooth = new Int32Array(part.count);
+  for (let i = 0; i < part.count; i++) {
+    const k = i * 3, key = `${pos[k]},${pos[k + 1]},${pos[k + 2]}`;
+    let there = at.get(key);
+    if (!there) at.set(key, there = []);
+    place[i] = there.length ? there[0] : i;
+    smooth[i] = i;
+    for (const j of there) {
+      if (nrm[k] * nrm[j * 3] + nrm[k + 1] * nrm[j * 3 + 1] + nrm[k + 2] * nrm[j * 3 + 2] > SAME_NORMAL) { smooth[i] = smooth[j]; break; }
+    }
+    there.push(i);
+  }
+  return { place, smooth };
+}
+
+// each place's neighbours (by its first vertex; the lists of its other vertices are empty)
+function neighboursOf(part, place) {
   const list = Array.from({ length: part.count }, () => new Set());
   const ix = part.index;
   for (let t = 0; t < ix.length; t += 3) {
-    const a = ix[t], b = ix[t + 1], c = ix[t + 2];
+    const a = place[ix[t]], b = place[ix[t + 1]], c = place[ix[t + 2]];
     list[a].add(b); list[a].add(c); list[b].add(a); list[b].add(c); list[c].add(a); list[c].add(b);
   }
-  return list.map((s) => Int32Array.from(s));
+  return list.map((s, i) => { s.delete(i); return Int32Array.from(s); });
 }
 
-function recomputeNormals(part) {
-  const pos = part.position, ix = part.index, n = new Float32Array(pos.length);
+// The moved part's normals, from its triangles. smooth: sharedOf's (vertices that are one place and had one normal
+// take the faces round all of them).
+function recomputeNormals(part, smooth) {
+  const pos = part.position, ix = part.index, old = part.normal, n = new Float32Array(pos.length);
+  // the pieces the triangles make, joined through `smooth`
+  const piece = Int32Array.from({ length: part.count }, (_, i) => i);
+  const find = (i) => { while (piece[i] !== i) { piece[i] = piece[piece[i]]; i = piece[i]; } return i; };
   for (let t = 0; t < ix.length; t += 3) {
+    const i = smooth[ix[t]], j = smooth[ix[t + 1]], k = smooth[ix[t + 2]];
     const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
     const ux = pos[c] - pos[b], uy = pos[c + 1] - pos[b + 1], uz = pos[c + 2] - pos[b + 2];
     const vx = pos[a] - pos[b], vy = pos[a + 1] - pos[b + 1], vz = pos[a + 2] - pos[b + 2];
     const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const i of [a, b, c]) { n[i] += x; n[i + 1] += y; n[i + 2] += z; }
+    for (const v of [i * 3, j * 3, k * 3]) { n[v] += x; n[v + 1] += y; n[v + 2] += z; }
+    piece[find(i)] = find(j); piece[find(j)] = find(k);
   }
-  // keep each normal on the side the part had it (the swept parts and the shell face their own ways)
-  for (let i = 0; i < n.length; i += 3) {
-    const l = Math.hypot(n[i], n[i + 1], n[i + 2]);
-    if (!l) { n[i] = part.normal[i]; n[i + 1] = part.normal[i + 1]; n[i + 2] = part.normal[i + 2]; continue; }
-    let s = 1 / l;
-    if (n[i] * part.normal[i] + n[i + 1] * part.normal[i + 1] + n[i + 2] * part.normal[i + 2] < 0) s = -s;
-    n[i] *= s; n[i + 1] *= s; n[i + 2] *= s;
+  // Which side: a piece's triangles are wound one way, so its normals are all on the winding's side or all on the
+  // other, and which is told by the normals it had, all of them together. (One by one, as it was until builder 3, a
+  // normal at a cliff in the moved cloth is more than a right angle from where it was, and was turned over.)
+  const side = new Float64Array(part.count);
+  for (let i = 0; i < part.count; i++) {
+    if (smooth[i] !== i) continue;
+    const k = i * 3;
+    side[find(i)] += n[k] * old[k] + n[k + 1] * old[k + 1] + n[k + 2] * old[k + 2];
   }
-  part.normal.set(n);
+  const out = new Float32Array(pos.length);
+  for (let i = 0; i < part.count; i++) {
+    const k = i * 3, v = smooth[i] * 3, l = Math.hypot(n[v], n[v + 1], n[v + 2]);
+    if (!l) { out[k] = old[k]; out[k + 1] = old[k + 1]; out[k + 2] = old[k + 2]; continue; }
+    const s = (side[find(smooth[i])] < 0 ? -1 : 1) / l;
+    out[k] = n[v] * s; out[k + 1] = n[v + 1] * s; out[k + 2] = n[v + 2] * s;
+  }
+  part.normal.set(out);
 }
 
 /**
@@ -164,10 +203,28 @@ export function clearInner(body, parts, inner, thickness, skin) {
   let moved = 0, most = 0;
   parts.forEach((part, k) => {
     const n = normals[k], pos = part.position;
+    const { place, smooth } = sharedOf(part);
+    // vertices that are one place are pushed as one: the same way (their outward normals together), and as far
+    const count = new Uint16Array(part.count), sum = new Float32Array(n.length);
+    for (let i = 0; i < part.count; i++) {
+      const f = place[i] * 3, j = i * 3;
+      count[place[i]]++;
+      sum[f] += n[j]; sum[f + 1] += n[j + 1]; sum[f + 2] += n[j + 2];
+    }
+    for (let i = 0; i < part.count; i++) {
+      const f = place[i] * 3, j = i * 3;
+      if (count[place[i]] < 2) continue;
+      if (f === j) {
+        // (normals that cancel leave the first vertex's)
+        const l = Math.hypot(sum[j], sum[j + 1], sum[j + 2]);
+        if (l > 1e-6) { n[j] = sum[j] / l; n[j + 1] = sum[j + 1] / l; n[j + 2] = sum[j + 2] / l; }
+      } else { n[j] = n[f]; n[j + 1] = n[f + 1]; n[j + 2] = n[f + 2]; }
+    }
     const need = new Float32Array(part.count);
     const P = [0, 0, 0];
     for (let i = 0; i < part.count; i++) {
       const j = i * 3;
+      if (place[i] !== i) { need[i] = need[place[i]]; continue; }
       P[0] = pos[j]; P[1] = pos[j + 1]; P[2] = pos[j + 2];
       for (const { surface, gap } of surfaces) {
         const hit = nearest(surface, P, SEARCH);
@@ -179,17 +236,19 @@ export function clearInner(body, parts, inner, thickness, skin) {
       }
     }
     // spread the push to the neighbours, falling off, so the cloth bulges over what is under it
-    const near = neighboursOf(part);
+    const near = neighboursOf(part, place);
     let push = Float32Array.from(need);
     for (let pass = 0; pass < SPREAD; pass++) {
       const next = Float32Array.from(push);
       for (let i = 0; i < part.count; i++) {
+        if (place[i] !== i) continue;
         let m = need[i];
         for (const j of near[i]) m = Math.max(m, push[j] * FALLOFF);
         next[i] = m;
       }
       push = next;
     }
+    for (let i = 0; i < part.count; i++) if (place[i] !== i) push[i] = push[place[i]];
     let any = false;
     for (let i = 0; i < part.count; i++) {
       if (!push[i]) continue;
@@ -199,7 +258,7 @@ export function clearInner(body, parts, inner, thickness, skin) {
       most = Math.max(most, push[i]);
       any = true;
     }
-    if (any) recomputeNormals(part);
+    if (any) recomputeNormals(part, smooth);
   });
   return { moved, most };
 }

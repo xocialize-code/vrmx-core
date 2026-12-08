@@ -36,12 +36,14 @@ const mm = (x) => `${(x * 1000).toFixed(2)} mm`;
 const pngHash = (b) => createHash('sha256').update(encodePng(b.width, b.height, b.rgb)).digest('hex').slice(0, 16);
 const at = (p, i) => [p.position[i * 3], p.position[i * 3 + 1], p.position[i * 3 + 2]];
 
-// the swept part a strip hangs from, and its hem: the last ring of its 30, 65 vertices round
+// the swept part a strip hangs from, and its hem: the last ring of its 30 (65 vertices round, or with pleats as
+// many as give each pleat the same columns)
 const sweptOf = (g) => part(g, 'skirt') || part(g, 'panel');
-const HEM_AT = 29 * 65, HEM_N = 65;
+const hemOf = (sw) => { const n = sw.count / 30; return [29 * n, n]; };
 // how far a point is from a swept part's hem line
 function offHem(sw, q) {
   let best = Infinity;
+  const [HEM_AT, HEM_N] = hemOf(sw);
   for (let a = 0; a < HEM_N - 1; a++) {
     const A = at(sw, HEM_AT + a), B = at(sw, HEM_AT + a + 1);
     const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = u[0] * u[0] + u[1] * u[1] + u[2] * u[2] || 1;
@@ -61,6 +63,7 @@ function rowsOf(p) {
 function hanging(g, strip) {
   const sw = sweptOf(g), { row, rows } = rowsOf(strip);
   let seam = 0, top = -Infinity, low = Infinity, lowMax = -Infinity, hemY = 0;
+  const [HEM_AT, HEM_N] = hemOf(sw);
   for (let a = 0; a < HEM_N; a++) hemY += sw.position[(HEM_AT + a) * 3 + 1] / HEM_N;
   for (let j = 0; j < row; j++) seam = Math.max(seam, offHem(sw, at(strip, row + j)));
   for (let i = 0; i < strip.count; i++) top = Math.max(top, strip.position[i * 3 + 1]);
@@ -343,8 +346,10 @@ test('the bake: the shade of the folds is painted, the same bytes each time; a f
     hashes.push(pngHash(b));
   }
   t.diagnostic(`bakes: ${hashes.join(' ')}`);
-  // pinned: a browser's page and the Mac app's paint these bytes too (2026-12-08; no sine in the bake itself, ./bake.js)
-  assert.deepEqual(hashes, ['7b07b4de6007084c', '9f41e4ae53cfd776']);
+  // pinned: a browser's page and the Mac app's paint these bytes too (2026-12-08; no sine in the bake itself, ./bake.js).
+  // The frill's moved with builder 3, which hangs it from a skirt whose rings are where the body is, and was read
+  // in both again.
+  assert.deepEqual(hashes, ['f770d9beaa6233de', '9f41e4ae53cfd776']);
   // without the mark a part's look carries (partLook), nothing is shaded: a skirt's own cloth has no folds painted
   const flatLook = { ...looks[2], trimAt: [] };
   delete flatLook.gathers;

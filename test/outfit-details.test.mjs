@@ -499,14 +499,16 @@ test('pinned: each detail bakes to the same bytes (read again in the page\'s eng
   assert.deepEqual(got, PINNED);
 });
 
+// Builder 3 moved four of these with their shapes (2026-12-08): the open front's cut, and the three skirts' rings.
+// Those four were read again in a browser's page and in the Mac app's: the same bytes.
 const PINNED = {
   'shirt/shell': '06c4bf457cdbb8dc',
   'top bow+belt/shell': '31f2970e7cfbb684',
   'zip/shell': 'ad9c60ed6df02406',
-  'open double/shell': '3ac0912dd80a3fa4',
-  'dress/skirt': 'cd047341bfe023b8',
-  'robe zip/skirt': '85007f4b6e857f50',
+  'open double/shell': 'ed8a009a8f74ac3a',
+  'dress/skirt': '2560baf174715617',
+  'robe zip/skirt': '7f1fc3d3895c1ecb',
   'sailor/shell': 'aea1b017dd2ee32c',
   'lacing/shell': '761c9d4648406111',
-  'skirt stripes/skirt': '77e8384cd77832e7',
+  'skirt stripes/skirt': 'b56ab0a25812d66d',
 };

@@ -21,8 +21,15 @@ import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner } from './clear.js';
 
-/** The builders' version, written with a recipe into an item: a rebuild by another version may differ by rounding. */
-export const OUTFIT_BUILDER_VERSION = 2;
+/**
+ * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
+ * built again from its recipe only by the version that made it (FITTING.md §5.8).
+ * 3 (2026-12-08): an open front meets its neckline beside the neck, with no step; a strap top's straps cross the
+ * shoulder (about 3 cm wide); a skirt's rings take the body's reach from all of its skin, each over its own band of
+ * height; pleats and a hem's wave are drawn on columns that fit them; a seam's two sides are pushed out over an
+ * inner garment as one and keep one normal, and a pushed part's normals take their side from its triangles.
+ */
+export const OUTFIT_BUILDER_VERSION = 3;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -71,6 +78,19 @@ function necklineOf(v, L) {
 const upperHemY = (fam, st, v, L) => (fam === 'dress' || st === 'robe' ? L.waistY - 0.035 : lerp(L.underbustY, L.crotchY + 0.035, v.length));
 const waistTopY = (v, L) => lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
 const skirtHemY = (v, L) => lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length);
+
+// A strap top's strap: how far from the middle its outer line is, and how far inside that the neckline's side starts
+// to climb (the strap over the shoulder comes out about a centimetre narrower, the climb being a slope).
+const STRAP_OUTER = 0.105, STRAP_WIDE = 0.04;
+
+// How far from the middle an outer layer's open front is cut at a height: a gap that widens above the underbust, and
+// is never wider than the neckline it runs up into (so the two meet beside the neck and not out on the shoulder).
+// Where the widening gap reaches that width it turns into it over a centimetre or so, not at a corner.
+const frontHalf = (v, L, y) => {
+  const most = necklineOf(v, L).half + 0.002, gap = 0.004 + v.open * 0.02 + Math.max(0, y - L.underbustY) * v.open * 0.7;
+  const k = 0.012, h = clamp01(0.5 + 0.5 * (most - gap) / k);
+  return lerp(most, gap, h) - k * h * (1 - h);
+};
 
 // ---- bands on an edge: collars and cuffs ---------------------------------------------------------------------------
 
@@ -155,17 +175,21 @@ function outline(fam, st, v, L) {
     // shoulders in the T-pose) are neither cut nor trimmed
     const { cutY, half, front, back } = necklineOf(v, L);
     const across = (x) => (v.neckline === 'v' ? Math.max(0, 1 - Math.abs(x) / half) : Math.max(0, 1 - (x / half) ** 2));
+    // Where the neckline's side is: beyond it the cut climbs away, so the shoulders and the arms keep their cloth.
+    // A strap top's is inside its straps, whatever the neckline (until builder 3 it was the neckline's own, which
+    // at the top of the shoulder is as far out as the strap's outer line: the strap narrowed to nothing there).
+    const side = st === 'straps' ? Math.min(half + 0.015, STRAP_OUTER - STRAP_WIDE) : half + 0.015;
     out.push({
       hem: true, edge: 'neck',
       f: (q) => {
         const depth = lerp(back, front, ease(-0.02, 0.03, q.p[2] - L.neckZ));
-        return cutY - depth * across(q.p[0]) - q.p[1] + Math.max(0, Math.abs(q.p[0]) - (half + 0.015)) * 3;
+        return cutY - depth * across(q.p[0]) - q.p[1] + Math.max(0, Math.abs(q.p[0]) - side) * 3;
       },
     });
     if (st === 'straps' || v.sleeve <= 0.02) {
       out.push({ hem: true, edge: 'cuff', f: (q) => 0.42 - (q.r.arm + q.r.hand) });
       // a strap's outer line is the top of the armhole, so it is the cuff's edge (named neck until bake 3)
-      if (st === 'straps') out.push({ hem: true, edge: 'cuff', f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
+      if (st === 'straps') out.push({ hem: true, edge: 'cuff', f: (q) => (STRAP_OUTER - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
     } else {
       const endX = sleeveEndX(fam, st, v, L);
       out.push({ hem: true, edge: 'cuff', f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
@@ -173,10 +197,10 @@ function outline(fam, st, v, L) {
     if (fam === 'outer' && v.open > 0.02) {
       out.push({
         hem: true, edge: 'front',
-        f: (q) => {
-          if (!(q.p[2] > L.hipsZ + 0.02)) return 1;
-          return Math.abs(q.p[0]) - (0.004 + v.open * 0.02 + Math.max(0, q.p[1] - L.underbustY) * v.open * 0.7);
-        },
+        // on the body's front. Over the top of the shoulders that reaches back to the neck's own middle, so the cut
+        // runs on until it meets the neckline (until builder 3 it stopped at a wall a little behind the chest, which
+        // the edge then followed). Lower down the wall stays, in front of the small of the back.
+        f: (q) => (q.p[2] > (q.p[1] > L.shoulderY ? L.neckZ : L.hipsZ + 0.02) ? Math.abs(q.p[0]) - frontHalf(v, L, q.p[1]) : 1),
       });
     }
   } else if (isLegs(fam)) {
@@ -781,6 +805,7 @@ function turnBand(sh, band) {
 // How far out the given points reach round a vertical axis, in rings at the heights ys and nA angle bins from +X
 // (the model's left) toward +Z (its front); points within `slab` of a ring's height count for it. Empty bins take
 // their neighbours, then each ring is smoothed once. → Float32Array per ring
+const REACH_STEP = 0.005;
 function reach(points, ys, cx, cz, nA, slab) {
   const rings = ys.map(() => new Float32Array(nA).fill(-1));
   for (let i = 0; i < points.length; i += 3) {
@@ -836,21 +861,50 @@ export function skirtWeights(body, L, topY, y, side) {
 // (hangStrip builds on it).
 function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0 }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
-  const nR = 30, nA = 64;
+  // Its columns: 64 round the sweep. With pleats, all the way round, every pleat has the same number of columns, a
+  // multiple of four (4, 8, 12 …: the one that brings the whole nearest 64, so 48 to 96 for 6 to 24 pleats), so
+  // that each fold falls on a column and the pleats come out alike; and the hem's wave is four columns to a wave
+  // (16 waves on 64), so a whole number of waves to a pleat. (Until builder 3 it was 64 whatever the pleats, and
+  // 44 waves: more than 64 columns can draw, so both came out uneven.) A part sweep has no pleats, and columns
+  // enough for the 44. The number of pleats is a whole one: the columns are counted from it.
+  const whole = to - from === 1;
+  pleats = whole ? Math.max(0, Math.round(pleats) || 0) : 0;
+  const per = pleats > 0 ? Math.max(4, Math.round(64 / pleats / 4) * 4) : 0;
+  const nR = 30, nA = per ? pleats * per : 64;
+  const waves = whole ? nA / 4 : 44;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
   const cz = L.hipsZ;
   const R = BODY_REGIONS.length, ARM = BODY_REGIONS.indexOf('arm'), HAND = BODY_REGIONS.indexOf('hand');
   const pts = [];
   let floorY = Infinity;
+  const low = new Uint8Array(body.count);
   for (let i = 0; i < body.count; i++) {
     if (body.pos[i * 3 + 1] < floorY) floorY = body.pos[i * 3 + 1];
-    if (body.regionW[i * R + ARM] + body.regionW[i * R + HAND] < 0.3 && body.pos[i * 3 + 1] < topY + 0.03) pts.push(body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]);
+    if (body.regionW[i * R + ARM] + body.regionW[i * R + HAND] < 0.3 && body.pos[i * 3 + 1] < topY + 0.03) { low[i] = 1; pts.push(body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]); }
+  }
+  // and points across the skin's triangles between them, a few millimetres apart: by its vertices alone (2 to 4 cm
+  // apart) a ring's reach was that of whichever few fell in each of its 64 directions, and came out jagged
+  // (builder 3)
+  for (let t = 0; t < body.index.length; t += 3) {
+    const a = body.index[t], b = body.index[t + 1], c = body.index[t + 2];
+    if (!low[a] || !low[b] || !low[c]) continue;
+    const A = a * 3, B = b * 3, C = c * 3, P = body.pos;
+    const long = Math.max(Math.hypot(P[B] - P[A], P[B + 1] - P[A + 1], P[B + 2] - P[A + 2]), Math.hypot(P[C] - P[B], P[C + 1] - P[B + 1], P[C + 2] - P[B + 2]), Math.hypot(P[A] - P[C], P[A + 1] - P[C + 1], P[A + 2] - P[C + 2]));
+    const n = Math.min(12, Math.ceil(long / REACH_STEP));
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
+      if ((i === 0 && j === 0) || (i === n && j === 0) || (i === 0 && j === n)) continue;
+      const u = i / n, w = j / n, m = 1 - u - w;
+      pts.push(P[A] * m + P[B] * u + P[C] * w, P[A + 1] * m + P[B + 1] * u + P[C + 1] * w, P[A + 2] * m + P[B + 2] * u + P[C + 2] * w);
+    }
   }
   // what hangs from the hem stops short of the floor: it is made shorter by `fits`, never left out
   const fits = hang > 0 ? Math.min(1, Math.max(0.01, hemY - floorY - 0.008) / hang) : 1;
   const nB = hang > 0 ? Math.ceil(hang * fits / HANG_STEP) + 1 : 0;
   for (let i = 1; i <= nB; i++) ys.push(hemY - i * HANG_STEP);
-  const body0 = reach(pts, ys, 0, cz, nA, 0.025);
+  // each ring takes the body's reach over its own band of height (half a ring's spacing either way, and a little):
+  // with points all over the skin it no longer needs the 2.5 cm the vertices alone did, which at the waist reached
+  // down to the wider hips
+  const body0 = reach(pts, ys, 0, cz, nA, Math.min(0.025, Math.max(0.008, (topY - hemY) / (nR - 1) / 2 + 0.002)));
   const spread = 0.05 + flare * 0.95;
   const rings = [];
   for (let k = 0; k < ys.length; k++) {
@@ -876,7 +930,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     const th = f * TAU;
     let r = rings[k][Math.floor(f * nA) % nA] + margin;
     if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
-    if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * 44)) * ease(0.06, 0, ys[k] - hemY);
+    if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * waves)) * ease(0.06, 0, ys[k] - hemY);
     return [r, th, f];
   };
   const verts = [];
@@ -904,7 +958,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     }
     under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1) };
   }
-  return { verts, tris: gridTris(nR, nA, false), hemY, under };
+  return { verts, tris: gridTris(nR, nA, false), row: nA + 1, hemY, under };
 }
 
 // ---- what hangs from a hem ----------------------------------------------------------------------------------------
@@ -1245,7 +1299,9 @@ function frillBand(body, v) {
     for (let a = 0; a <= nA; a++) {
       const phi = phi0 + (phi1 - phi0) * (a / nA);
       let r = R[Math.min(nA - 1, a)] + dr;
-      if (k === 3) r += 0.007 * Math.abs(Math.sin(phi * 22)) * (0.4 + v.ruffle);
+      // the frill's scallops, four columns to each: 16 over the head (builder 3: until then about 19, which 64
+      // columns drew at uneven sizes)
+      if (k === 3) r += 0.007 * Math.abs(Math.sin((Math.PI * a) / 4)) * (0.4 + v.ruffle);
       verts.push({ p: [cx + Math.cos(phi) * r, cy + Math.sin(phi) * r, zc + dz], skin: [[J, 1]], uv: [a / nA, k / 3], trim: tr });
     }
   });
@@ -1352,12 +1408,29 @@ function lathePart(body, L, name) {
     tr.push(q.trim);
   }
   for (const t of L.tris) index.push(...t);
-  const nrm = smoothNormals(pos, index);
-  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp: pos.slice(), fn: nrm.slice(), index });
+  // a sweep all the way round ends where it began: its first and last columns are one place
+  const joined = L.row ? seamOf(pos, L.row) : null;
+  const nrm = smoothNormals(pos, index, joined);
+  const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp: pos.slice(), fn: nrm.slice(), index });
+  if (joined) part.joined = joined;
+  return part;
 }
 
-// vertex normals as the sum of the faces round each vertex (each face's cross product, so larger faces count more)
-function smoothNormals(pos, index) {
+// The seam of a grid whose rows are `row` vertices long: the rows whose first and last vertices are one place (a
+// sweep all the way round), as pairs of vertices [first, last, first, last…], or null when no row closes. Their
+// normals are made one (builder 3: until then each side had its own, a step of 5° to 17° down a skirt's seam).
+function seamOf(pos, row) {
+  const pairs = [];
+  for (let i = 0; i + row <= pos.length / 3; i += row) {
+    const a = i * 3, b = (i + row - 1) * 3;
+    if (Math.abs(pos[a] - pos[b]) + Math.abs(pos[a + 1] - pos[b + 1]) + Math.abs(pos[a + 2] - pos[b + 2]) < 1e-6) pairs.push(i, i + row - 1);
+  }
+  return pairs.length ? Int32Array.from(pairs) : null;
+}
+
+// vertex normals as the sum of the faces round each vertex (each face's cross product, so larger faces count more);
+// joined: pairs of vertices that are one place (seamOf), which take the faces round both
+function smoothNormals(pos, index, joined = null) {
   const n = new Float32Array(pos.length);
   for (let t = 0; t < index.length; t += 3) {
     const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
@@ -1365,6 +1438,10 @@ function smoothNormals(pos, index) {
     const vx = pos[a] - pos[b], vy = pos[a + 1] - pos[b + 1], vz = pos[a + 2] - pos[b + 2];
     const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
     for (const i of [a, b, c]) { n[i] += x; n[i + 1] += y; n[i + 2] += z; }
+  }
+  if (joined) for (let k = 0; k < joined.length; k += 2) {
+    const a = joined[k] * 3, b = joined[k + 1] * 3;
+    for (let c = 0; c < 3; c++) n[a + c] = n[b + c] = n[a + c] + n[b + c];
   }
   for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
   return Array.from(n);
@@ -1510,8 +1587,8 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     // shell's edge again, and a turned band is laid again on the cloth where it now is, as far off it as before
     const first = new Int32Array(sh.V.length).fill(-1), sf = madeFrom.get(shell), S = shell.position;
     for (let i = 0; i < sf.length; i++) if (first[sf[i]] < 0) first[sf[i]] = i;
-    // the moved cloth's normal at each of the shell's vertices, from its triangles' winding as the band was lifted
-    // by (the part's own normals are kept on the side they were, which a cliff in the cloth can turn over)
+    // the moved cloth's normal at each of the shell's vertices, from its triangles' winding, as the band was lifted
+    // by
     const N = cleared.moved && made.some((b) => b.rides) ? windingNormals(sh.V.length, sh.T, S, first) : null;
     for (const { part, grown, rides } of made) {
       const from = madeFrom.get(part), P = part.position;
@@ -1573,7 +1650,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
         const c = clearInner(body, [h.part], lower ? [...inner, lower] : inner, v.thickness, skinSurface(body));
         // its first rows stay with the hem
         P.set(kept);
-        h.part.normal.set(smoothNormals(P, h.part.index));
+        h.part.normal.set(smoothNormals(P, h.part.index, h.part.joined));
         cleared.moved += c.moved; cleared.most = Math.max(cleared.most, c.most);
         if (name === 'petticoat' && c.moved) lower = { parts: [h.part], cloth: 0 };
       }

@@ -65,41 +65,68 @@ test('the outfit body matches the first generator\'s reading of Spec (a three.js
   }
 });
 
-test('every garment matches the first generator\'s mesh: counts, triangles, bounds, sampled vertices, covered skin', { skip: noSpec }, () => {
+// Builder 3 (2026-12-08) left the first generator's shapes in four places, on purpose (build.js
+// OUTFIT_BUILDER_VERSION). Which of a garment's parts is no longer its mesh, and why:
+const departs = (recipe, v, part) => {
+  if (part.name === 'skirt' || part.name === 'panel') return 'a swept part takes its rings from all of the skin, each over its own band of height';
+  if (recipe.style === 'straps') return 'a strap top\'s straps cross the shoulder';
+  if (recipe.family === 'outer' && v.open > 0.02) return 'an open front meets its neckline beside the neck';
+  if (recipe.style === 'headband') return 'the frill\'s scallops are four columns each';
+  return null;
+};
+// how a built part differs from the generator's sample of it: [what differs]
+function against(got, want) {
+  const d = new Set();
+  if (got.count !== want.count) d.add('count');
+  if (got.index.length / 3 !== want.triangles || hash(got.index) !== want.index) d.add('triangles');
+  for (let a = 0; a < 3; a++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = a; i < got.position.length; i += 3) { lo = Math.min(lo, got.position[i]); hi = Math.max(hi, got.position[i]); }
+    if (!(Math.abs(lo - want.bounds[0][a]) < 1e-6 && Math.abs(hi - want.bounds[1][a]) < 1e-6)) d.add(`bounds ${'xyz'[a]}`);
+  }
+  if (got.count === want.count) for (const s of want.samples) {
+    const i = s.i;
+    for (let c = 0; c < 3; c++) if (!(Math.abs(got.position[i * 3 + c] - s.p[c]) < 1e-6)) d.add(`position ${'xyz'[c]}`);
+    for (let c = 0; c < 2; c++) if (!(Math.abs(got.uv[i * 2 + c] - s.uv[c]) < 1e-6)) d.add('uv');
+    if (!(Math.abs(got.trim[i] - s.trim) < 1e-6)) d.add('trim');
+    for (let c = 0; c < 4; c++) if (got.joints[i * 4 + c] !== s.j[c] || !(Math.abs(got.weights[i * 4 + c] - s.w[c]) < 1e-6)) d.add('weights');
+  }
+  return [...d];
+}
+
+test('every garment matches the first generator\'s mesh where builder 3 keeps it: counts, triangles, bounds, sampled vertices, covered skin', { skip: noSpec }, (t) => {
   const b = body();
-  let parts = 0;
+  let same = 0, left = 0;
+  const why = {};
   for (const g of PARITY.garments) {
-    const recipe = fromLegacy(g.shape);
+    const recipe = fromLegacy(g.shape), v = buildValues(recipe);
     const built = makeGarment(b, recipe, { under: g.shape._under ?? 0 });
     assert.equal(built.parts.length, g.parts.length, g.name);
+    // the skin a garment covers is its shell's doing: it is the generator's unless the shell has left it
+    let shellKept = true;
     g.parts.forEach((want, k) => {
-      const got = built.parts[k], at = `${g.name} part ${k}`;
-      assert.equal(got.count, want.count, at);
-      assert.equal(got.index.length / 3, want.triangles, at);
-      assert.equal(hash(got.index), want.index, `${at} triangles`);
-      for (let a = 0; a < 3; a++) {
-        let lo = Infinity, hi = -Infinity;
-        for (let i = a; i < got.position.length; i += 3) { lo = Math.min(lo, got.position[i]); hi = Math.max(hi, got.position[i]); }
-        assert.ok(Math.abs(lo - want.bounds[0][a]) < 1e-6 && Math.abs(hi - want.bounds[1][a]) < 1e-6, `${at} bounds`);
-      }
-      for (const s of want.samples) {
-        const i = s.i;
-        for (let c = 0; c < 3; c++) assert.ok(Math.abs(got.position[i * 3 + c] - s.p[c]) < 1e-6, `${at} vertex ${i}`);
-        for (let c = 0; c < 2; c++) assert.ok(Math.abs(got.uv[i * 2 + c] - s.uv[c]) < 1e-6, `${at} uv ${i}`);
-        assert.ok(Math.abs(got.trim[i] - s.trim) < 1e-6, `${at} trim ${i}`);
-        for (let c = 0; c < 4; c++) {
-          assert.equal(got.joints[i * 4 + c], s.j[c], `${at} joint ${i}`);
-          assert.ok(Math.abs(got.weights[i * 4 + c] - s.w[c]) < 1e-6, `${at} weight ${i}`);
-        }
-      }
-      parts++;
+      const got = built.parts[k], at = `${g.name} part ${k} (${got.name})`, d = against(got, want), reason = departs(recipe, v, got);
+      if (!reason) { assert.deepEqual(d, [], at); same++; return; }
+      // a part named as leaving the generator's mesh has left it: the list above covers nothing that still matches
+      assert.ok(d.length, `${at} is the generator's still, though: ${reason}`);
+      if (got.name === 'shell') shellKept = false;
+      left++; why[reason] = (why[reason] || 0) + 1;
+      // A swept part's rings are where they were in height, with their UVs and weights: only how far out each
+      // column is has changed. (With pleats that are not given 64 columns between them it is another mesh.)
+      const swept = got.name === 'skirt' || got.name === 'panel';
+      if (swept && got.count === want.count) for (const x of d) assert.ok(['position x', 'position z', 'bounds x', 'bounds z', 'trim'].includes(x), `${at}: ${x}`);
+      else if (swept) assert.ok(v.pleats > 0, `${at}: other columns, without pleats to ask for them`);
+      // and the headband its band: the frill's row alone has moved
+      if (recipe.style === 'headband') for (const x of d) assert.ok(x.startsWith('position') || x.startsWith('bounds'), `${at}: ${x}`);
     });
-    if (g.covered) {
+    if (g.covered && shellKept) {
       assert.equal(built.covered.reduce((t, x) => t + x, 0), g.covered.count, `${g.name} covered`);
       assert.equal(hash(built.covered), g.covered.hash, `${g.name} covered`);
     }
   }
-  assert.ok(parts >= 90, `${parts} parts`);
+  t.diagnostic(`${same} parts are the first generator's mesh; ${left} are builder 3's own: ${Object.entries(why).map(([k, n]) => `${n} where ${k}`).join('; ')}`);
+  assert.ok(same >= 50, `${same} parts`);
+  assert.ok(left <= 45, `${left} parts`);
 });
 
 test('our weights sum to 1, so a lathe hem is skinned where it was built: at the recipe\'s hem height', { skip: noSpec }, () => {
