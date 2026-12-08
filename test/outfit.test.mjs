@@ -132,10 +132,30 @@ test('outfit landmarks from Spec\'s joints are the ones the first generator meas
   for (const r of TRUTH.renders) for (const [k, v] of Object.entries(r.landmarks)) assert.ok(Math.abs(SPEC_LANDMARKS[k] - v) < 1e-4, `${r.name} ${k}`);
 });
 
+// What the first generator's lathe weights did to a hem (found 2026-12-08): below the knee a ring vertex gets five
+// bone weights (hips, both upper legs, both lower legs); it kept the four largest but divided by the sum of all five,
+// so they summed to less than 1 and the skinned hem shrank toward the origin, lower and narrower. → the lowest y.
+function shrunkLatheHem(rec, L, hemY) {
+  const lerp = (a, b, x) => a + (b - a) * x, cl = (x) => Math.max(0, Math.min(1, x));
+  const smooth = (e0, e1, x) => { const u = cl((x - e0) / (e1 - e0)); return u * u * (3 - 2 * u); };
+  const topY = rec.family === 'skirt' ? lerp(L.highHipY - 0.01, L.waistY + 0.01, rec.values.rise) : L.waistY - 0.005;
+  const drop = topY - hemY, hipsW = 1 - smooth(0, 0.3, drop) * 0.75, legW = 1 - hipsW;
+  const lowW = hemY < L.kneeY ? smooth(0, 0.15, L.kneeY - hemY) * 0.5 : 0;
+  let low = Infinity;
+  for (let a = 0; a <= 64; a++) {
+    const side = Math.cos((a / 64) * Math.PI * 2);
+    const w = [hipsW, legW * (1 - lowW) * (1 + side) / 2, legW * (1 - lowW) * (1 - side) / 2];
+    if (lowW > 0) w.push(legW * lowW * (1 + side) / 2, legW * lowW * (1 - side) / 2);
+    const kept = w.slice().sort((p, q) => q - p).slice(0, 4).reduce((t, x) => t + x, 0) / w.reduce((t, x) => t + x, 0);
+    low = Math.min(low, kept * hemY);
+  }
+  return low;
+}
+
 test('a recipe\'s hem height matches the hem measured on step 2\'s meshes', () => {
-  // Shell garments: within 8 mm, but loose tops and jackets, whose ease lowers the hem (up to 19 mm). A lathe hem
-  // below the knee was measured up to 66 mm lower than the formula; where that comes from (the sweep, or the posed
-  // measurement) is not yet located, so lathe lengths below the knee are not verified here.
+  // Shell garments: within 8 mm, but loose tops and jackets, whose ease lowers the hem (up to 19 mm). Lathe garments
+  // (skirts, dresses, robes): the formula's hem, shrunk by the first generator's weights, is the measured one to 1 mm
+  // (up to 66 mm below the formula past the knee). Our builders keep weights that sum to 1, so their hem is the formula's.
   let shell = 0, lathe = 0;
   for (const r of TRUTH.renders) {
     for (const g of r.garments) {
@@ -145,7 +165,7 @@ test('a recipe\'s hem height matches the hem measured on step 2\'s meshes', () =
       const measured = measuresTop(rec.family) ? g.topY : g.hemY;
       const d = h - measured;
       const isLathe = FAMILIES[rec.family].styles[rec.style].builder !== 'shell';
-      if (isLathe) { lathe++; assert.ok(d > -0.002 && d < 0.07, `${r.name} ${g.kind} ${d}`); continue; }
+      if (isLathe) { lathe++; assert.ok(Math.abs(shrunkLatheHem(rec, r.landmarks, h) - measured) < 0.001, `${r.name} ${g.kind} ${d}`); continue; }
       shell++;
       const loose = rec.style === 'loose' || rec.style === 'jacket';
       assert.ok(Math.abs(d) < (loose ? 0.02 : 0.009), `${r.name} ${g.kind} ${d}`);
