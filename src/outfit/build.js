@@ -664,6 +664,66 @@ function growPast(body, sh, x) {
 }
 
 /**
+ * A turned band's free edge, smoothed along its own line. The line was cut at a width measured on the skin, and the
+ * cloth there has not grown evenly (where a puffed sleeve starts, on a loose fit), so on the cloth it wanders by
+ * millimetres. Each of its vertices is moved toward the middle of its two neighbours on the line and back out again
+ * (so a curve keeps its size), as shares of the shell's vertices: the band can still be laid again on a moved
+ * shell. The line's ends and its corners (a collar's points, where it meets the fold) stay where they were cut.
+ */
+function smoothFree(BV, BT, sh, passes) {
+  if (!passes) return;
+  const { open } = topology(BV.length, BT), nb = new Map();
+  for (let s = 0; s < open.length; s += 2) {
+    const a = open[s], b = open[s + 1];
+    if (!((BV[a].on || 0) & (BV[b].on || 0) & FAR)) continue;
+    for (const [x, y] of [[a, b], [b, a]]) { let list = nb.get(x); if (!list) nb.set(x, list = []); list.push(y); }
+  }
+  const line = [...nb].filter(([i, list]) => list.length === 2 && BV[i].on === FAR);
+  if (!line.length) return;
+  const W = new Map(line.map(([i]) => [i, new Map(BV[i].w)]));
+  const shares = (i) => W.get(i) ?? BV[i].w;
+  for (let pass = 0; pass < passes; pass++) for (const factor of [0.5, -0.53]) {
+    const next = [];
+    for (const [i, pair] of line) {
+      const w = new Map();
+      for (const [k, x] of shares(i)) w.set(k, x * (1 - factor));
+      for (const j of pair) for (const [k, x] of shares(j)) w.set(k, (w.get(k) ?? 0) + x * factor * 0.5);
+      next.push([i, w]);
+    }
+    for (const [i, w] of next) W.set(i, w);
+  }
+  const { V, P, N, specP, from } = sh, was = new Map();
+  for (const [i, w] of W) {
+    const q = BV[i], c = [0, 0, 0], cn = [0, 0, 0], s = [0, 0, 0], p = [0, 0, 0], n = [0, 0, 0];
+    let e = 0;
+    for (const [k, x] of w) {
+      for (let a = 0; a < 3; a++) { c[a] += P[k][a] * x; cn[a] += N[k][a] * x; s[a] += specP[k][a] * x; p[a] += V[k].p[a] * x; n[a] += V[k].n[a] * x; }
+      e += Math.sqrt(from[k]) * x;
+    }
+    const l = Math.hypot(cn[0], cn[1], cn[2]) || 1, m = Math.hypot(n[0], n[1], n[2]) || 1;
+    was.set(i, { w: q.w, c: q.c, cn: q.cn, s: q.s, e: q.e, p: q.p, n: q.n });
+    q.w = [...w]; q.c = c; q.cn = [cn[0] / l, cn[1] / l, cn[2] / l]; q.s = s; q.e = Math.max(e, 0);
+    q.p = p; q.n = [n[0] / m, n[1] / m, n[2] / m];
+  }
+  // where the cloth has a vertex within a millimetre of the line, moving the line can turn a sliver of a triangle
+  // over: its vertices on the line go back to where they were cut
+  for (let round = 0; round < 4 && was.size; round++) {
+    const back = new Set();
+    for (const tri of BT) {
+      if (!tri.v.some((i) => was.has(i))) continue;
+      const [A, B, C] = tri.v.map((i) => BV[i].c);
+      const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+      const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      let dot = 0;
+      for (const i of tri.v) dot += n[0] * BV[i].cn[0] + n[1] * BV[i].cn[1] + n[2] * BV[i].cn[2];
+      if (dot <= 0) for (const i of tri.v) if (was.has(i)) back.add(i);
+    }
+    if (!back.size) break;
+    for (const i of back) { Object.assign(BV[i], was.get(i)); was.delete(i); }
+  }
+}
+
+/**
  * A band turned back over the shell (bandsOf): the shell's own cloth within the band's width of the edge, cut at
  * that width (and at a collar's front gap), lifted off the cloth and folded at the edge. Its width is measured from
  * the fold on the body the shell was cut on, so it is the same triangles on any body. → a shell's shape, and
@@ -706,6 +766,7 @@ function turnBand(sh, band) {
   if (band.notch) cutAway(mesh, band.notch, NOTCH);
   if (!mesh.tris.length) return null;
   const { V: BV, T: BT } = compact(mesh);
+  smoothFree(BV, BT, { V, P, N, specP, from }, 3);
   // off the cloth: a hair at the fold, a cloth's thickness within a centimetre of it, and wider toward the free edge
   const gap = o.thick + 0.0015, hair = 0.0008;
   const lift = BV.map((q) => hair + (gap - hair) * ease(0, 0.012, q.e) + band.flare * clamp01(q.e / band.width(q)) ** 1.5);

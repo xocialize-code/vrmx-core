@@ -268,6 +268,68 @@ test('a band cuff takes the sleeve\'s last stretch; a stand collar rises to a le
   for (const kind of ['flat', 'round']) assert.ok(count(kind, 1) > count(kind, 0) * 1.3, kind);
 });
 
+// a band's free edge as a line: for each of its vertices that has a neighbour on either side, how far it stands off
+// the straight line between the two (a smooth curve's vertices stand off it by little, a ragged line's by a lot)
+function offItsLine(p, edge) {
+  const E = p.edges[edge], id = new Map(), of = [], first = [];
+  for (let i = 0; i < p.count; i++) { const k = placeKey(p, i); if (!id.has(k)) { id.set(k, id.size); first.push(i); } of.push(id.get(k)); }
+  const uses = new Map();
+  for (let t = 0; t < p.index.length; t += 3) for (let c = 0; c < 3; c++) {
+    const a = of[p.index[t + c]], b = of[p.index[t + (c + 1) % 3]], k = a < b ? `${a}_${b}` : `${b}_${a}`;
+    uses.set(k, (uses.get(k) || 0) + 1);
+  }
+  const nb = new Map();
+  for (const [k, n] of uses) {
+    if (n !== 1) continue;
+    const [a, b] = k.split('_').map(Number);
+    if (E[first[a]] > 1e-6 || E[first[b]] > 1e-6) continue;
+    for (const [x, y] of [[a, b], [b, a]]) { if (!nb.has(x)) nb.set(x, []); nb.get(x).push(y); }
+  }
+  let n = 0, sum = 0, max = 0;
+  for (const [j, list] of nb) {
+    if (list.length !== 2) continue;
+    const A = at(p, first[list[0]]), B = at(p, first[j]), C = at(p, first[list[1]]);
+    const ac = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], l2 = ac[0] ** 2 + ac[1] ** 2 + ac[2] ** 2;
+    if (l2 < 1e-12) continue;
+    const k = ((B[0] - A[0]) * ac[0] + (B[1] - A[1]) * ac[1] + (B[2] - A[2]) * ac[2]) / l2;
+    const d = Math.hypot(B[0] - A[0] - ac[0] * k, B[1] - A[1] - ac[1] * k, B[2] - A[2] - ac[2] * k);
+    n++; sum += d * d; max = Math.max(max, d);
+  }
+  return { n, rms: Math.sqrt(sum / (n || 1)), max };
+}
+
+test('a turned band\'s free edge is a smooth line on the cloth, and none of its triangles is turned over', { skip: noSpec }, (t) => {
+  // The edge is cut at a width measured on the skin; where the cloth has grown unevenly (a puffed sleeve's start, a
+  // loose fit) the cut wanders on the cloth, so the line is smoothed along itself. Measured without the smoothing:
+  // the vertex farthest off its line at 4.8 mm (the dress), 6.2 mm (the T-shirt), 8.0 mm (the shirt), 6.8 mm and
+  // 10.4 mm (the cuffs); with it 2.4, 3.1, 3.4, 3.0 and 5.4 mm, part of which is the curve itself.
+  for (const [name, id, v, band, edge, most] of [
+    ['a dress\'s round collar', 'dress', { sleeve: 0.3, puff: 0.8, collar: 'round' }, 'collar', 'neck', 0.0036],
+    ['a T-shirt\'s round collar', 'tshirt', { collar: 'round', collarSize: 0.3 }, 'collar', 'neck', 0.0036],
+    ['a shirt\'s round collar', 'shirt', { collar: 'round' }, 'collar', 'neck', 0.0038],
+    ['a long sleeve\'s turned cuffs', 'longsleeve', { cuff: 'turned', cuffSize: 0.5 }, 'cuff', 'cuff', 0.0036],
+    ['a robe\'s turned cuffs', 'robe', { cuff: 'turned' }, 'cuff', 'cuff', 0.006],
+  ]) {
+    const p = part(makeGarment(body(), mk(id, v)), band), off = offItsLine(p, edge);
+    t.diagnostic(`${name}: ${off.n} vertices on the line, ${mm(off.rms)} off it (rms), ${mm(off.max)} at most`);
+    assert.ok(off.n > 30 && off.max < most, `${name}: ${mm(off.max)}`);
+    // each triangle faces the way its vertices' normals do
+    let turned = 0;
+    for (let k = 0; k < p.index.length; k += 3) {
+      const [a, b, c] = [p.index[k], p.index[k + 1], p.index[k + 2]], A = at(p, a), B = at(p, b), C = at(p, c);
+      const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      let dot = 0;
+      for (const i of [a, b, c]) for (let x = 0; x < 3; x++) dot += n[x] * p.normal[i * 3 + x];
+      if (dot < 0) turned++;
+    }
+    assert.equal(turned, 0, `${name}: triangles turned over`);
+  }
+  // a flat collar's points are corners, and stay where they were cut: the sharpest turn on its line is still a point
+  const flat = part(makeGarment(body(), mk('longsleeve', { collar: 'flat', collarSize: 0.6 })), 'collar');
+  assert.ok(offItsLine(flat, 'neck').max > 0.002, mm(offItsLine(flat, 'neck').max));
+});
+
 test('built on a reshaped body, a band keeps its vertices, triangles and UVs, and its join to the shell', { skip: noSpec }, (t) => {
   const shaped = (e) => {
     const s = parseGlb(spec()), sk = shapedSkinning(s.json, s.bin, { body: setEdits(newEdits(), Object.entries(e)).body });
@@ -402,5 +464,5 @@ test('the bake: a band\'s trim and lines follow its free edge, in its own colour
   // the cuffs: the cloth's colour (none of their own), trimmed; the lines are the collar's
   assert.ok(cuff.n.cloth > 300 && cuff.n.trim > 100 && cuff.n.line === 0 && cuff.n.white === 0, JSON.stringify(cuff.n));
   // pinned: the same pictures in Node, a browser and the Mac app
-  assert.deepEqual([shell.hash, collar.hash, cuff.hash], ['eda13112b209ab26', '0fc2c29c1a5dec9d', 'bab8b1a6bea0a7fd']);
+  assert.deepEqual([shell.hash, collar.hash, cuff.hash], ['eda13112b209ab26', '1d08e7d65f96d12c', 'bab8b1a6bea0a7fd']);
 });
