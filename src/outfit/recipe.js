@@ -91,6 +91,8 @@ const lookSchema = {
         base: { type: 'string', pattern: HEX }, pattern: { type: 'string', pattern: HEX }, trim: { type: 'string', pattern: HEX }, lining: { type: 'string', pattern: HEX },
         collar: { type: 'string', pattern: HEX, description: 'the collar\'s own colour; the cloth\'s when absent' },
         cuff: { type: 'string', pattern: HEX, description: 'the cuffs\' own colour; the cloth\'s when absent' },
+        frill: { type: 'string', pattern: HEX, description: 'the hem frill\'s own colour; the cloth\'s when absent' },
+        petticoat: { type: 'string', pattern: HEX, description: 'the petticoat\'s own colour; the cloth\'s when absent' },
       },
     },
     trimWidth: { type: 'number', minimum: 0, maximum: 0.1, description: 'metres' },

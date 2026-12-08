@@ -830,20 +830,29 @@ export function skirtWeights(body, L, topY, y, side) {
   return all.filter((s) => s[0] !== undefined);
 }
 
-function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side' }) {
+// `hang`: how far below the hem something will hang from it (a frill, a petticoat; metres, 0 for nothing): the sweep is
+// then carried on that far under the hem, as rings of its own that the skirt does not use, and given back as `under`
+// (hangStrip builds on it).
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0 }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
   const nR = 30, nA = 64;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
   const cz = L.hipsZ;
   const R = BODY_REGIONS.length, ARM = BODY_REGIONS.indexOf('arm'), HAND = BODY_REGIONS.indexOf('hand');
   const pts = [];
+  let floorY = Infinity;
   for (let i = 0; i < body.count; i++) {
+    if (body.pos[i * 3 + 1] < floorY) floorY = body.pos[i * 3 + 1];
     if (body.regionW[i * R + ARM] + body.regionW[i * R + HAND] < 0.3 && body.pos[i * 3 + 1] < topY + 0.03) pts.push(body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]);
   }
+  // what hangs from the hem stops short of the floor: it is made shorter by `fits`, never left out
+  const fits = hang > 0 ? Math.min(1, Math.max(0.01, hemY - floorY - 0.008) / hang) : 1;
+  const nB = hang > 0 ? Math.ceil(hang * fits / HANG_STEP) + 1 : 0;
+  for (let i = 1; i <= nB; i++) ys.push(hemY - i * HANG_STEP);
   const body0 = reach(pts, ys, 0, cz, nA, 0.025);
   const spread = 0.05 + flare * 0.95;
   const rings = [];
-  for (let k = 0; k < nR; k++) {
+  for (let k = 0; k < ys.length; k++) {
     const drop = topY - ys[k];
     const ring = new Float32Array(nA);
     for (let a = 0; a < nA; a++) {
@@ -859,15 +868,20 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     }
     rings.push(ring);
   }
+  // the cloth's distance from the axis on ring k at angle step a, pleats and ruffle and all, with its angle
+  const radius = (k, a) => {
+    const drop = topY - ys[k];
+    const f = from + (to - from) * (a / nA);
+    const th = f * TAU;
+    let r = rings[k][Math.floor(f * nA) % nA] + margin;
+    if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
+    if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * 44)) * ease(0.06, 0, ys[k] - hemY);
+    return [r, th, f];
+  };
   const verts = [];
   for (let k = 0; k < nR; k++) {
-    const drop = topY - ys[k];
     for (let a = 0; a <= nA; a++) {
-      const f = from + (to - from) * (a / nA);
-      const th = f * TAU;
-      let r = rings[k][Math.floor(f * nA) % nA] + margin;
-      if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
-      if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * 44)) * ease(0.06, 0, ys[k] - hemY);
+      const [r, th, f] = radius(k, a);
       const sideDist = to - from < 1 ? Math.min(f - from, to - f) * TAU * r : 1;
       verts.push({
         p: [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r],
@@ -878,7 +892,108 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
       });
     }
   }
-  return { verts, tris: gridTris(nR, nA, false), hemY };
+  // the sweep under the hem: the skirt's last ring but one, its hem ring, then a ring every HANG_STEP
+  let under = null;
+  if (nB) {
+    const grid = [];
+    for (let k = nR - 2; k < ys.length; k++) {
+      const row = [];
+      for (let a = 0; a <= nA; a++) { const [r, th] = radius(k, a); row.push([Math.cos(th) * r, ys[k], cz + Math.sin(th) * r]); }
+      grid.push(row);
+    }
+    under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1) };
+  }
+  return { verts, tris: gridTris(nR, nA, false), hemY, under };
+}
+
+// ---- what hangs from a hem ----------------------------------------------------------------------------------------
+
+/** The parts that hang from a skirt's hem, in the order they are built: a frill sewn along it, a petticoat showing below it. */
+export const HANG_NAMES = Object.freeze(['frill', 'petticoat']);
+const HANG_STEP = 0.01; // the rings of a sweep carried on under a hem are this far apart
+const HANG_TUCK = 0.002; // a hung strip starts this far above the hem, behind the cloth
+const FOLD_PITCH = 0.035; // a fold of a gathered strip is about this wide
+const FOLD_STEPS = 4; // and has this many columns of vertices
+const FOLD_WAVE = [0, 1, 0, -1];
+
+/**
+ * What a garment's values ask to hang from its hem: { frill (how deep, metres; 0 for none), petticoat (how far it
+ * shows below the hem, or below the frill; 0 for none) }. fields: the values its style takes.
+ */
+function hangsOf(fields, v) {
+  const on = (k) => (fields.includes(k) && v[k] > 0 ? v[k] : 0);
+  return { frill: on('frill') ? lerp(0.02, 0.08, on('frill')) : 0, petticoat: on('petticoat') ? lerp(0.015, 0.06, on('petticoat')) : 0 };
+}
+
+// How many folds a gathered strip round a hem has. It goes by the values alone and never by the body, so the strip
+// has the same vertices on every body (an item's accessors keep their lengths when it is built again on its wearer):
+// the hem's size as the values put it, a fold every FOLD_PITCH. arc: the part of a full turn the strip goes round.
+function foldsOf(length, flare, arc) {
+  const down = lerp(0.23, 0.85, length);
+  const r = 0.15 + Math.max(0, down - 0.06) * (0.05 + 0.95 * flare);
+  return Math.max(4, Math.round(Math.min(120, Math.max(24, (TAU * r) / FOLD_PITCH)) * arc));
+}
+
+// a point of a sweep carried on under the hem: d metres below the hem (above it when negative, as far as the
+// skirt's last ring but one), x along the hem in angle steps
+function underAt(u, d, x) {
+  let i = 0, t = 1 + d / u.above;
+  if (d > 0) { const q = d / HANG_STEP; i = 1 + Math.min(Math.floor(q), u.grid.length - 3); t = q - (i - 1); }
+  const a = Math.min(Math.floor(x), u.nA - 1), s = x - a;
+  const A = u.grid[i][a], B = u.grid[i][a + 1], C = u.grid[i + 1][a], D = u.grid[i + 1][a + 1];
+  const out = [0, 0, 0];
+  for (let c = 0; c < 3; c++) { const top = A[c] + (B[c] - A[c]) * s, low = C[c] + (D[c] - C[c]) * s; out[c] = top + (low - top) * t; }
+  return out;
+}
+
+// A strip of cloth hung from a skirt's hem (sw: its sweep, with `under`): it starts a little above the hem and
+// `inset` behind the cloth, meets the hem's line, and goes `depth` down the sweep carried on under the hem, leaning
+// out by `kick` for each metre down and gathered into `folds` folds that deepen to `wave` (metres, out from the
+// sweep and never in) between `from` and `to` of its way down. `stay`: it keeps its inset all the way (a petticoat),
+// where a frill comes out to the hem's line. `turn`: -1 puts its folds half a fold round from a strip with 1.
+// → { verts, tris, cols (per column: the hem's angle step it hangs from and how far on to the next), row (vertices
+// in a row), fixed (its first rows, which stay with the hem) }
+function hangStrip(body, v, L, sw, { depth: full, folds, kick, wave, from, to, inset, stay = false, turn = 1, edge = null }) {
+  const u = sw.under, nC = folds * FOLD_STEPS, arc = u.to - u.from;
+  // its rows and its UVs go by the depth the values ask for, the same on every body; its size by what fits this one
+  const rows = Math.max(2, Math.min(8, Math.round(full / 0.012))), depth = full * u.fits;
+  const cols = [], verts = [], grid = [];
+  for (let j = 0; j <= nC; j++) { const x = (j / nC) * u.nA, a = Math.min(Math.floor(x), u.nA - 1); cols.push([a, x - a]); }
+  // how far down each column has come, and how far out it was a row before: every column is the same length of
+  // cloth, so one that leans further out ends higher, and the lower edge goes up and down with the folds
+  const fell = new Float64Array(nC + 1), was = new Float64Array(nC + 1);
+  for (let i = 0; i <= rows + 1; i++) {
+    const t = i ? (i - 1) / rows : 0, step = i > 1 ? depth / rows : 0;
+    const row = [];
+    for (let j = 0; j <= nC; j++) {
+      const e = j / nC;
+      // no two folds alike: each a little deeper or shallower than the next, the same again after a full turn
+      const deep = 1 + 0.2 * Math.sin(TAU * 3 * e * arc + 1) + 0.12 * Math.sin(TAU * 7 * e * arc + 2.5);
+      const lean = kick * depth * t + wave * deep * ease(from, to, t) * (0.5 + 0.5 * turn * FOLD_WAVE[j % FOLD_STEPS]);
+      if (i > 1) fell[j] += Math.sqrt(Math.max(step * step - (lean - was[j]) * (lean - was[j]), 0.16 * step * step));
+      was[j] = lean;
+      const d = i ? fell[j] : -HANG_TUCK;
+      const q = underAt(u, d, e * u.nA);
+      const dx = q[0], dz = q[2] - u.cz, l = Math.hypot(dx, dz) || 1;
+      const out = lean - inset * (stay || !i ? 1 : 0);
+      const p = [q[0] + (dx / l) * out, q[1], q[2] + (dz / l) * out];
+      row.push(p);
+      verts.push({ p, skin: skirtWeights(body, L, u.topY, p[1], dx / l), uv: [e, (i ? HANG_TUCK + full * t : 0) / (full + HANG_TUCK)], side: arc < 1 ? Math.min(e, 1 - e) * arc * TAU * l : 1 });
+    }
+    grid.push(row);
+  }
+  // each vertex's distance from the strip's lower edge, along its own column of cloth
+  const row = nC + 1;
+  for (let j = 0; j <= nC; j++) {
+    let far = 0;
+    for (let i = rows + 1; i >= 0; i--) {
+      if (i <= rows) far += Math.hypot(grid[i + 1][j][0] - grid[i][j][0], grid[i + 1][j][1] - grid[i][j][1], grid[i + 1][j][2] - grid[i][j][2]);
+      const q = verts[i * row + j];
+      q.trim = Math.min(far, q.side);
+      q.edges = edge ? { [edge]: far, ...(arc < 1 ? { [u.sides]: q.side } : {}) } : {};
+    }
+  }
+  return { verts, tris: gridTris(rows + 2, nC, false), cols, row, fixed: 2, folds: Object.freeze({ count: folds, steps: FOLD_STEPS, turn, from, to }) };
 }
 
 const headCentre = (body) => {
@@ -1122,12 +1237,18 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   // the lathes, and everything after the cut, on the body it is built on
   const L = target ? target.L : L0;
   body = target ? target.body : body;
+  // what hangs from its hem (a frill, a petticoat), built with the skirt and put on after it is cleared
+  const hangs = hangsOf(spec.fields, v), hung = [];
+  let swept = null;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
-    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle }), 'skirt'));
+    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat }), flare: v.flare, arc: 1 };
+    parts.push(swept.part = lathePart(body, swept.sw, 'skirt'));
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it
-    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(0.5, under), pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle }), 'panel'));
+    const flare = Math.max(0.5, under);
+    swept = { sw: sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare, pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle, hang: hangs.frill }), flare, arc: 0.26 };
+    parts.push(swept.part = lathePart(body, swept.sw, 'panel'));
   } else if (fam === 'outer' && st === 'robe') {
     // the robe's skirt, open at the front
     const gap = 0.025 + v.open * 0.05;
@@ -1135,6 +1256,28 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   } else if (fam === 'headwear') {
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, make(body, v), 'hat'));
+  }
+  if (swept?.sw.under) {
+    const { sw, part } = swept, u = sw.under, folds = foldsOf(v.length, swept.flare, swept.arc);
+    const frill = hangs.frill, show = hangs.petticoat;
+    const strips = {
+      // a frill leans out from the hem and is gathered from just under it; the hem's edge is then the frill's
+      frill: frill && { depth: frill, folds, kick: 0.3, wave: lerp(0.007, 0.011, v.frill), from: 0, to: 0.3, inset: 0.001, edge: 'hem' },
+      // a petticoat hangs straight on, behind the cloth and behind a frill, its folds between the frill's
+      petticoat: show && { depth: frill + show, folds, kick: 0.04, wave: 0.004, from: 0.3, to: 1, inset: 0.003, stay: true, turn: -1 },
+    };
+    for (const name of HANG_NAMES) {
+      if (!strips[name]) continue;
+      const strip = hangStrip(body, v, L, sw, strips[name]);
+      const made = lathePart(body, strip, name);
+      // its folds, for the paint (./bake.js) and for what is worn over it (./clear.js): how many, the columns of
+      // vertices in one, which way they start, and where down it they deepen
+      made.folds = strip.folds;
+      hung.push({ part: made, strip });
+    }
+    if (strips.frill) part.edges.hem.fill(1);
+    // where the hem is before anything under it moves it
+    swept.hem = part.position.slice(u.hemAt * 3, (u.hemAt + u.nA + 1) * 3);
   }
   // the bands on its edges, after the parts there were before them: a collar, then cuffs
   const made = [];
@@ -1187,12 +1330,41 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
       parts.push(part);
     }
   }
+  if (hung.length) {
+    if (inner.length) {
+      // what hangs from the hem goes where the hem went, then clears what is worn under it on its own account: a
+      // petticoat first, then a frill over the petticoat too if that was moved
+      const { part, sw, hem } = swept, u = sw.under, S = part.position;
+      let lower = null;
+      for (const { part: h, strip } of hung) {
+        const P = h.position;
+        for (let i = 0; i < h.count; i++) {
+          const [a, s] = strip.cols[i % strip.row], k = (u.hemAt + a) * 3;
+          for (let c = 0; c < 3; c++) P[i * 3 + c] += (S[k + c] - hem[a * 3 + c]) * (1 - s) + (S[k + 3 + c] - hem[a * 3 + 3 + c]) * s;
+        }
+      }
+      for (const name of [...HANG_NAMES].reverse()) {
+        const h = hung.find((x) => x.part.name === name);
+        if (!h) continue;
+        const P = h.part.position, kept = P.slice(0, h.strip.fixed * h.strip.row * 3);
+        const c = clearInner(body, [h.part], lower ? [...inner, lower] : inner, v.thickness, skinSurface(body));
+        // its first rows stay with the hem
+        P.set(kept);
+        h.part.normal.set(smoothNormals(P, h.part.index));
+        cleared.moved += c.moved; cleared.most = Math.max(cleared.most, c.most);
+        if (name === 'petticoat' && c.moved) lower = { parts: [h.part], cloth: 0 };
+      }
+    }
+    for (const h of hung) parts.push(h.part);
+  }
   // where its painted details go, on the body its rest shape is on (a band takes none)
   const frame = Object.freeze(detailFrame(recipe, L));
   // a band has an edge and nothing else for a detail to stand on: no front and no waist. A collar turned over the
   // cloth lies where a bow is painted, so it keeps the bow's place and the bow is painted across it too
   const bowOn = frame.bowY != null ? Object.freeze({ bowY: frame.bowY }) : BAND_FRAME;
   const bandFrame = new Map(made.map((b) => [b.part, b.rides && b.part.name === 'collar' ? bowOn : BAND_FRAME]));
+  // and so has what hangs from a hem
+  for (const h of hung) bandFrame.set(h.part, BAND_FRAME);
   for (const p of parts) p.frame = bandFrame.get(p) ?? frame;
   return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }

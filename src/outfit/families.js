@@ -35,6 +35,8 @@ export const FIELDS = Object.freeze({
   collarSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how tall a stand collar is (2 to 5.5 cm), or how wide a flat or round one (2 to 6 cm at the back; a flat one\'s points reach 1.5 to 4 cm further)' },
   cuff: { type: 'enum', values: CUFFS, default: 'none', optional: true, means: 'the cuff at a sleeve\'s end: a band takes the sleeve\'s last stretch and holds it close to the arm; a turned one folds back over the sleeve and stands off it' },
   cuffSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how long a band cuff is (1.5 to 7 cm, never more than six tenths of the sleeve), or how far a turned one folds back (3 to 9 cm)' },
+  frill: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'a gathered strip of cloth sewn along the hem, a part of its own: how deep it is (2 to 8 cm); 0 is none. The hem\'s own wave is `ruffle`' },
+  petticoat: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'an under-skirt showing below the hem, or below the hem\'s frill: how far it shows (1.5 to 6 cm); 0 is none' },
 });
 
 const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
@@ -64,17 +66,17 @@ export const FAMILIES = Object.freeze({
   dress: {
     label: 'Dress',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']) },
+    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'frill', 'petticoat']) },
   },
   apron: {
     label: 'Apron',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'ruffle', 'thickness']) },
+    styles: { basic: style('shell+lathe', ['length', 'ruffle', 'thickness', 'frill']) },
   },
   skirt: {
     label: 'Skirt',
     style: 'basic',
-    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness']) },
+    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat']) },
   },
   legs: {
     label: 'Legs',

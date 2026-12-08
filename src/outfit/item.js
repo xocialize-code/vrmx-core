@@ -20,7 +20,7 @@ import { ITEM_TYPE_OF, FAMILIES } from './families.js';
 import { PRESETS } from './presets.js';
 import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
-import { makeGarment, buildValues, BAND_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
+import { makeGarment, buildValues, BAND_NAMES, HANG_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
 import { needsBake, partLooks, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 
@@ -45,12 +45,13 @@ export function lookColours(recipe) {
 }
 
 /**
- * Whether any part of a recipe's garment is painted into a texture: its cloth, or a collar or cuffs whose own look
- * needs one (./bake.js partLooks). parts: the garment's, as built; without them, as if every band the values ask for
- * were built (a sleeve too short for its cuff has none).
+ * Whether any part of a recipe's garment is painted into a texture: its cloth, or a collar, cuffs, a frill or a
+ * petticoat whose own look needs one (./bake.js partLooks). parts: the garment's, as built; without them, as if every
+ * such part the values ask for were built (a sleeve too short for its cuff has none).
  */
 export function bakesAny(recipe, parts = null) {
-  parts ||= [{ name: 'shell' }, ...BAND_NAMES.filter((name) => recipe.values?.[name] && recipe.values[name] !== 'none').map((name) => ({ name }))];
+  const v = recipe.values || {};
+  parts ||= [{ name: 'shell' }, ...BAND_NAMES.filter((name) => v[name] && v[name] !== 'none').map((name) => ({ name })), ...HANG_NAMES.filter((name) => v[name] > 0).map((name) => ({ name }))];
   return partLooks(recipe.look, parts).some(needsBake);
 }
 

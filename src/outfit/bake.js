@@ -33,6 +33,8 @@ import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
  *    clothEdges), where the skin's distance made them wider and uneven on loose cloth; where two edges' bands meet,
  *    each is read on its own and the nearer taken at each texel (was: the nearer at each vertex), so the corner is
  *    square; a strap top's armhole is its cuff edge all round (the strap's outer line was named neck).
+ * Since 3, with nothing painted before it changed: a gathered part (a frill, a petticoat; ./build.js hangStrip) has
+ * the shade of its folds painted.
  */
 export const OUTFIT_BAKE_VERSION = 3;
 
@@ -144,6 +146,8 @@ export function needsBake(look) {
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
   if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
+  // a gathered part's folds are painted (partLook marks its look): toon shading alone leaves them flat
+  if (look.gathers) return true;
   const c = look.colors || {};
   if (Array.isArray(look.trimAt) && !look.trimAt.length) return false;
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
@@ -151,20 +155,31 @@ export function needsBake(look) {
 
 /** The edge a band's free edge is (families.js EDGES): a collar's is the garment's `neck`, a cuff's its `cuff`. */
 const BAND_EDGE = Object.freeze({ collar: 'neck', cuff: 'cuff' });
+/**
+ * The parts with a look of their own, and the garment's edges each one's trim and lines can follow: a collar and a
+ * cuff (./build.js bandsOf) have their free edge; a frill sewn along a hem has the hem, and an apron's the sides it
+ * ends at; a petticoat has none.
+ */
+const OWN_EDGES = Object.freeze({ collar: ['neck'], cuff: ['cuff'], frill: ['hem', 'side'], petticoat: [] });
+/** Of those, the gathered ones (./build.js HANG_NAMES): their folds are painted. */
+const GATHERED = Object.freeze(['frill', 'petticoat']);
+/** The edge each of those parts takes from the rest of the garment, where it takes one: the hem is the frill's. */
+const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, frill: 'hem' });
 
 /**
- * The look one part is painted with. A collar or a cuff (./build.js bandsOf) with a colour of its own
- * (`colors.collar`, `colors.cuff`) is plain cloth in that colour; without one it is the garment's cloth, pattern and
- * all. Either way it takes the trim and the stripes of its own edge and none of the closure or the belt. A bow is
+ * The look one part is painted with. A collar, a cuff, a frill or a petticoat (./build.js bandsOf, HANG_NAMES) with a
+ * colour of its own (`colors.collar`, `colors.cuff`, `colors.frill`, `colors.petticoat`) is plain cloth in that
+ * colour; without one it is the garment's cloth, pattern and all. Either way it takes the trim and the stripes of its
+ * own edge (a petticoat has none, so neither) and none of the closure or the belt. A bow is
  * painted across a collar that is turned over the cloth where the bow is (its `frame` holds the bow's place,
- * ./build.js), so the bow lies on the collar and not under it; any other band takes none.
- * Every other part takes the look as it is, but for the edges the garment's bands have taken (`taken`, edge names):
- * a shell under a collar has no neck edge to trim.
+ * ./build.js), so the bow lies on the collar and not under it; no other such part takes one.
+ * Every other part takes the look as it is, but for the edges those parts have taken (`taken`, edge names):
+ * a shell under a collar has no neck edge to trim, and a skirt with a frill no hem.
  */
 export function partLook(look, name, taken = [], frame = null) {
-  const edge = BAND_EDGE[name];
+  const edges = OWN_EDGES[name];
   if (!look) return look;
-  if (!edge) {
+  if (!edges) {
     // an edge a band has taken is no edge of this part: no trim there and no lines
     if (!taken.length) return look;
     const trimAt = Array.isArray(look.trimAt) ? look.trimAt.filter((e) => !taken.includes(e)) : null;
@@ -174,8 +189,11 @@ export function partLook(look, name, taken = [], frame = null) {
   }
   const out = { ...look, closure: null, belt: null, bow: (frame?.bowY != null && look.bow) || null };
   delete out.placket;
-  if (Array.isArray(look.trimAt)) out.trimAt = look.trimAt.filter((e) => e === edge);
-  const at = look.stripes?.at?.filter((e) => e === edge) ?? [];
+  // what hangs from a hem is gathered: its folds are painted into its texture (bakePart), so it always has one
+  if (GATHERED.includes(name)) out.gathers = true;
+  if (Array.isArray(look.trimAt)) out.trimAt = look.trimAt.filter((e) => edges.includes(e));
+  else if (!edges.length) out.trimAt = [];
+  const at = look.stripes?.at?.filter((e) => edges.includes(e)) ?? [];
   out.stripes = at.length ? { ...look.stripes, at } : null;
   const own = look.colors?.[name];
   if (own) {
@@ -188,7 +206,7 @@ export function partLook(look, name, taken = [], frame = null) {
 
 /** The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name, frame? }] */
 export function partLooks(look, parts) {
-  const taken = parts.map((p) => BAND_EDGE[p.name]).filter(Boolean);
+  const taken = parts.map((p) => TAKES_EDGE[p.name]).filter(Boolean);
   return parts.map((p) => partLook(look, p.name, taken, p.frame));
 }
 
@@ -252,6 +270,10 @@ function detailsOn(part, look, trimW) {
   }
   return d.closure || d.belt || d.bow || d.stripes ? d : null;
 }
+
+// The shade painted in a gathered part's folds: the colour it goes toward (the flat look's shade over its base,
+// ./item.js BAKED_SHADE), how far at a valley's deepest (`most`), and how much of that already at the seam
+const FOLD_SHADE = Object.freeze({ tint: Object.freeze([0.62, 0.6, 0.68]), most: 0.55, seam: 0.3 });
 
 // a stripe's width and the gap between two, in metres
 const STRIPE = { width: 0.004, gap: 0.004 };
@@ -399,6 +421,9 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const RC = part.restCloth || RP;
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
   const stripes = details?.stripes || null;
+  // a gathered part's folds (./build.js hangStrip): how many across its UVs, which way they start, and where down
+  // the part they deepen
+  const folds = look?.gathers && part.folds ? part.folds : null;
   const col = [0, 0, 0];
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
   for (let i = 0; i < uv.length; i += 2) {
@@ -510,6 +535,14 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
         if (details.belt) paintBelt(col, details.belt, details.open, cx0, cy0, n[2], tri);
         if (details.bow) paintBow(col, details.bow, cx0, cy0, n[2], tri);
         col0 = col[0]; col1 = col[1]; col2 = col[2];
+      }
+      if (folds) {
+        // the shade in each fold's valley, faint at the seam and full where the folds are deepest
+        const fu = (w0 * uv[2 * a] + w1 * uv[2 * b] + w2 * uv[2 * c]) * folds.count - (folds.turn > 0 ? 0.75 : 0.25);
+        const off = Math.abs(fu - Math.floor(fu + 0.5));
+        const q = clamp01(1 - off / 0.3), down = clamp01((w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1] - folds.from) / (folds.to - folds.from));
+        const k = FOLD_SHADE.most * q * q * (3 - 2 * q) * (FOLD_SHADE.seam + (1 - FOLD_SHADE.seam) * down * down * (3 - 2 * down));
+        col0 *= 1 + (FOLD_SHADE.tint[0] - 1) * k; col1 *= 1 + (FOLD_SHADE.tint[1] - 1) * k; col2 *= 1 + (FOLD_SHADE.tint[2] - 1) * k;
       }
       const o = (y * W + x) * 3;
       rgb[o] = Math.round(clamp01(col0) * 255); rgb[o + 1] = Math.round(clamp01(col1) * 255); rgb[o + 2] = Math.round(clamp01(col2) * 255);

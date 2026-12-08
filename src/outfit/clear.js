@@ -76,6 +76,28 @@ function outwardNormals(parts, skin, space, body) {
   });
 }
 
+// A gathered part (a frill, a petticoat: ./build.js hangStrip, `part.folds`) as the cloth over it meets it: every
+// vertex out where its folds are furthest out, on the line from one fold's crest to the next. An outer garment's
+// vertices are further apart than the folds, so cleared against the folds themselves it would let the crests between
+// its vertices through. p: the part, n: its outward normals → [positions, normals]
+function overFolds(p, n) {
+  const { count, steps, turn } = p.folds, row = count * steps + 1, rows = p.count / row;
+  if (!Number.isInteger(rows)) return [p.position, n];
+  const P = p.position, pos = Float32Array.from(P), nrm = Float32Array.from(n);
+  const crest = turn > 0 ? steps / 4 : (3 * steps) / 4, last = (row - 1) * 3;
+  // round a whole hem its first and last columns are one place, and the crests go on round
+  const closed = Math.abs(P[0] - P[last]) + Math.abs(P[1] - P[last + 1]) + Math.abs(P[2] - P[last + 2]) < 1e-6;
+  for (let i = 0; i < rows; i++) for (let j = 0; j < row; j++) {
+    const f = Math.floor((j - crest) / steps), t = (j - crest - f * steps) / steps;
+    let a = crest + f * steps, b = a + steps;
+    if (a < 0) { if (!closed) continue; a += row - 1; }
+    if (b > row - 1) { if (!closed) continue; b -= row - 1; }
+    const o = (i * row + j) * 3, A = (i * row + a) * 3, B = (i * row + b) * 3;
+    for (let c = 0; c < 3; c++) { pos[o + c] = P[A + c] + (P[B + c] - P[A + c]) * t; nrm[o + c] = n[A + c] + (n[B + c] - n[A + c]) * t; }
+  }
+  return [pos, nrm];
+}
+
 // one surface over every inner part, with outward normals, for nearest-point queries
 function innerSurface(inner, skin, space, body) {
   const parts = inner.flatMap((g) => g.parts);
@@ -85,8 +107,9 @@ function innerSurface(inner, skin, space, body) {
   const out = outwardNormals(parts, skin, space, body);
   let v = 0, t = 0;
   parts.forEach((p, k) => {
-    verts.set(p.position, v * 3);
-    normals.set(out[k], v * 3);
+    const [pos, nrm] = p.folds ? overFolds(p, out[k]) : [p.position, out[k]];
+    verts.set(pos, v * 3);
+    normals.set(nrm, v * 3);
     for (let i = 0; i < p.index.length; i++) tris[t + i] = p.index[i] + v;
     v += p.count; t += p.index.length;
   });
