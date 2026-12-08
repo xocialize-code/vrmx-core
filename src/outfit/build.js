@@ -1,0 +1,652 @@
+// Building a garment from a recipe, on a body read by ./body.js. Two builders, as the families name them:
+//
+// - **shell:** the body's own skin, cut to the garment's outline by a few signed fields (hem, neckline, cuffs …),
+//   pushed out by clearance, ease and the cloth's thickness, relaxed, and kept outside the skin. Each vertex keeps
+//   the weights and atlas UVs of the skin it came from.
+// - **lathe:** rings swept round a vertical axis, each ring at least as wide as the body inside it (skirts, a dress's
+//   or a robe's skirt, an apron's panel, hats).
+//
+// The values keep the meanings of the first clothing generator, whose garments these reproduce (OUTFIT-PLAN.md §4
+// step 3, slice 2; every vertex compared once against a dump of its meshes, and test/outfit-build.test.mjs checks a
+// sample of that). One thing is
+// deliberately not reproduced: its lathe weights summed to less than 1 below the knee, which shrank those skirts
+// toward the origin when skinned; ours sum to 1. The witch hat's shape is our own.
+//
+// Plain arrays, no three.js. Positions are worked in doubles and stored as Float32 only in the output.
+
+import { makeSurface, nearest } from '../fit/geom.js';
+import { invert } from '../math.js';
+import { FAMILIES, FIELDS } from './families.js';
+import { outfitLandmarks } from './levels.js';
+import { BODY_REGIONS } from './body.js';
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const ease = (e0, e1, x) => { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
+const TAU = Math.PI * 2;
+
+// ---- what a recipe asks the builders for ------------------------------------------------------------------------
+
+/** The values a build reads: every field at its default, then the recipe's. */
+export function buildValues(recipe) {
+  const v = {};
+  for (const [k, f] of Object.entries(FIELDS)) v[k] = f.default;
+  return Object.assign(v, recipe.values);
+}
+
+const isLegs = (fam) => fam === 'legs';
+const isUpper = (fam) => fam === 'top' || fam === 'outer' || fam === 'dress';
+
+// cloth offsets: clearance off the skin, ease (looseness), thickness, and relaxing passes
+function clothOffsets(fam, st, v) {
+  const t = 0.0015 + v.thickness * 0.008;
+  if (fam === 'outer') return { clear: 0.004, ease: 0.008 + v.fit * 0.05, thick: t + 0.003, passes: 4 + Math.round(v.fit * 10) };
+  if (fam === 'top' && st === 'loose') return { clear: 0.004, ease: 0.006 + v.fit * 0.045, thick: t, passes: 4 + Math.round(v.fit * 10) };
+  if (fam === 'legs' && st === 'trousers') return { clear: 0.003, ease: 0.003 + v.fit * 0.03, thick: t, passes: 2 + Math.round(v.fit * 6) };
+  if (fam === 'legs') return { clear: 0.0018, ease: v.fit * 0.01, thick: t * 0.5, passes: 1 };
+  if (fam === 'socks') return { clear: 0.0018, ease: 0.001, thick: t * 0.5, passes: 1 };
+  if (fam === 'gloves') return { clear: 0.002, ease: 0.001, thick: t * 0.6, passes: 1 };
+  if (fam === 'footwear' && st === 'shoe') return { clear: 0.004, ease: 0.005, thick: t + 0.002, passes: 3 };
+  if (fam === 'footwear') return { clear: 0.004, ease: 0.004 + v.fit * 0.02, thick: t + 0.002, passes: 3 };
+  if (fam === 'apron') return { clear: 0.02, ease: 0.004, thick: t, passes: 3 };
+  return { clear: 0.0028, ease: 0.002 + v.fit * 0.04, thick: t, passes: 2 + Math.round(v.fit * 9) };
+}
+
+// The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band; a
+// `trimOnly` field draws trim without cutting.
+function outline(fam, st, v, L) {
+  const out = [];
+  const onArm = (q) => clamp01((q.r.arm + q.r.hand) * 2);
+  if (isUpper(fam)) {
+    const hemY = fam === 'dress' || st === 'robe' ? L.waistY - 0.035 : lerp(L.underbustY, L.crotchY + 0.035, v.length);
+    out.push({ hem: true, f: (q) => q.p[1] - hemY });
+    // the neckline, deeper at the front than the back; away from the neck it grows, so the arms (level with the
+    // shoulders in the T-pose) are neither cut nor trimmed
+    const turtle = v.neckline === 'turtle';
+    const cutY = turtle ? L.neckBaseY + 0.055 : L.neckBaseY - 0.012;
+    const half = v.neckline === 'boat' ? 0.16 : v.neckline === 'v' ? 0.08 : 0.09;
+    const front = (turtle ? 0 : 0.03) + v.neckDepth * (v.neckline === 'boat' ? 0.05 : 0.17);
+    const back = 0.012 + v.neckDepth * 0.03;
+    const across = (x) => (v.neckline === 'v' ? Math.max(0, 1 - Math.abs(x) / half) : Math.max(0, 1 - (x / half) ** 2));
+    out.push({
+      hem: true,
+      f: (q) => {
+        const depth = lerp(back, front, ease(-0.02, 0.03, q.p[2] - L.neckZ));
+        return cutY - depth * across(q.p[0]) - q.p[1] + Math.max(0, Math.abs(q.p[0]) - (half + 0.015)) * 3;
+      },
+    });
+    if (st === 'straps' || v.sleeve <= 0.02) {
+      out.push({ hem: true, f: (q) => 0.42 - (q.r.arm + q.r.hand) });
+      if (st === 'straps') out.push({ hem: true, f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
+    } else {
+      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      out.push({ hem: true, f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
+    }
+    if (fam === 'outer' && v.open > 0.02) {
+      out.push({
+        hem: true,
+        f: (q) => {
+          if (!(q.p[2] > L.hipsZ + 0.02)) return 1;
+          return Math.abs(q.p[0]) - (0.004 + v.open * 0.02 + Math.max(0, q.p[1] - L.underbustY) * v.open * 0.7);
+        },
+      });
+    }
+  } else if (isLegs(fam)) {
+    const top = lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
+    const hemY = lerp(L.crotchY - 0.05, L.ankleY - 0.02, v.length);
+    out.push({ hem: true, f: (q) => top - q.p[1] });
+    out.push({ hem: true, f: (q) => q.p[1] - hemY });
+  } else if (fam === 'apron') {
+    // the bib, a front panel from the waist to above the bust
+    const top = L.underbustY + 0.075, bottom = L.waistY - 0.03;
+    out.push({ hem: true, f: (q) => top - q.p[1] });
+    out.push({ hem: false, f: (q) => q.p[1] - bottom });
+    out.push({ hem: true, f: (q) => (0.052 + (top - q.p[1]) * 0.12) - Math.abs(q.p[0]) });
+    out.push({ hem: false, f: (q) => q.n[2] - 0.25 });
+  } else if (fam === 'socks') {
+    const top = lerp(L.ankleY + 0.05, L.crotchY - 0.07, v.length);
+    out.push({ hem: true, f: (q) => top - q.p[1] });
+  } else if (fam === 'footwear') {
+    const top = st === 'boot' ? lerp(0.2, 0.46, v.length) : lerp(L.ankleY - 0.005, L.ankleY + 0.05, v.length);
+    out.push({ hem: true, f: (q) => top - q.p[1] });
+    out.push({ hem: true, trimOnly: true, f: (q) => (q.p[1] + 0.004) * 0.9 });
+  } else if (fam === 'gloves') {
+    const cut = L.wristX - 0.02 - v.length * 0.14;
+    out.push({ hem: true, f: (q) => Math.abs(q.p[0]) * onArm(q) - cut });
+  }
+  return out;
+}
+
+// ---- the shell --------------------------------------------------------------------------------------------------
+
+// a building vertex from body vertex i: place, welded normal, weights, region weights
+function fromBody(body, i) {
+  const R = BODY_REGIONS.length, w = body.weldOf[i];
+  const r = {};
+  for (let k = 0; k < R; k++) r[BODY_REGIONS[k]] = body.regionW[i * R + k];
+  return {
+    p: [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]],
+    n: [body.weldNormal[w * 3], body.weldNormal[w * 3 + 1], body.weldNormal[w * 3 + 2]],
+    skin: body.skin[i].map((s) => s.slice()),
+    r,
+  };
+}
+
+// a vertex part way (t) from A to B: weights merged (the four largest, renormalised), everything else interpolated
+function between(A, B, t) {
+  const w = new Map();
+  for (const [j, x] of A.skin) w.set(j, (w.get(j) ?? 0) + x * (1 - t));
+  for (const [j, x] of B.skin) w.set(j, (w.get(j) ?? 0) + x * t);
+  const skin = [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const sum = skin.reduce((s, x) => s + x[1], 0) || 1;
+  for (const s of skin) s[1] /= sum;
+  const r = {};
+  for (const k in A.r) r[k] = lerp(A.r[k], B.r[k], t);
+  const n = [lerp(A.n[0], B.n[0], t), lerp(A.n[1], B.n[1], t), lerp(A.n[2], B.n[2], t)];
+  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  return { p: [lerp(A.p[0], B.p[0], t), lerp(A.p[1], B.p[1], t), lerp(A.p[2], B.p[2], t)], n: [n[0] / l, n[1] / l, n[2] / l], skin, r };
+}
+
+// Keep the part of the mesh where f >= 0. Triangles half in are split at the zero crossing; each new vertex is
+// made once per edge.
+function cutAway(mesh, f) {
+  const val = mesh.verts.map((q) => { const x = f(q); return Math.abs(x) < 1e-7 ? 1e-7 : x; });
+  const made = new Map();
+  const at = (a, b) => {
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    let id = made.get(key);
+    if (id === undefined) {
+      const t = val[a] / (val[a] - val[b]);
+      id = mesh.verts.length;
+      mesh.verts.push(between(mesh.verts[a], mesh.verts[b], t));
+      val.push(1e-7);
+      made.set(key, id);
+    }
+    return id;
+  };
+  const uvAt = (tri, i, j) => {
+    const t = val[tri.v[i]] / (val[tri.v[i]] - val[tri.v[j]]);
+    return [lerp(tri.uv[i][0], tri.uv[j][0], t), lerp(tri.uv[i][1], tri.uv[j][1], t)];
+  };
+  const kept = [];
+  for (const tri of mesh.tris) {
+    const inside = tri.v.map((i) => val[i] > 0);
+    const n = inside.filter(Boolean).length;
+    if (n === 3) { kept.push(tri); continue; }
+    if (n === 0) continue;
+    if (n === 1) {
+      const i = inside.indexOf(true), j = (i + 1) % 3, k = (i + 2) % 3;
+      const v = [], uv = [];
+      v[i] = tri.v[i]; uv[i] = tri.uv[i];
+      v[j] = at(tri.v[i], tri.v[j]); uv[j] = uvAt(tri, i, j);
+      v[k] = at(tri.v[i], tri.v[k]); uv[k] = uvAt(tri, i, k);
+      kept.push({ v, uv });
+    } else {
+      // the quad i, j, (j-k), (k-i), as two triangles in the original winding
+      const k = inside.indexOf(false), i = (k + 1) % 3, j = (k + 2) % 3;
+      const jk = at(tri.v[j], tri.v[k]), ki = at(tri.v[k], tri.v[i]);
+      const uvJK = uvAt(tri, j, k), uvKI = uvAt(tri, k, i);
+      const place = (vs, uvs) => { const v = [], uv = []; [i, j, k].forEach((slot, s) => { v[slot] = vs[s]; uv[slot] = uvs[s]; }); return { v, uv }; };
+      kept.push(place([tri.v[i], tri.v[j], jk], [tri.uv[i], tri.uv[j], uvJK]));
+      kept.push(place([tri.v[i], jk, ki], [tri.uv[i], uvJK, uvKI]));
+    }
+  }
+  mesh.tris = kept;
+}
+
+const surfaceOf = new WeakMap();
+const skinSurface = (body) => {
+  let s = surfaceOf.get(body);
+  if (!s) { s = makeSurface(body.pos, body.index, { cell: 0.02 }); surfaceOf.set(body, s); }
+  return s;
+};
+
+function growShell(body, fam, st, v, L) {
+  const fields = outline(fam, st, v, L);
+  const verts = [], seen = new Map(), tris = [];
+  const R = BODY_REGIONS.length, HEAD = BODY_REGIONS.indexOf('head');
+  const take = (i) => {
+    const w = body.weldOf[i];
+    let id = seen.get(w);
+    if (id === undefined) { id = verts.length; verts.push(fromBody(body, i)); seen.set(w, id); }
+    return id;
+  };
+  const idx = body.index;
+  for (let t = 0; t < idx.length; t += 3) {
+    const c = [idx[t], idx[t + 1], idx[t + 2]];
+    if (c.every((i) => body.regionW[i * R + HEAD] > 0.5)) continue;
+    tris.push({ v: c.map(take), uv: c.map((i) => [body.uv[i * 2], body.uv[i * 2 + 1]]) });
+  }
+  const mesh = { verts, tris };
+  for (const fld of fields) if (!fld.trimOnly) cutAway(mesh, fld.f);
+
+  // only the vertices still used, in the order the triangles meet them
+  const used = new Map(), V = [];
+  for (const tri of mesh.tris) tri.v = tri.v.map((i) => { let k = used.get(i); if (k === undefined) { k = V.length; V.push(mesh.verts[i]); used.set(i, k); } return k; });
+  const T = mesh.tris;
+  if (!T.length) return null;
+
+  const hems = fields.filter((f) => f.hem);
+  const trim = V.map((q) => Math.min(1, ...hems.map((f) => f.f(q))));
+
+  // neighbours, and the open boundary (edges used once)
+  const nb = V.map(() => new Set());
+  const uses = new Map();
+  for (const tri of T) for (let e = 0; e < 3; e++) {
+    const a = tri.v[e], b = tri.v[(e + 1) % 3];
+    nb[a].add(b); nb[b].add(a);
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  const onEdge = new Uint8Array(V.length), edgeNb = V.map(() => []);
+  for (const [key, c] of uses) if (c === 1) {
+    const [a, b] = key.split('_').map(Number);
+    onEdge[a] = onEdge[b] = 1; edgeNb[a].push(b); edgeNb[b].push(a);
+  }
+
+  // push out along the normal
+  const o = clothOffsets(fam, st, v);
+  const legs = isLegs(fam);
+  const P = V.map((q, i) => {
+    let d = o.clear + o.thick + o.ease * ease(0, 0.05, trim[i] + 0.02);
+    if (legs) {
+      // less ease where the inner thighs face each other near the crotch, so the legs never fold into each other
+      const inward = Math.max(0, -q.n[0] * Math.sign(q.p[0] || 1)) + Math.max(0, -q.n[1]);
+      const nearCrotch = 1 - ease(0.04, 0.16, Math.abs(q.p[1] - L.crotchY) + Math.abs(q.p[0]) * 0.8);
+      d -= o.ease * Math.min(1, inward) * nearCrotch * 0.9;
+      if (st === 'trousers' && q.p[1] < L.kneeY) d += v.flare * (L.kneeY - q.p[1]) * 0.18;
+    }
+    if (fam === 'footwear' && st === 'boot' && q.p[1] > L.ankleY + 0.04) d += v.fit * 0.01;
+    const armW = clamp01((q.r.arm + q.r.hand) * 2);
+    if (v.puff > 0 && v.sleeve > 0.02 && armW > 0) {
+      // fullest half way along the sleeve, gathered at the shoulder and the cuff
+      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const s = clamp01((Math.abs(q.p[0]) - (L.shoulderX - 0.03)) / Math.max(0.03, endX - L.shoulderX + 0.03));
+      d += v.puff * 0.05 * Math.sin(Math.PI * s) ** 0.7 * armW;
+    }
+    if (v.bell > 0 && v.sleeve > 0.02 && armW > 0) {
+      // wider toward the cuff
+      const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
+      const s = clamp01((Math.abs(q.p[0]) - L.elbowX * 0.7) / Math.max(0.05, endX - L.elbowX * 0.7));
+      d += v.bell * 0.075 * s ** 1.6 * armW;
+    }
+    return [q.p[0] + q.n[0] * d, q.p[1] + q.n[1] * d, q.p[2] + q.n[2] * d];
+  });
+
+  // relax without shrinking (a step in, a slightly larger step back out); the boundary relaxes along itself
+  const pinned = V.map((q) => (legs && Math.abs(q.p[1] - L.crotchY) < 0.07 && Math.abs(q.p[0]) < 0.07 ? 1 : 0));
+  const relax = (factor) => {
+    const next = P.map((p) => p.slice());
+    for (let i = 0; i < V.length; i++) {
+      if (pinned[i]) continue;
+      const list = onEdge[i] ? edgeNb[i] : [...nb[i]];
+      if (!list.length) continue;
+      let x = 0, y = 0, z = 0;
+      for (const j of list) { x += P[j][0]; y += P[j][1]; z += P[j][2]; }
+      const s = 1 / list.length;
+      x *= s; y *= s; z *= s;
+      next[i][0] += (x - next[i][0]) * factor; next[i][1] += (y - next[i][1]) * factor; next[i][2] += (z - next[i][2]) * factor;
+    }
+    for (let i = 0; i < V.length; i++) P[i] = next[i];
+  };
+  for (let s = 0; s < o.passes; s++) { relax(0.5); relax(-0.53); }
+
+  // never inside the skin
+  const surf = skinSurface(body);
+  const minD = o.clear + o.thick * 0.5;
+  const hit = { d: 0, q: [0, 0, 0], n: [0, 0, 0], tri: 0, bary: [0, 0, 0] };
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < V.length; i++) {
+      const h = nearest(surf, P[i], 0.05, hit);
+      if (h && h.d < minD) P[i] = [h.q[0] + h.n[0] * minD, h.q[1] + h.n[1] * minD, h.q[2] + h.n[2] * minD];
+    }
+    if (pass === 0 && o.passes > 2) relax(0.3);
+  }
+  if (v.ruffle > 0) {
+    // a wave along every hem, gone a few centimetres in
+    for (let i = 0; i < V.length; i++) {
+      const fade = 1 - ease(0, 0.035, trim[i]);
+      if (fade <= 0) continue;
+      const q = V[i];
+      const k = v.ruffle * 0.009 * (0.5 + 0.5 * Math.sin((q.p[0] + q.p[2]) * 150 + q.p[1] * 60)) * fade;
+      P[i][0] += q.n[0] * k; P[i][1] += q.n[1] * k; P[i][2] += q.n[2] * k;
+    }
+  }
+  if (fam === 'footwear') {
+    // a sole under the foot, and room at the toe
+    const sole = 0.01 + v.thickness * 0.012;
+    for (let i = 0; i < V.length; i++) {
+      const y0 = V[i].p[1];
+      if (y0 < 0.03) P[i][1] -= sole * (1 - y0 / 0.03);
+      if (V[i].p[2] > L.toesZ - 0.02) P[i][2] += 0.008;
+    }
+  }
+
+  // the skin it hides (every field more than 2 cm inside)
+  const covered = new Uint8Array(body.count);
+  for (let i = 0; i < body.count; i++) {
+    const q = fromBody(body, i);
+    covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
+  }
+  return { V, T, P, trim, covered };
+}
+
+// ---- the lathe --------------------------------------------------------------------------------------------------
+
+// How far out the given points reach round a vertical axis, in rings at the heights ys and nA angle bins from +X
+// (the model's left) toward +Z (its front); points within `slab` of a ring's height count for it. Empty bins take
+// their neighbours, then each ring is smoothed once. → Float32Array per ring
+function reach(points, ys, cx, cz, nA, slab) {
+  const rings = ys.map(() => new Float32Array(nA).fill(-1));
+  for (let i = 0; i < points.length; i += 3) {
+    const x = points[i], y = points[i + 1], z = points[i + 2];
+    for (let k = 0; k < ys.length; k++) {
+      if (Math.abs(y - ys[k]) > slab) continue;
+      const dx = x - cx, dz = z - cz, r = Math.hypot(dx, dz);
+      const a = Math.floor((((Math.atan2(dz, dx) / TAU) + 1) % 1) * nA) % nA;
+      if (r > rings[k][a]) rings[k][a] = r;
+    }
+  }
+  for (const ring of rings) {
+    let known = 0;
+    for (const r of ring) if (r >= 0) known++;
+    if (!known) { ring.fill(0.05); continue; }
+    for (let pass = 0; pass < nA && ring.some((r) => r < 0); pass++) {
+      const was = ring.slice();
+      for (let a = 0; a < nA; a++) {
+        if (was[a] >= 0) continue;
+        const l = was[(a + nA - 1) % nA], r = was[(a + 1) % nA];
+        if (l >= 0 || r >= 0) ring[a] = Math.max(l, r);
+      }
+    }
+    const was = ring.slice();
+    for (let a = 0; a < nA; a++) ring[a] = (was[(a + nA - 1) % nA] + was[a] * 2 + was[(a + 1) % nA]) / 4;
+  }
+  return rings;
+}
+
+// a grid of rows × (nA + 1) vertices into triangles; `flip` swaps the winding
+function gridTris(rows, nA, flip) {
+  const tris = [], row = nA + 1;
+  for (let k = 0; k < rows - 1; k++) for (let a = 0; a < nA; a++) {
+    const i0 = k * row + a, i1 = i0 + 1, i2 = i0 + row, i3 = i2 + 1;
+    if (flip) tris.push([i0, i2, i1], [i1, i2, i3]); else tris.push([i0, i1, i2], [i1, i3, i2]);
+  }
+  return tris;
+}
+
+/** The weights of a lathe skirt's vertex: hips at the waist, the legs further down, the lower legs past the knee. */
+export function skirtWeights(body, L, topY, y, side) {
+  const J = body.boneIndexOfHuman;
+  const drop = topY - y;
+  const hipsW = 1 - ease(0, 0.3, drop) * 0.75, legW = 1 - hipsW;
+  const lowW = y < L.kneeY ? ease(0, 0.15, L.kneeY - y) * 0.5 : 0;
+  const all = [[J.hips, hipsW], [J.leftUpperLeg, legW * (1 - lowW) * (1 + side) / 2], [J.rightUpperLeg, legW * (1 - lowW) * (1 - side) / 2]];
+  if (lowW > 0) all.push([J.leftLowerLeg, legW * lowW * (1 + side) / 2], [J.rightLowerLeg, legW * lowW * (1 - side) / 2]);
+  return all.filter((s) => s[0] !== undefined);
+}
+
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0 }) {
+  const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
+  const nR = 30, nA = 64;
+  const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
+  const cz = L.hipsZ;
+  const R = BODY_REGIONS.length, ARM = BODY_REGIONS.indexOf('arm'), HAND = BODY_REGIONS.indexOf('hand');
+  const pts = [];
+  for (let i = 0; i < body.count; i++) {
+    if (body.regionW[i * R + ARM] + body.regionW[i * R + HAND] < 0.3 && body.pos[i * 3 + 1] < topY + 0.03) pts.push(body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]);
+  }
+  const body0 = reach(pts, ys, 0, cz, nA, 0.025);
+  const spread = 0.05 + flare * 0.95;
+  const rings = [];
+  for (let k = 0; k < nR; k++) {
+    const drop = topY - ys[k];
+    const ring = new Float32Array(nA);
+    for (let a = 0; a < nA; a++) {
+      let r = Math.max(body0[k][a] + 0.006 + v.thickness * 0.004, k ? rings[k - 1][a] : 0);
+      r += (k ? ys[k - 1] - ys[k] : 0) * spread * ease(0, 0.12, drop);
+      ring[a] = r;
+    }
+    if (k) {
+      // rounder further down, so it reads as cloth and not as two legs
+      const mean = ring.reduce((s, x) => s + x, 0) / nA;
+      const m = ease(0.02, 0.25, drop) * 0.7;
+      for (let a = 0; a < nA; a++) ring[a] = Math.max(ring[a], lerp(ring[a], mean, m));
+    }
+    rings.push(ring);
+  }
+  const verts = [];
+  for (let k = 0; k < nR; k++) {
+    const drop = topY - ys[k];
+    for (let a = 0; a <= nA; a++) {
+      const f = from + (to - from) * (a / nA);
+      const th = f * TAU;
+      let r = rings[k][Math.floor(f * nA) % nA] + margin;
+      if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
+      if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * 44)) * ease(0.06, 0, ys[k] - hemY);
+      const sideDist = to - from < 1 ? Math.min(f - from, to - f) * TAU * r : 1;
+      verts.push({
+        p: [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r],
+        skin: skirtWeights(body, L, topY, ys[k], Math.cos(th)),
+        uv: [a / nA, k / (nR - 1)],
+        trim: Math.min(ys[k] - hemY, (topY - ys[k]) * 1.5, sideDist),
+      });
+    }
+  }
+  return { verts, tris: gridTris(nR, nA, false), hemY };
+}
+
+const headCentre = (body) => {
+  const [lo, hi] = body.headBox;
+  const eyeY = body.joints.leftEye?.[1] ?? (lo[1] + hi[1]) / 2;
+  return { lo, hi, eyeY, cx: (lo[0] + hi[0]) / 2, cz: (lo[2] + hi[2]) / 2 };
+};
+
+function knitCap(body, v) {
+  const { hi, eyeY, cx, cz: c } = headCentre(body);
+  const cz = c - 0.005, top = hi[1];
+  const bottom = lerp(eyeY + 0.045, eyeY + 0.01, v.length);
+  const nR = 18, nA = 48;
+  const ys = Array.from({ length: nR }, (_, k) => lerp(bottom, top, Math.sin((k / (nR - 1)) * Math.PI / 2)));
+  const head = reach(body.headPoints, ys, cx, cz, nA, 0.012);
+  const J = body.boneIndexOfHuman.head, lift = 0.012 + v.fit * 0.03;
+  const verts = [];
+  for (let k = 0; k < nR; k++) {
+    const last = k === nR - 1;
+    for (let a = 0; a <= nA; a++) {
+      const th = (a / nA) * TAU;
+      const r = last ? 0 : head[k][a % nA] + 0.008 + v.thickness * 0.006 + (k / nR) * v.fit * 0.01;
+      const y = last ? top + 0.01 + lift : ys[k] + (k / (nR - 1)) ** 2 * lift;
+      verts.push({ p: [cx + Math.cos(th) * r, y, cz + Math.sin(th) * r], skin: [[J, 1]], uv: [a / nA, k / (nR - 1)], trim: ys[k] - bottom });
+    }
+  }
+  return { verts, tris: gridTris(nR, nA, true) };
+}
+
+function frillBand(body, v) {
+  const { lo, hi, eyeY, cx } = headCentre(body);
+  const cy = eyeY + 0.005, zc = (lo[2] + hi[2]) / 2 + 0.015;
+  const nA = 64, phi0 = 0.06 * Math.PI, phi1 = 0.94 * Math.PI;
+  // how far the head reaches in a thin slice across it, ear to ear over the top
+  const bins = new Float32Array(nA).fill(-1);
+  const H = body.headPoints;
+  for (let i = 0; i < H.length; i += 3) {
+    if (Math.abs(H[i + 2] - zc) > 0.022) continue;
+    const dx = H[i] - cx, dy = H[i + 1] - cy;
+    const phi = Math.atan2(dy, dx);
+    if (phi < phi0 || phi > phi1) continue;
+    const a = Math.min(nA - 1, Math.floor(((phi - phi0) / (phi1 - phi0)) * nA));
+    bins[a] = Math.max(bins[a], Math.hypot(dx, dy));
+  }
+  const known = [...bins].filter((r) => r > 0);
+  const fallback = known.length ? known.reduce((s, r) => s + r, 0) / known.length : 0.09;
+  for (let a = 0; a < nA; a++) if (bins[a] < 0) bins[a] = fallback;
+  const R = bins.map((_, a) => (bins[Math.max(0, a - 1)] + bins[a] * 2 + bins[Math.min(nA - 1, a + 1)]) / 4);
+  const J = body.boneIndexOfHuman.head, frill = 0.012 + v.ruffle * 0.016;
+  // across the band: z offset, how far out, trim (0 the band's colour, 1 the frill's)
+  const rows = [[-0.012, 0.007, 0], [0.012, 0.007, 0], [0.014, 0.011, 1], [0.019, 0.011 + frill, 1]];
+  const verts = [];
+  rows.forEach(([dz, dr, tr], k) => {
+    for (let a = 0; a <= nA; a++) {
+      const phi = phi0 + (phi1 - phi0) * (a / nA);
+      let r = R[Math.min(nA - 1, a)] + dr;
+      if (k === 3) r += 0.007 * Math.abs(Math.sin(phi * 22)) * (0.4 + v.ruffle);
+      verts.push({ p: [cx + Math.cos(phi) * r, cy + Math.sin(phi) * r, zc + dz], skin: [[J, 1]], uv: [a / nA, k / 3], trim: tr });
+    }
+  });
+  return { verts, tris: gridTris(rows.length, nA, true) };
+}
+
+// Our pointed hat: a round brim sloping gently down and turning up at its edge, a band fitted to the head, and a
+// straight cone that leans back a little and ends in a point. length sets the brim's width, fit the crown's height.
+function pointedHat(body, v) {
+  const { eyeY, cx, cz } = headCentre(body);
+  const bandY = eyeY + 0.06, nA = 64;
+  const band = reach(body.headPoints, [bandY], cx, cz, nA, 0.012)[0].map((r) => r + 0.012 + v.thickness * 0.004);
+  const brim = 0.2 + v.length * 0.2, height = 0.3 + v.fit * 0.16;
+  const rows = [];
+  const nBrim = 8, nCrown = 24;
+  for (let k = 0; k <= nBrim; k++) {
+    const t = 1 - k / nBrim; // 1 at the edge, 0 at the band
+    const up = Math.max(0, (t - 0.8) / 0.2);
+    rows.push({ s: 1, out: brim * t, y: -0.022 * t + 0.014 * up * up, lean: 0, u: 0, trim: 1 });
+  }
+  for (let k = 1; k <= nCrown; k++) {
+    const t = k / nCrown;
+    rows.push({ s: (1 - t) ** 1.2, out: 0, y: height * t, lean: 0.07 * t, u: t, trim: height * t });
+  }
+  const J = body.boneIndexOfHuman.head;
+  const verts = [];
+  for (const row of rows) {
+    for (let a = 0; a <= nA; a++) {
+      const th = (a / nA) * TAU;
+      const r = band[a % nA] * row.s + row.out;
+      verts.push({ p: [cx + Math.cos(th) * r, bandY + row.y, cz + Math.sin(th) * r - row.lean], skin: [[J, 1]], uv: [a / nA, row.u], trim: row.trim });
+    }
+  }
+  return { verts, tris: gridTris(rows.length, nA, true) };
+}
+
+// ---- output -----------------------------------------------------------------------------------------------------
+
+// world (bind) space back into the body mesh's own space
+const toMeshSpace = (body) => (body.meshWorld ? invert(body.meshWorld) : null);
+
+function shellPart(body, sh, name) {
+  const { V, T, P, trim } = sh;
+  const N = V.map(() => [0, 0, 0]);
+  for (const tri of T) {
+    const [a, b, c] = tri.v;
+    const ux = P[b][0] - P[a][0], uy = P[b][1] - P[a][1], uz = P[b][2] - P[a][2];
+    const vx = P[c][0] - P[a][0], vy = P[c][1] - P[a][1], vz = P[c][2] - P[a][2];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
+  }
+  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  // one output vertex per (shell vertex, uv), so the atlas's seams survive
+  const key = new Map();
+  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], index = [];
+  for (const tri of T) for (let c = 0; c < 3; c++) {
+    const i = tri.v[c], u = tri.uv[c];
+    const k = `${i}_${u[0].toFixed(5)}_${u[1].toFixed(5)}`;
+    let id = key.get(k);
+    if (id === undefined) {
+      id = pos.length / 3; key.set(k, id);
+      pos.push(...P[i]); nrm.push(...N[i]); uv.push(u[0], u[1]);
+      const s = V[i].skin;
+      for (let q = 0; q < 4; q++) { jn.push(s[q]?.[0] ?? 0); wt.push(s[q]?.[1] ?? 0); }
+      tr.push(trim[i]); fp.push(...V[i].p); fn.push(...V[i].n);
+    }
+    index.push(id);
+  }
+  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index });
+}
+
+function lathePart(body, L, name) {
+  const pos = [], uv = [], jn = [], wt = [], tr = [], index = [];
+  for (const q of L.verts) {
+    pos.push(...q.p); uv.push(q.uv[0], q.uv[1]);
+    const s = q.skin.slice().sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = s.reduce((t, x) => t + x[1], 0) || 1;
+    for (let k = 0; k < 4; k++) { jn.push(s[k]?.[0] ?? 0); wt.push((s[k]?.[1] ?? 0) / sum); }
+    tr.push(q.trim);
+  }
+  for (const t of L.tris) index.push(...t);
+  const nrm = smoothNormals(pos, index);
+  return packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp: pos.slice(), fn: nrm.slice(), index });
+}
+
+// vertex normals as the sum of the faces round each vertex (each face's cross product, so larger faces count more)
+function smoothNormals(pos, index) {
+  const n = new Float32Array(pos.length);
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
+    const ux = pos[c] - pos[b], uy = pos[c + 1] - pos[b + 1], uz = pos[c + 2] - pos[b + 2];
+    const vx = pos[a] - pos[b], vy = pos[a + 1] - pos[b + 1], vz = pos[a + 2] - pos[b + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    for (const i of [a, b, c]) { n[i] += x; n[i + 1] += y; n[i + 2] += z; }
+  }
+  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+  return Array.from(n);
+}
+
+function packPart(body, name, { pos, nrm, uv, jn, wt, tr, fp, fn, index }) {
+  const m = toMeshSpace(body);
+  if (m) {
+    for (let i = 0; i < pos.length; i += 3) {
+      const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]];
+      pos[i] = m[0] * x + m[4] * y + m[8] * z + m[12]; pos[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]; pos[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      const [a, b, c] = [nrm[i], nrm[i + 1], nrm[i + 2]];
+      const W = body.meshWorld; // the inverse's normal matrix is the world matrix's transpose
+      const nx = W[0] * a + W[1] * b + W[2] * c, ny = W[4] * a + W[5] * b + W[6] * c, nz = W[8] * a + W[9] * b + W[10] * c;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nrm[i] = nx / l; nrm[i + 1] = ny / l; nrm[i + 2] = nz / l;
+    }
+  }
+  const count = pos.length / 3;
+  return {
+    name, count,
+    position: Float32Array.from(pos), normal: Float32Array.from(nrm), uv: Float32Array.from(uv),
+    joints: Uint16Array.from(jn), weights: Float32Array.from(wt), trim: Float32Array.from(tr),
+    restPosition: Float32Array.from(fp), restNormal: Float32Array.from(fn),
+    index: count > 65535 ? Uint32Array.from(index) : Uint16Array.from(index),
+  };
+}
+
+// ---- the build --------------------------------------------------------------------------------------------------
+
+/**
+ * Build one garment. body: outfitBody's; recipe: a checked recipe. opts.under: how far the skirt or dress under an
+ * apron or robe flares (0–1), so its panel clears it. → { parts: [{ name, count, position, normal, uv, joints
+ * (the body skin's joint indices), weights, trim (distance into the cloth from a hem, for trim bands), restPosition,
+ * restNormal, index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
+ * lathe-only garments), landmarks }
+ */
+export function makeGarment(body, recipe, { under = 0 } = {}) {
+  const fam = recipe.family, st = recipe.style;
+  const spec = FAMILIES[fam]?.styles?.[st];
+  if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
+  const v = buildValues(recipe);
+  const L = outfitLandmarks(body.joints);
+  const parts = [];
+  let covered = null;
+  if (spec.builder.includes('shell')) {
+    const sh = growShell(body, fam, st, v, L);
+    if (sh) { parts.push(shellPart(body, sh, 'shell')); covered = sh.covered; }
+  }
+  if (fam === 'skirt' || fam === 'dress') {
+    const topY = fam === 'dress' ? L.waistY - 0.005 : lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise);
+    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle }), 'skirt'));
+  } else if (fam === 'apron') {
+    // the front panel, a little outside whatever skirt is under it
+    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(0.5, under), pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle }), 'panel'));
+  } else if (fam === 'outer' && st === 'robe') {
+    // the robe's skirt, open at the front
+    const gap = 0.025 + v.open * 0.05;
+    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0 }), 'skirt'));
+  } else if (fam === 'headwear') {
+    const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
+    parts.push(lathePart(body, make(body, v), 'hat'));
+  }
+  return { parts, covered, landmarks: L };
+}

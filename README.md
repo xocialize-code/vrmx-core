@@ -103,6 +103,7 @@ The importer and the item editor (phase 4):
 | Four steps: a plain cylinder is placed from Spec's hips to its shoulders (under 2 mm), bound mostly to the torso, valid; a hat pins to the head | `test/item-edit.test.mjs` |
 | What the head carries is moved centre to centre and scaled by k, the bones unscaled, still bound where Spec binds | `test/import.test.mjs` |
 | Outfit recipes: all 21 presets check clean; the first generator's garments go to recipes and back unchanged; hem heights match the hems measured on 36 sets of its garments on Spec (shell within 8 mm, loose tops 20 mm; skirts, dresses and robes to 1 mm once the first generator's lathe weights, which summed to less than 1 below the knee and lowered those hems up to 66 mm, are accounted for); the reader adapter raises its triggers and, on 30 replies from Mage-VL through Gaea, finds 97 of 110 garments by family | `test/outfit.test.mjs`, with `test/data/outfit-step2-truth.json` |
+| Outfit builders: the body read from Spec matches the first clothing generator's three.js reading of it (counts, hashes of the triangles and welds, joints, 32 sampled vertices); 74 garments (the 21 presets, step 2 truth garments, and ones using pleats, ruffles, puff, bell and an under-garment flare) match its rest meshes (vertex and triangle counts, a hash of the triangles, bounds, 16 sampled vertices per part to 1 µm, the covered skin; every vertex was compared once against a full dump, worst 0.2 µm); our weights sum to 1, so a skirt's lowest point is its recipe's hem height; our own pointed hat has the brim and crown its values say | `test/outfit-build.test.mjs`, with `test/data/outfit-build-parity.json` |
 | Imported items worn on Mira in the closet, in three-vrm | by eye in the app (Chrome), 2026-11-16 and 17: Elena, three chosen and eight random VRoid 0.x models from the dataset (32 items, all passing `--strict`) |
 
 131 tests pass in Node 26 in about 10 seconds (58 for the file layer, 22 for the edit library, 26 for the closet,
@@ -280,7 +281,7 @@ a new one; `ItemEditError` with a `code` when an edit is refused.
 as data: its family (top, outer, dress, apron, skirt, legs, socks, footwear, gloves, headwear), the style inside the
 family where styles are built differently, its values (fractions between body landmarks), its look, and `evidence`,
 which records what set each field (a preset, a picture reader, a matte, the pixels, the person, or Claude's help) and
-how far to trust it. The builders that turn a recipe into a worn item come next.
+how far to trust it. The builders turn a recipe into skinned meshes on a body; writing them as a worn item comes next.
 
 | Function | Does |
 |---|---|
@@ -292,6 +293,8 @@ how far to trust it. The builders that turn a recipe into a worn item come next.
 | `fromReading(reply)`, `replyJson` | a picture reader's answer → recipes, with the triggers for Claude's help (`no-json`, `wrong-shape`, `out-of-vocabulary`) |
 | `ITEM_TYPE_OF` | each family's VRMX-W type and VRMX-A slot, with what is still open (apron, leggings under a skirt, skinned headwear) |
 | `fromLegacy`, `toLegacy` | the first clothing generator's garments to recipes and back |
+| `outfitBody(vrm)` | a VRM 1.0's body skin in its bind pose, read for building: positions, weights, welds, regions, joints, the head's shape |
+| `makeGarment(body, recipe, { under })` | a recipe → skinned parts (positions, normals, uvs, joints, weights, trim, triangles) and the skin it hides; shell garments grown from the body's skin, skirts and hats swept round an axis |
 
 **Lower levels**: `writeZip`, `scanZip`, `readZip`, `inflateEntry` (`src/zip.js`); `parseGlb`,
 `buildGlb`, `readAccessor` (`src/glb.js`, bounds-checked); `readCharacterDb`, `writeCharacterDb`,
