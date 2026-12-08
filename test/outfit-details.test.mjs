@@ -9,6 +9,11 @@ import {
   newRecipe, checkRecipe, fromLegacy, toLegacy, outfitBody, makeGarment, detailFrame,
   needsBake, closureOf, bakePart, encodePng, DETAIL_TEXEL, OUTFIT_BAKE_VERSION,
 } from '../src/outfit/index.js';
+import { parseGlb } from '../src/index.js';
+import { newEdits, setEdits } from '../src/edit/index.js';
+import { shapedOutfitBody } from '../src/outfit/body.js';
+import { shapedSkinning } from '../src/fit/index.js';
+import { humanBones } from '../src/measure/bodyMeasure.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
 let SPEC, BODY;
@@ -59,7 +64,7 @@ test('the vocabulary: closures, the details each family takes, the edges', () =>
   assert.deepEqual([...detailsOf('dress')], ['closure', 'belt', 'bow']);
   assert.deepEqual([...detailsOf('outer')], ['closure', 'belt']);
   assert.deepEqual([...detailsOf('socks')], []);
-  assert.equal(OUTFIT_BAKE_VERSION, 2);
+  assert.equal(OUTFIT_BAKE_VERSION, 3);
 });
 
 test('a look\'s closure, belt and bow check clean; a wrong one is refused in words', () => {
@@ -125,7 +130,7 @@ test('a detail on an otherwise flat look needs a bake', () => {
   assert.equal(needsBake({ ...trimmed, trimAt: [] }), false);
 });
 
-test('every part says how far in each vertex is from each of its edges; the trim is the least of them', { skip: noSpec }, () => {
+test('every part says how far in each vertex is from each of its edges: a lathe\'s trim is the least of them, a shell\'s are measured on its cloth', { skip: noSpec }, () => {
   const expect = {
     tshirt: [['hem', 'neck', 'cuff']], tank: [['hem', 'neck', 'cuff']], jacket: [['hem', 'neck', 'cuff', 'front']],
     robe: [['waist', 'neck', 'cuff', 'front'], ['hem', 'waist', 'front']], dress: [['waist', 'neck', 'cuff'], ['hem', 'waist']],
@@ -141,7 +146,11 @@ test('every part says how far in each vertex is from each of its edges; the trim
       for (const n of names) assert.equal(part.edges[n].length, part.count);
       for (let i = 0; i < part.count; i++) {
         const least = Math.min(1, ...names.map((n) => part.edges[n][i]));
-        assert.equal(Math.fround(least), part.trim[i], `${id} ${part.name} vertex ${i}`);
+        // a shell's trim keeps the skin's distance (the first generator's meaning); its edges are the cloth's, and
+        // both are nothing on the edge itself
+        if (part.name !== 'shell') assert.equal(Math.fround(least), part.trim[i], `${id} ${part.name} vertex ${i}`);
+        else if (part.trim[i] < 1e-6) assert.ok(least < 1e-5, `${id} shell vertex ${i}: ${least} on the edge`);
+        else assert.ok(least >= 0 && least <= 1, `${id} shell vertex ${i}`);
       }
       assert.equal(part.restCloth.length, part.count * 3);
       assert.ok(Object.isFrozen(part.frame));
@@ -376,6 +385,103 @@ test('stripes: lines along the named edges, inside a wide trim band or just past
   assert.equal(count(sp, sb, (q) => q.edge('neck') < 0.05 && q.edge('cuff') > 0.1, white).hit, 0);
 });
 
+// The line `width` in from an edge on the cloth, as its distances (in millimetres) to that edge's own boundary: the
+// crossings of edges[name] == width on the part's triangles, each against the triangle sides that lie on the edge.
+// How wide a band along an edge comes out on the cloth: where the bake's line edges[name] == width runs (it reads the
+// edge distances between a triangle's corners as the bake does), each point's distance to the edge itself in mm, with
+// how near any other edge is there (a corner or a strap, where two edges' bands meet).
+function bandWidths(part, name, width) {
+  const e = part.edges[name], I = part.index, C = part.restCloth;
+  const others = Object.keys(part.edges).filter((n) => n !== name).map((n) => part.edges[n]);
+  const at = (i) => [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]];
+  const segs = [], line = [];
+  for (let t = 0; t < I.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = I[t + k], b = I[t + (k + 1) % 3];
+    if (e[a] < 1e-5 && e[b] < 1e-5) segs.push([at(a), at(b)]);
+    if ((e[a] - width) * (e[b] - width) < 0) {
+      const u = (width - e[a]) / (e[b] - e[a]), A = at(a), B = at(b);
+      line.push({ p: A.map((x, q) => x + (B[q] - x) * u), other: Math.min(Infinity, ...others.map((o) => Math.min(o[a], o[b]))) });
+    }
+  }
+  const dist = (p, [a, b]) => {
+    const ab = b.map((x, q) => x - a[q]), ap = p.map((x, q) => x - a[q]);
+    const u = Math.max(0, Math.min(1, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1e-12)));
+    return Math.hypot(ap[0] - ab[0] * u, ap[1] - ab[1] * u, ap[2] - ab[2] * u);
+  };
+  return line.map((l) => ({ mm: Math.min(...segs.map((sg) => dist(l.p, sg))) * 1000, other: l.other }));
+}
+const spread = (w) => `${Math.min(...w).toFixed(2)} to ${Math.max(...w).toFixed(2)} mm`;
+
+test('a band along an edge is as wide on the cloth as the look asks, loose cloth or not', { skip: noSpec }, () => {
+  // measured on the skin (bake 2), a jacket's 20 mm band was 21 to 40 mm wide on its cloth
+  const cases = [['jacket', 'front', 0.02], ['robe', 'front', 0.03], ['hoodie', 'hem', 0.03], ['tank', 'cuff', 0.012], ['tank', 'neck', 0.012], ['pants', 'hem', 0.02], ['socks', 'cuff', 0.015]];
+  const check = (label, part, name, width) => {
+    const all = bandWidths(part, name, width), mm = width * 1000;
+    assert.ok(all.length > 30, `${label}: ${all.length} points`);
+    const mean = all.reduce((t, x) => t + x.mm, 0) / all.length;
+    assert.ok(Math.abs(mean - mm) < 0.5, `${label}: ${mean.toFixed(2)} mm for ${mm}`);
+    // away from a corner or a strap (no other edge within 50 mm): nine points in ten within 1 mm of the ask, and none
+    // out by 2 (the cloth's triangles are 2 to 4 cm across, and where the edge bends, over the chest, the straight
+    // line between two vertices runs up to 1.6 mm short or long)
+    const clear = all.filter((x) => x.other > 0.05).map((x) => x.mm);
+    assert.ok(clear.length > 30 && clear.every((x) => Math.abs(x - mm) < 2), `${label}: ${clear.length} points, ${spread(clear)}`);
+    assert.ok(clear.filter((x) => Math.abs(x - mm) < 1).length >= clear.length * 0.9, `${label}: ${clear.filter((x) => Math.abs(x - mm) < 1).length} of ${clear.length} within 1 mm`);
+    // and at a corner, where two edges' bands meet, never out by 3 (measured: 2.4 at a robe's collar)
+    assert.ok(all.every((x) => Math.abs(x.mm - mm) < 3), `${label}: ${spread(all.map((x) => x.mm))}`);
+  };
+  for (const [id, name, width] of cases) check(`${id} ${name}`, makeGarment(body(), newRecipe(id)).parts[0], name, width);
+  // the same on a body the recipe is grown on (thin: the cloth hangs looser of it)
+  check('thin jacket front', makeGarment(body(), newRecipe('jacket'), { on: shapedBody({ 'body.slender': 1, 'body.waistSize': -1 }) }).parts[0], 'front', 0.02);
+});
+
+test('a strap top\'s armhole is its cuff edge all round, and its neck edge is the neckline alone', { skip: noSpec }, () => {
+  // until bake 3 a strap's outer line was named neck, so trim on the neck ran round the armhole too
+  const part = makeGarment(body(), newRecipe('tank')).parts[0], C = part.restCloth;
+  const on = (name) => { const out = []; for (let i = 0; i < part.count; i++) if (part.edges[name][i] < 1e-5) out.push([C[i * 3], C[i * 3 + 1], C[i * 3 + 2]]); return out; };
+  const neck = on('neck'), cuff = on('cuff');
+  assert.ok(neck.length > 60 && cuff.length > 80, `${neck.length} on the neck, ${cuff.length} on the armholes`);
+  // the armhole: from the strap's top to under the arm, front and back, on both sides
+  const ys = cuff.map((p) => p[1]);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 0.11, `the armhole is ${((Math.max(...ys) - Math.min(...ys)) * 1000).toFixed(0)} mm top to bottom`);
+  for (const side of [-1, 1]) for (const face of [-1, 1]) assert.ok(cuff.some((p) => p[0] * side > 0.09 && p[2] * face > 0.02), 'an armhole on each side, front and back');
+  // the neckline: between the straps, never out at the arm
+  assert.ok(neck.every((p) => Math.abs(p[0]) < 0.11), 'the neck edge stays between the straps');
+  assert.ok(Math.max(...cuff.map((p) => Math.abs(p[0]))) > 0.12, 'the cuff edge reaches the arm');
+});
+
+// the body a recipe is grown on at these edits (as test/outfit-adaptive.test.mjs makes it)
+function shapedBody(e) {
+  const spec = parseGlb(SPEC ??= specVrm()), sk = shapedSkinning(spec.json, spec.bin, { body: setEdits(newEdits(), Object.entries(e)).body });
+  const joints = {};
+  for (const [bone, node] of Object.entries(humanBones(spec.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
+  return shapedOutfitBody(body(), { Kof: sk.Kof, joints });
+}
+
+test('on a reshaped body (an adaptive recipe) the details sit by that body\'s frame', { skip: noSpec }, () => {
+  const belt = { color: '#0000ff', width: 0.03, buckle: null };
+  const r = newRecipe('longsleeve', { look: { closure: { type: 'buttons', color: '#ff0000' }, belt, bow: '#00ff00' } });
+  const spec = makeGarment(body(), r).parts[0].frame;
+  for (const [name, e] of [['thin', { 'body.slender': 1, 'body.waistSize': -1 }], ['heavy', { 'body.slender': -1, 'body.waistSize': 1 }], ['tall', { 'body.height': 1 }], ['short', { 'body.height': -1 }]]) {
+    const part = makeGarment(body(), r, { on: shapedBody(e) }).parts[0], b = bakePart(part, r.look), F = part.frame;
+    if (name === 'tall') assert.ok(F.beltY > spec.beltY + 0.05, 'a taller body\'s waist is higher');
+    if (name === 'short') assert.ok(F.beltY < spec.beltY - 0.05, 'a shorter body\'s waist is lower');
+    // the belt: its band in its colour where that body's waist is, and none of it anywhere else
+    const band = count(part, b, (q) => Math.abs(q.y - F.beltY) < 0.011 && Math.abs(q.x) > 0.03, rgbOf(belt.color));
+    assert.ok(band.all > 1500 && band.hit === band.all, `${name} band ${band.hit}/${band.all}`);
+    assert.equal(count(part, b, (q) => Math.abs(q.y - F.beltY) > 0.02, rgbOf(belt.color)).hit, 0, `${name}: belt off the waist`);
+    // the buttons: down the front between that body's neckline and hem, and nowhere else
+    const red = rgbOf('#ff0000');
+    const on = count(part, b, (q) => q.nz > 0.25 && Math.abs(q.x) < 0.012 && q.y < F.frontTop && q.y > F.frontBottom, red);
+    assert.ok(on.hit > 40, `${name} buttons ${on.hit}`);
+    assert.equal(count(part, b, (q) => Math.abs(q.x) > 0.012 || q.y > F.frontTop + 0.002 || q.y < F.frontBottom - 0.002, red).hit, 0, `${name}: buttons off the front`);
+    // the bow: at that body's collar
+    const green = rgbOf('#00ff00');
+    const bow = count(part, b, (q) => Math.abs(q.y - F.bowY) < 0.03 && Math.abs(q.x) < 0.06, green);
+    assert.ok(bow.hit > 200, `${name} bow ${bow.hit}`);
+    assert.equal(count(part, b, (q) => Math.abs(q.y - F.bowY) > 0.06, green).hit, 0, `${name}: bow off the collar`);
+  }
+});
+
 test('pinned: each detail bakes to the same bytes (read again in the page\'s engines)', { skip: noSpec }, () => {
   const cases = {
     'shirt/shell': [newRecipe('shirt'), 0],
@@ -394,13 +500,13 @@ test('pinned: each detail bakes to the same bytes (read again in the page\'s eng
 });
 
 const PINNED = {
-  'shirt/shell': '880f7ac7c9b817c5',
-  'top bow+belt/shell': 'a9e6528825c6d574',
-  'zip/shell': '880362e1899c285d',
-  'open double/shell': '65ad74fb2d0826f5',
+  'shirt/shell': '06c4bf457cdbb8dc',
+  'top bow+belt/shell': '31f2970e7cfbb684',
+  'zip/shell': 'ad9c60ed6df02406',
+  'open double/shell': '3ac0912dd80a3fa4',
   'dress/skirt': 'cd047341bfe023b8',
-  'robe zip/skirt': '150ccf1ff62ec545',
-  'sailor/shell': '06d6b8aa74bfe748',
-  'lacing/shell': 'e81c28eff89793b3',
+  'robe zip/skirt': '85007f4b6e857f50',
+  'sailor/shell': 'aea1b017dd2ee32c',
+  'lacing/shell': '761c9d4648406111',
   'skirt stripes/skirt': '77e8384cd77832e7',
 };

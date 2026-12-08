@@ -94,7 +94,8 @@ function outline(fam, st, v, L) {
     });
     if (st === 'straps' || v.sleeve <= 0.02) {
       out.push({ hem: true, edge: 'cuff', f: (q) => 0.42 - (q.r.arm + q.r.hand) });
-      if (st === 'straps') out.push({ hem: true, edge: 'neck', f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
+      // a strap's outer line is the top of the armhole, so it is the cuff's edge (named neck until bake 3)
+      if (st === 'straps') out.push({ hem: true, edge: 'cuff', f: (q) => (0.105 - Math.abs(q.p[0])) + Math.max(0, L.shoulderY - 0.09 - q.p[1]) * 2 });
     } else {
       const endX = lerp(L.shoulderX + 0.035, L.wristX - 0.012, v.sleeve);
       out.push({ hem: true, edge: 'cuff', f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
@@ -194,6 +195,8 @@ function between(A, B, t) {
   const n = [lerp(A.n[0], B.n[0], t), lerp(A.n[1], B.n[1], t), lerp(A.n[2], B.n[2], t)];
   const l = Math.hypot(n[0], n[1], n[2]) || 1;
   const q = { p: [lerp(A.p[0], B.p[0], t), lerp(A.p[1], B.p[1], t), lerp(A.p[2], B.p[2], t)], n: [n[0] / l, n[1] / l, n[2] / l], skin, r };
+  // a vertex between two that lie on the same cut line lies on it too
+  if (A.on && B.on) q.on = A.on & B.on;
   if (A.tp) {
     const m = [lerp(A.tn[0], B.tn[0], t), lerp(A.tn[1], B.tn[1], t), lerp(A.tn[2], B.tn[2], t)];
     const k = Math.hypot(m[0], m[1], m[2]) || 1;
@@ -204,8 +207,8 @@ function between(A, B, t) {
 }
 
 // Keep the part of the mesh where f >= 0. Triangles half in are split at the zero crossing; each new vertex is
-// made once per edge.
-function cutAway(mesh, f) {
+// made once per edge, and marked with `bit` (in its `on`): the cut line it lies on.
+function cutAway(mesh, f, bit = 0) {
   const val = mesh.verts.map((q) => { const x = f(q); return Math.abs(x) < 1e-7 ? 1e-7 : x; });
   const made = new Map();
   const at = (a, b) => {
@@ -214,7 +217,9 @@ function cutAway(mesh, f) {
     if (id === undefined) {
       const t = val[a] / (val[a] - val[b]);
       id = mesh.verts.length;
-      mesh.verts.push(between(mesh.verts[a], mesh.verts[b], t));
+      const q = between(mesh.verts[a], mesh.verts[b], t);
+      if (bit) q.on = (q.on || 0) | bit;
+      mesh.verts.push(q);
       val.push(1e-7);
       made.set(key, id);
     }
@@ -277,7 +282,7 @@ function growShell(body, fam, st, v, L, target = null) {
     tris.push({ v: c.map(take), uv: c.map((i) => [body.uv[i * 2], body.uv[i * 2 + 1]]) });
   }
   const mesh = { verts, tris };
-  for (const fld of fields) if (!fld.trimOnly) cutAway(mesh, fld.f);
+  fields.forEach((fld, k) => { if (!fld.trimOnly) cutAway(mesh, fld.f, 1 << k); });
 
   // only the vertices still used, in the order the triangles meet them
   const used = new Map(), V = [];
@@ -398,7 +403,73 @@ function growShell(body, fam, st, v, L, target = null) {
     }
   }
 
+  clothEdges(V, P, edges, fields, uses);
   return { V, T, P, trim, edges, covered };
+}
+
+// How far in from an edge the bake can draw (the widest trim band with stripes past it, a button column): within
+// this, a shell's edge distances are measured on the cloth.
+const EDGE_REACH = 0.12;
+
+// Each named edge's distance again, on the cloth. The outline's fields measure on the skin, and cloth that hangs
+// loose of the skin is larger than it and unevenly so: a jacket's 20 mm band along its open front came out 34 mm
+// wide, give or take 5 (and an armhole's field is not in metres at all). So where an edge is a cut, every vertex
+// within EDGE_REACH of it takes its straight distance to that cut's own boundary on the cloth; further in, the
+// skin's distance, never less than EDGE_REACH. `trim` keeps the skin's (the first generator's meaning, and the ease
+// near a hem is set by it). edges: { name: [per vertex] }, changed in place; uses: the triangle count of each mesh
+// edge ('a_b'), 1 on the open boundary.
+function clothEdges(V, P, edges, fields, uses) {
+  const maskOf = {};
+  fields.forEach((f, k) => { if (f.hem && !f.trimOnly) maskOf[f.edge] = (maskOf[f.edge] || 0) | (1 << k); });
+  const segs = Object.fromEntries(Object.keys(maskOf).map((name) => [name, []]));
+  for (const [key, c] of uses) {
+    if (c !== 1) continue;
+    const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1);
+    const both = (V[a].on || 0) & (V[b].on || 0);
+    for (const name in maskOf) {
+      // on this edge's cut line, or body vertices that happen to lie on it
+      if ((both & maskOf[name]) || (edges[name][a] < 1e-6 && edges[name][b] < 1e-6)) segs[name].push(a, b);
+    }
+  }
+  for (const name in segs) {
+    const S = segs[name], e = edges[name];
+    if (!S.length) continue;
+    // the segments in a grid of EDGE_REACH cells, so a vertex meets only those near it
+    const cell = EDGE_REACH, grid = new Map();
+    const keyOf = (x, y, z) => (x + 512) + (y + 512) * 1024 + (z + 512) * 1048576;
+    for (let s = 0; s < S.length; s += 2) {
+      const A = P[S[s]], B = P[S[s + 1]];
+      const x0 = Math.floor(Math.min(A[0], B[0]) / cell), x1 = Math.floor(Math.max(A[0], B[0]) / cell);
+      const y0 = Math.floor(Math.min(A[1], B[1]) / cell), y1 = Math.floor(Math.max(A[1], B[1]) / cell);
+      const z0 = Math.floor(Math.min(A[2], B[2]) / cell), z1 = Math.floor(Math.max(A[2], B[2]) / cell);
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+        const k = keyOf(x, y, z);
+        let list = grid.get(k);
+        if (!list) grid.set(k, list = []);
+        list.push(s);
+      }
+    }
+    for (let i = 0; i < V.length; i++) {
+      const p = P[i];
+      const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
+      let best = EDGE_REACH * EDGE_REACH;
+      for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+        const list = grid.get(keyOf(x, y, z));
+        if (!list) continue;
+        for (const s of list) {
+          const A = P[S[s]], B = P[S[s + 1]];
+          const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
+          const apx = p[0] - A[0], apy = p[1] - A[1], apz = p[2] - A[2];
+          const l2 = abx * abx + aby * aby + abz * abz;
+          const t = l2 > 0 ? clamp01((apx * abx + apy * aby + apz * abz) / l2) : 0;
+          const dx = apx - abx * t, dy = apy - aby * t, dz = apz - abz * t;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best) best = d2;
+        }
+      }
+      e[i] = best < EDGE_REACH * EDGE_REACH ? Math.sqrt(best) : Math.max(EDGE_REACH, e[i]);
+    }
+  }
 }
 
 // ---- the lathe --------------------------------------------------------------------------------------------------

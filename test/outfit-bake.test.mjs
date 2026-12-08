@@ -103,5 +103,5 @@ test('the PNG holds the bake\'s pixels; the same look bakes to the same bytes', 
   // pinned: a change to what the bake paints shows here (and OUTFIT_BAKE_VERSION moves with it). The same hash read
   // in the app's page (JavaScriptCore) says the bytes are the same in both engines
   assert.equal(`${b.width}x${b.height}`, '512x256');
-  assert.equal(createHash('sha256').update(png).digest('hex').slice(0, 16), 'fd3797175374bc6c');
+  assert.equal(createHash('sha256').update(png).digest('hex').slice(0, 16), 'b64b261661f0fc95');
 });

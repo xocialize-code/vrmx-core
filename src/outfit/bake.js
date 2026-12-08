@@ -29,8 +29,12 @@ import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
  * 2: closures (and a kept recipe's `placket`), belts, bows and stripes are painted; trim can keep to named edges.
+ * 3: a shell's trim band and stripes are as wide on its cloth as asked (its edges are measured there, build.js
+ *    clothEdges), where the skin's distance made them wider and uneven on loose cloth; where two edges' bands meet,
+ *    each is read on its own and the nearer taken at each texel (was: the nearer at each vertex), so the corner is
+ *    square; a strap top's armhole is its cuff edge all round (the strap's outer line was named neck).
  */
-export const OUTFIT_BAKE_VERSION = 2;
+export const OUTFIT_BAKE_VERSION = 3;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt((h || '#808080').slice(i, i + 2), 16) / 255);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -371,8 +375,9 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const base = hex(look?.colors?.base), pat = hex(look?.colors?.pattern), trm = hex(look?.colors?.trim);
   const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   const scale = look?.pattern?.scale || 1;
-  // the trim keeps to the edges the look names (every edge when it names none): of those, the ones this part has
-  const trimEdges = Array.isArray(look?.trimAt) && part.edges ? look.trimAt.filter((name) => part.edges[name]).map((name) => part.edges[name]) : null;
+  // the trim keeps to the edges the look names (every edge when it names none): of those, the ones this part has.
+  // A part's edges are measured on its cloth (build.js clothEdges); one that has none is banded by its trim
+  const trimEdges = part.edges ? (Array.isArray(look?.trimAt) ? look.trimAt.filter((name) => part.edges[name]) : Object.keys(part.edges)).map((name) => part.edges[name]) : null;
   const trimOn = trimW > 0 && look?.colors?.trim && (!trimEdges || trimEdges.length > 0);
   // the texel's size on the cloth, for soft edges: the larger of its two sides
   const tex = Math.max(su / (W * cu), sv / (H * cv));
