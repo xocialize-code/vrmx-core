@@ -102,6 +102,7 @@ The importer and the item editor (phase 4):
 | Item edits are checked and leave the item valid; a pinned item re-pinned stays where it was; saving is the next revision and refuses an invalid item | `test/item-edit.test.mjs` |
 | Four steps: a plain cylinder is placed from Spec's hips to its shoulders (under 2 mm), bound mostly to the torso, valid; a hat pins to the head | `test/item-edit.test.mjs` |
 | What the head carries is moved centre to centre and scaled by k, the bones unscaled, still bound where Spec binds | `test/import.test.mjs` |
+| Outfit recipes: all 21 presets check clean; the first generator's garments go to recipes and back unchanged; hem heights match the hems measured on 36 sets of its garments on Spec (shell within 8 mm, loose tops 20 mm); the reader adapter raises its triggers | `test/outfit.test.mjs`, with `test/data/outfit-step2-truth.json` |
 | Imported items worn on Mira in the closet, in three-vrm | by eye in the app (Chrome), 2026-11-16 and 17: Elena, three chosen and eight random VRoid 0.x models from the dataset (32 items, all passing `--strict`) |
 
 131 tests pass in Node 26 in about 10 seconds (58 for the file layer, 22 for the edit library, 26 for the closet,
@@ -274,6 +275,23 @@ a new one; `ItemEditError` with a `code` when an edit is refused.
 | `setSpring` | a chain's stiffness, weight and drag |
 | `saveItem(item, { spec })`, `duplicateAsNew`, `itemChanged` | the next revision, checked; a new item (ITM-10, ITM-12) |
 | `plainModelInfo`, `autoPlace`, `bindToSpec`, `makeWearable`, `specLandmarks` | a plain model in four steps (ITM-3) |
+
+**Outfit recipes** (`@xocialize/vrmxa-core/outfit`, `src/outfit/`; DOM-free, no three.js). A recipe is one garment
+as data: its family (top, outer, dress, apron, skirt, legs, socks, footwear, gloves, headwear), the style inside the
+family where styles are built differently, its values (fractions between body landmarks), its look, and `evidence`,
+which records what set each field (a preset, a picture reader, a matte, the pixels, the person, or Claude's help) and
+how far to trust it. The builders that turn a recipe into a worn item come next.
+
+| Function | Does |
+|---|---|
+| `FAMILIES`, `FIELDS`, `fieldsOf(family, style)` | the vocabulary: each family's styles, the builder each uses, the values each takes |
+| `PRESETS`, `newRecipe(presetOrFamily, changes)`, `restyle(recipe, style)` | 21 named starting points (T-shirt, shorts, boots …); a new recipe with changes laid over; the same recipe in another style |
+| `checkRecipe(recipe)`, `RECIPE_SCHEMA` | findings in words (`outfit.family`, `outfit.style`, `outfit.value-*`, `outfit.schema`); the JSON Schema, one branch per style |
+| `outfitLandmarks(joints)`, `SPEC_LANDMARKS` | the heights and widths values are measured against, from a body's T-pose joints |
+| `hemHeight`, `lengthForHeight`, `lengthBin`, `binHeight`, `sleeveEnd`, `sleeveForEnd`, `sleeveBin`, `sleeveForBin` | a value to a height and back, and to the coarse bins a reader answers in |
+| `fromReading(reply)`, `replyJson` | a picture reader's answer → recipes, with the triggers for Claude's help (`no-json`, `wrong-shape`, `out-of-vocabulary`) |
+| `ITEM_TYPE_OF` | each family's VRMX-W type and VRMX-A slot, with what is still open (apron, leggings under a skirt, skinned headwear) |
+| `fromLegacy`, `toLegacy` | the first clothing generator's garments to recipes and back |
 
 **Lower levels**: `writeZip`, `scanZip`, `readZip`, `inflateEntry` (`src/zip.js`); `parseGlb`,
 `buildGlb`, `readAccessor` (`src/glb.js`, bounds-checked); `readCharacterDb`, `writeCharacterDb`,

@@ -1,0 +1,13 @@
+// Outfits from recipes (vrmx-studio Docs/plans/OUTFIT-PLAN.md §3.2): the recipe, its vocabulary and presets, the
+// body levels its values are measured against, and the reader adapter. The builders follow.
+export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, PATTERN_TYPES, PRINT_MODES, SHADINGS, fieldsOf } from './families.js';
+export { PRESETS, PRESET_IDS, COLOUR_NAMES } from './presets.js';
+export {
+  RECIPE_VERSION, RECIPE_SCHEMA, EVIDENCE_FROM, EVIDENCE_HOW, LEGACY_KINDS,
+  newRecipe, restyle, checkRecipe, fromLegacy, toLegacy,
+} from './recipe.js';
+export {
+  outfitLandmarks, SPEC_LANDMARKS, lengthSpan, measuresTop, hemHeight, lengthForHeight, LENGTH_BINS, lengthBin, binHeight,
+  sleeveEnd, sleeveForEnd, SLEEVE_BINS, sleeveBin, sleeveForBin,
+} from './levels.js';
+export { READING_TRIGGERS, replyJson, fromReading } from './reading.js';

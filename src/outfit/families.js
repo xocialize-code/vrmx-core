@@ -1,0 +1,137 @@
+// The outfit recipe's vocabulary: garment families, the styles inside a family, and the values each one takes.
+//
+// A recipe's kind is its family (top, legs, footwear …), the grouping a picture reader can tell apart. A family has
+// more than one style only where the styles are built differently (a jacket is one shell, a robe adds an open skirt).
+// Everything else that tells garments apart (sleeve, neckline, length, fit) is a value, and the old named garments
+// (T-shirt, crop top, shorts …) are presets (./presets.js).
+//
+// The values keep the meaning the shell and lathe builders give them, as fractions from 0 to 1 between two body
+// landmarks; ./levels.js turns them into heights and back.
+
+/**
+ * Every value a recipe can hold: its type, its range, its default and what it means. Numbers are fractions unless
+ * said otherwise.
+ */
+export const FIELDS = Object.freeze({
+  length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family' },
+  sleeve: { type: 'number', min: 0, max: 1, default: 0.35, means: 'where the sleeve ends, from the shoulder to the wrist; 0.02 or less is no sleeve' },
+  fit: { type: 'number', min: 0, max: 1, default: 0.35, means: 'how far the cloth stands off the body, close to loose' },
+  neckline: { type: 'enum', values: ['crew', 'v', 'scoop', 'boat', 'turtle'], default: 'crew', means: 'the shape of the neckline' },
+  neckDepth: { type: 'number', min: 0, max: 1, default: 0.15, means: 'how deep the neckline goes' },
+  rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist' },
+  flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top' },
+  pleats: { type: 'integer', min: 0, max: 24, step: 2, default: 0, means: 'the number of pleats around a skirt; 0 is none' },
+  thickness: { type: 'number', min: 0, max: 1, default: 0.3, means: 'how thick the cloth is' },
+  open: { type: 'number', min: 0, max: 1, default: 0, means: 'how wide the front opening is' },
+  puff: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve puffs out' },
+  bell: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve widens toward its end' },
+  ruffle: { type: 'number', min: 0, max: 1, default: 0, means: 'how strongly a hem ruffles' },
+});
+
+const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
+
+/**
+ * The families. `styles` lists each style's builder and the values it uses; `style` is the default style.
+ * Builders: `shell` (grown from the body's own skin), `lathe` (swept round an axis), or both.
+ */
+export const FAMILIES = Object.freeze({
+  top: {
+    label: 'Top',
+    style: 'regular',
+    styles: {
+      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
+      straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
+      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness']),
+    },
+  },
+  outer: {
+    label: 'Outer layer',
+    style: 'jacket',
+    styles: {
+      jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness']),
+      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness']),
+    },
+  },
+  dress: {
+    label: 'Dress',
+    style: 'basic',
+    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness']) },
+  },
+  apron: {
+    label: 'Apron',
+    style: 'basic',
+    styles: { basic: style('shell+lathe', ['length', 'ruffle', 'thickness']) },
+  },
+  skirt: {
+    label: 'Skirt',
+    style: 'basic',
+    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness']) },
+  },
+  legs: {
+    label: 'Legs',
+    style: 'trousers',
+    styles: {
+      trousers: style('shell', ['length', 'fit', 'rise', 'flare', 'thickness']),
+      leggings: style('shell', ['length', 'fit', 'rise', 'thickness']),
+    },
+  },
+  socks: {
+    label: 'Socks',
+    style: 'basic',
+    styles: { basic: style('shell', ['length', 'thickness']) },
+  },
+  footwear: {
+    label: 'Footwear',
+    style: 'shoe',
+    styles: {
+      shoe: style('shell', ['length', 'thickness']),
+      boot: style('shell', ['length', 'fit', 'thickness']),
+    },
+  },
+  gloves: {
+    label: 'Gloves',
+    style: 'basic',
+    styles: { basic: style('shell', ['length', 'thickness']) },
+  },
+  headwear: {
+    label: 'Headwear',
+    style: 'beanie',
+    styles: {
+      beanie: style('lathe', ['length', 'fit', 'thickness']),
+      witchHat: style('lathe', ['length', 'fit', 'thickness']),
+      headband: style('lathe', ['ruffle', 'thickness']),
+    },
+  },
+});
+
+export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES));
+
+/**
+ * How a family would be written as a VRMX-W item (its type, VRMXW §6) and worn (its slot, VRMXA §7.2). Three are
+ * open and block export, not the recipe: legs and skirt share `bottoms`, so leggings can't go under a skirt; an apron
+ * has no type; VRMX-W pins a hat to the head, where the builders skin headwear.
+ */
+export const ITEM_TYPE_OF = Object.freeze({
+  top: { type: 'top', slot: 'tops' },
+  outer: { type: 'coat', slot: 'outer' },
+  dress: { type: 'dress', slot: 'onepiece' },
+  apron: { type: null, slot: null, open: 'no item type for an apron' },
+  skirt: { type: 'skirt', slot: 'bottoms' },
+  legs: { type: 'pants', slot: 'bottoms', open: 'leggings share bottoms with a skirt' },
+  socks: { type: 'socks', slot: 'socks' },
+  footwear: { type: 'shoes', slot: 'shoes' },
+  gloves: { type: 'gloves', slot: 'gloves' },
+  headwear: { type: 'hat', slot: 'accessory', open: 'a hat is pinned to the head; headwear is built skinned' },
+});
+
+/** The look's choices (the fabric, not the shape). */
+export const PATTERN_TYPES = Object.freeze(['none', 'stripes', 'plaid', 'dots', 'knit', 'denim', 'camo', 'image']);
+export const PRINT_MODES = Object.freeze(['off', 'front', 'both']);
+export const SHADINGS = Object.freeze(['toon', 'soft']);
+
+/** The values a family and style use, or null when either is unknown. */
+export function fieldsOf(family, styleName) {
+  const f = FAMILIES[family];
+  const s = f?.styles[styleName ?? f?.style];
+  return s ? s.fields : null;
+}

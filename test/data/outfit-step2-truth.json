@@ -1,0 +1,2331 @@
+{
+ "about": "Outfit plan step 2 (vrmx-studio Docs/plans/OUTFIT-PLAN.md §9): 36 seeded garment sets built on Spec by the first clothing generator, with the hem (lowest point), top (highest point) and farthest x of each garment measured on its mesh in the T-pose. values are the generator's, laid over its preset for kind.",
+ "renders": [
+  {
+   "name": "s00",
+   "seed": 3000,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.59,
+      "sleeve": 0.6,
+      "neckline": "crew",
+      "neckDepth": 0.21
+     },
+     "hemY": 0.944,
+     "topY": 1.312,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.79
+     },
+     "hemY": 0.207,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.54
+     },
+     "hemY": -0.002,
+     "topY": 0.458,
+     "xmax": 0.129,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "beanie",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.606,
+     "xmax": 0.109,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s01",
+   "seed": 3001,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tank",
+     "values": {
+      "length": 0.52,
+      "neckline": "boat",
+      "neckDepth": 0.16
+     },
+     "hemY": 0.965,
+     "topY": 1.283,
+     "xmax": 0.126,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.7
+     },
+     "hemY": 0.248,
+     "topY": 0.993,
+     "xmax": 0.408,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.72
+     },
+     "hemY": 0.257,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s02",
+   "seed": 3002,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 1,
+      "sleeve": 1,
+      "neckline": "boat",
+      "neckDepth": 0.18
+     },
+     "hemY": 0.817,
+     "topY": 1.336,
+     "xmax": 0.539,
+     "length": "hip",
+     "sleeve": "long"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.57
+     },
+     "hemY": 0.332,
+     "topY": 0.993,
+     "xmax": 0.37,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.8
+     },
+     "hemY": 0.202,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "robe",
+     "values": {
+      "length": 0.89,
+      "sleeve": 0
+     },
+     "hemY": 0.145,
+     "topY": 1.319,
+     "xmax": 0.612,
+     "length": "ankle",
+     "sleeve": "long"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "witchhat",
+     "values": {},
+     "hemY": 1.442,
+     "topY": 1.796,
+     "xmax": 0.425,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s03",
+   "seed": 3003,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "longsleeve",
+     "values": {
+      "length": 0.98,
+      "sleeve": 0,
+      "neckline": "boat",
+      "neckDepth": 0.26
+     },
+     "hemY": 0.834,
+     "topY": 1.283,
+     "xmax": 0.158,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.62
+     },
+     "hemY": 0.325,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "jacket",
+     "values": {
+      "length": 0.89,
+      "sleeve": 0.6
+     },
+     "hemY": 0.857,
+     "topY": 1.348,
+     "xmax": 0.382,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.27
+     },
+     "hemY": -0.002,
+     "topY": 0.296,
+     "xmax": 0.123,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s04",
+   "seed": 3004,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.59,
+      "sleeve": 0.6,
+      "neckline": "turtle",
+      "neckDepth": 0.16
+     },
+     "hemY": 0.314,
+     "topY": 1.337,
+     "xmax": 0.414,
+     "length": "below knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "apron",
+     "values": {
+      "length": 0.23
+     },
+     "hemY": 0.618,
+     "topY": 1.197,
+     "xmax": 0.243,
+     "length": "above knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s05",
+   "seed": 3005,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 0.98,
+      "sleeve": 1,
+      "neckline": "turtle",
+      "neckDepth": 0.15
+     },
+     "hemY": 0.826,
+     "topY": 1.34,
+     "xmax": 0.539,
+     "length": "hip",
+     "sleeve": "long"
+    },
+    {
+     "kind": "shorts",
+     "values": {
+      "length": 0.18
+     },
+     "hemY": 0.625,
+     "topY": 0.985,
+     "xmax": 0.171,
+     "length": "above knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.36
+     },
+     "hemY": -0.002,
+     "topY": 0.35,
+     "xmax": 0.127,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s06",
+   "seed": 3006,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 0.69,
+      "sleeve": 0,
+      "neckline": "v",
+      "neckDepth": 0.24
+     },
+     "hemY": 0.913,
+     "topY": 1.325,
+     "xmax": 0.162,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.64
+     },
+     "hemY": 0.312,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s07",
+   "seed": 3007,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tshirt",
+     "values": {
+      "length": 0.54,
+      "sleeve": 0.6,
+      "neckline": "boat",
+      "neckDepth": 0.22
+     },
+     "hemY": 0.959,
+     "topY": 1.306,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.47
+     },
+     "hemY": 0.441,
+     "topY": 0.993,
+     "xmax": 0.34,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.77
+     },
+     "hemY": 0.223,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "jacket",
+     "values": {
+      "length": 0.68,
+      "sleeve": 0.6
+     },
+     "hemY": 0.914,
+     "topY": 1.348,
+     "xmax": 0.382,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "boots",
+     "values": {
+      "length": 0.38
+     },
+     "hemY": -0.034,
+     "topY": 0.298,
+     "xmax": 0.141,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "beanie",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.606,
+     "xmax": 0.109,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s08",
+   "seed": 3008,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.52,
+      "sleeve": 0.3,
+      "neckline": "turtle",
+      "neckDepth": 0.17
+     },
+     "hemY": 0.964,
+     "topY": 1.336,
+     "xmax": 0.267,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.59
+     },
+     "hemY": 0.314,
+     "topY": 0.993,
+     "xmax": 0.376,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.5
+     },
+     "hemY": -0.002,
+     "topY": 0.434,
+     "xmax": 0.129,
+     "length": "knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s09",
+   "seed": 3009,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "longsleeve",
+     "values": {
+      "length": 0.69,
+      "sleeve": 0,
+      "neckline": "turtle",
+      "neckDepth": 0.31
+     },
+     "hemY": 0.917,
+     "topY": 1.333,
+     "xmax": 0.137,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "shorts",
+     "values": {
+      "length": 0.18
+     },
+     "hemY": 0.625,
+     "topY": 0.985,
+     "xmax": 0.171,
+     "length": "above knee",
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.56
+     },
+     "hemY": -0.002,
+     "topY": 0.47,
+     "xmax": 0.129,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "headband",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.611,
+     "xmax": 0.153,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s10",
+   "seed": 3010,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.76,
+      "sleeve": 0,
+      "neckline": "v",
+      "neckDepth": 0.33
+     },
+     "hemY": 0.216,
+     "topY": 1.304,
+     "xmax": 0.47,
+     "length": "below knee",
+     "sleeve": "long"
+    },
+    {
+     "kind": "boots",
+     "values": {
+      "length": 0.63
+     },
+     "hemY": -0.034,
+     "topY": 0.365,
+     "xmax": 0.147,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.86
+     },
+     "hemY": -0.002,
+     "topY": 0.647,
+     "xmax": 0.138,
+     "length": "above knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s11",
+   "seed": 3011,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.6,
+      "sleeve": 1,
+      "neckline": "scoop",
+      "neckDepth": 0.16
+     },
+     "hemY": 0.306,
+     "topY": 1.304,
+     "xmax": 0.537,
+     "length": "below knee",
+     "sleeve": "long"
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.62
+     },
+     "hemY": -0.002,
+     "topY": 0.505,
+     "xmax": 0.129,
+     "length": "knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s12",
+   "seed": 3012,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tshirt",
+     "values": {
+      "length": 0.83,
+      "sleeve": 0.3,
+      "neckline": "v",
+      "neckDepth": 0.18
+     },
+     "hemY": 0.879,
+     "topY": 1.311,
+     "xmax": 0.267,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.37
+     },
+     "hemY": 0.525,
+     "topY": 0.993,
+     "xmax": 0.311,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.63
+     },
+     "hemY": 0.319,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "boots",
+     "values": {
+      "length": 0.69
+     },
+     "hemY": -0.034,
+     "topY": 0.382,
+     "xmax": 0.148,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s13",
+   "seed": 3013,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tank",
+     "values": {
+      "length": 0.51,
+      "neckline": "boat",
+      "neckDepth": 0.22
+     },
+     "hemY": 0.967,
+     "topY": 1.282,
+     "xmax": 0.126,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.8
+     },
+     "hemY": 0.202,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s14",
+   "seed": 3014,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tank",
+     "values": {
+      "length": 0.92,
+      "neckline": "boat",
+      "neckDepth": 0.36
+     },
+     "hemY": 0.854,
+     "topY": 1.278,
+     "xmax": 0.153,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.74
+     },
+     "hemY": 0.241,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s15",
+   "seed": 3015,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.42,
+      "sleeve": 0.3,
+      "neckline": "scoop",
+      "neckDepth": 0.26
+     },
+     "hemY": 0.49,
+     "topY": 1.304,
+     "xmax": 0.358,
+     "length": "knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.45
+     },
+     "hemY": -0.002,
+     "topY": 0.404,
+     "xmax": 0.129,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s16",
+   "seed": 3016,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "longsleeve",
+     "values": {
+      "length": 0.81,
+      "sleeve": 0,
+      "neckline": "v",
+      "neckDepth": 0.4
+     },
+     "hemY": 0.884,
+     "topY": 1.307,
+     "xmax": 0.145,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.62
+     },
+     "hemY": 0.325,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.83
+     },
+     "hemY": -0.002,
+     "topY": 0.629,
+     "xmax": 0.135,
+     "length": "above knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s17",
+   "seed": 3017,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.71,
+      "sleeve": 0.3,
+      "neckline": "boat",
+      "neckDepth": 0.16
+     },
+     "hemY": 0.243,
+     "topY": 1.3,
+     "xmax": 0.452,
+     "length": "below knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s18",
+   "seed": 3018,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.27,
+      "sleeve": 0.3,
+      "neckline": "boat",
+      "neckDepth": 0.18
+     },
+     "hemY": 0.591,
+     "topY": 1.3,
+     "xmax": 0.309,
+     "length": "above knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s19",
+   "seed": 3019,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.8,
+      "sleeve": 1,
+      "neckline": "crew",
+      "neckDepth": 0.11
+     },
+     "hemY": 0.886,
+     "topY": 1.312,
+     "xmax": 0.537,
+     "length": "hip",
+     "sleeve": "long"
+    },
+    {
+     "kind": "shorts",
+     "values": {
+      "length": 0.17
+     },
+     "hemY": 0.632,
+     "topY": 0.985,
+     "xmax": 0.171,
+     "length": "above knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s20",
+   "seed": 3020,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tshirt",
+     "values": {
+      "length": 0.63,
+      "sleeve": 1,
+      "neckline": "v",
+      "neckDepth": 0.1
+     },
+     "hemY": 0.933,
+     "topY": 1.311,
+     "xmax": 0.537,
+     "length": "hip",
+     "sleeve": "long"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.69
+     },
+     "hemY": 0.278,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "boots",
+     "values": {
+      "length": 0.36
+     },
+     "hemY": -0.034,
+     "topY": 0.292,
+     "xmax": 0.139,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s21",
+   "seed": 3021,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tank",
+     "values": {
+      "length": 0.54,
+      "neckline": "v",
+      "neckDepth": 0.18
+     },
+     "hemY": 0.959,
+     "topY": 1.301,
+     "xmax": 0.126,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.64
+     },
+     "hemY": 0.312,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s22",
+   "seed": 3022,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.76,
+      "sleeve": 1,
+      "neckline": "boat",
+      "neckDepth": 0.22
+     },
+     "hemY": 0.897,
+     "topY": 1.312,
+     "xmax": 0.537,
+     "length": "hip",
+     "sleeve": "long"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.75
+     },
+     "hemY": 0.236,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "robe",
+     "values": {
+      "length": 0.86,
+      "sleeve": 1
+     },
+     "hemY": 0.162,
+     "topY": 1.37,
+     "xmax": 0.6,
+     "length": "ankle",
+     "sleeve": "long"
+    }
+   ]
+  },
+  {
+   "name": "s23",
+   "seed": 3023,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.9,
+      "sleeve": 0.6,
+      "neckline": "turtle",
+      "neckDepth": 0.31
+     },
+     "hemY": 0.859,
+     "topY": 1.333,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.52
+     },
+     "hemY": 0.393,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "beanie",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.606,
+     "xmax": 0.109,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s24",
+   "seed": 3024,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tank",
+     "values": {
+      "length": 0.55,
+      "neckline": "turtle",
+      "neckDepth": 0.29
+     },
+     "hemY": 0.956,
+     "topY": 1.333,
+     "xmax": 0.126,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.74
+     },
+     "hemY": 0.226,
+     "topY": 0.993,
+     "xmax": 0.42,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.87
+     },
+     "hemY": 0.155,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "ankle",
+     "sleeve": null
+    },
+    {
+     "kind": "jacket",
+     "values": {
+      "length": 0.8,
+      "sleeve": 0
+     },
+     "hemY": 0.881,
+     "topY": 1.323,
+     "xmax": 0.18,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "gloves",
+     "values": {
+      "length": 0.79
+     },
+     "hemY": 1.227,
+     "topY": 1.29,
+     "xmax": 0.704,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s25",
+   "seed": 3025,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.79,
+      "sleeve": 0,
+      "neckline": "v",
+      "neckDepth": 0.13
+     },
+     "hemY": 0.889,
+     "topY": 1.31,
+     "xmax": 0.146,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.59
+     },
+     "hemY": 0.346,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.34
+     },
+     "hemY": -0.002,
+     "topY": 0.338,
+     "xmax": 0.126,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "gloves",
+     "values": {
+      "length": 0.62
+     },
+     "hemY": 1.227,
+     "topY": 1.287,
+     "xmax": 0.704,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s26",
+   "seed": 3026,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.22,
+      "sleeve": 0,
+      "neckline": "boat",
+      "neckDepth": 0.34
+     },
+     "hemY": 0.624,
+     "topY": 1.281,
+     "xmax": 0.293,
+     "length": "above knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.69
+     },
+     "hemY": -0.002,
+     "topY": 0.546,
+     "xmax": 0.129,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "witchhat",
+     "values": {},
+     "hemY": 1.442,
+     "topY": 1.796,
+     "xmax": 0.425,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s27",
+   "seed": 3027,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 0.8,
+      "sleeve": 0,
+      "neckline": "scoop",
+      "neckDepth": 0.13
+     },
+     "hemY": 0.884,
+     "topY": 1.316,
+     "xmax": 0.168,
+     "length": "hip",
+     "sleeve": "none"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.53
+     },
+     "hemY": 0.387,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "jacket",
+     "values": {
+      "length": 0.93,
+      "sleeve": 0
+     },
+     "hemY": 0.842,
+     "topY": 1.323,
+     "xmax": 0.19,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.36
+     },
+     "hemY": -0.002,
+     "topY": 0.35,
+     "xmax": 0.127,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "beanie",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.606,
+     "xmax": 0.109,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s28",
+   "seed": 3028,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tshirt",
+     "values": {
+      "length": 0.78,
+      "sleeve": 0.3,
+      "neckline": "v",
+      "neckDepth": 0.29
+     },
+     "hemY": 0.892,
+     "topY": 1.311,
+     "xmax": 0.267,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.91
+     },
+     "hemY": 0.126,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "ankle",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "s29",
+   "seed": 3029,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "tshirt",
+     "values": {
+      "length": 0.81,
+      "sleeve": 0.6,
+      "neckline": "turtle",
+      "neckDepth": 0.23
+     },
+     "hemY": 0.884,
+     "topY": 1.335,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 0.88
+     },
+     "hemY": 0.147,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "ankle",
+     "sleeve": null
+    },
+    {
+     "kind": "jacket",
+     "values": {
+      "length": 0.68,
+      "sleeve": 0.3
+     },
+     "hemY": 0.914,
+     "topY": 1.348,
+     "xmax": 0.271,
+     "length": "hip",
+     "sleeve": "short"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.89
+     },
+     "hemY": -0.002,
+     "topY": 0.665,
+     "xmax": 0.141,
+     "length": "above knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t00",
+   "seed": 2000,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "dress",
+     "values": {
+      "length": 0.35,
+      "sleeve": 0.6,
+      "neckline": "boat",
+      "neckDepth": 0.23
+     },
+     "hemY": 0.538,
+     "topY": 1.3,
+     "xmax": 0.381,
+     "length": "knee",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t01",
+   "seed": 2001,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "shirt",
+     "values": {
+      "length": 0.74,
+      "sleeve": 0.6,
+      "neckline": "boat",
+      "neckDepth": 0.2
+     },
+     "hemY": 0.902,
+     "topY": 1.309,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shorts",
+     "values": {
+      "length": 0.25
+     },
+     "hemY": 0.577,
+     "topY": 0.985,
+     "xmax": 0.171,
+     "length": "above knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t02",
+   "seed": 2002,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 0.92,
+      "sleeve": 0.6,
+      "neckline": "turtle",
+      "neckDepth": 0.14
+     },
+     "hemY": 0.849,
+     "topY": 1.34,
+     "xmax": 0.382,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "shorts",
+     "values": {
+      "length": 0.28
+     },
+     "hemY": 0.557,
+     "topY": 0.985,
+     "xmax": 0.171,
+     "length": "knee",
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.28
+     },
+     "hemY": -0.002,
+     "topY": 0.302,
+     "xmax": 0.123,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "headband",
+     "values": {},
+     "hemY": 1.462,
+     "topY": 1.611,
+     "xmax": 0.153,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t03",
+   "seed": 2003,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "hoodie",
+     "values": {
+      "length": 0.53,
+      "sleeve": 0.6,
+      "neckline": "v",
+      "neckDepth": 0.19
+     },
+     "hemY": 0.96,
+     "topY": 1.336,
+     "xmax": 0.382,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "leggings",
+     "values": {
+      "length": 0.55
+     },
+     "hemY": 0.374,
+     "topY": 1.013,
+     "xmax": 0.155,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "boots",
+     "values": {
+      "length": 0.41
+     },
+     "hemY": -0.034,
+     "topY": 0.306,
+     "xmax": 0.141,
+     "length": "below knee",
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t04",
+   "seed": 2004,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "crop",
+     "values": {
+      "length": 0.23,
+      "sleeve": 1,
+      "neckline": "boat",
+      "neckDepth": 0.12
+     },
+     "hemY": 1.044,
+     "topY": 1.302,
+     "xmax": 0.537,
+     "length": "above waist",
+     "sleeve": "long"
+    },
+    {
+     "kind": "skirt",
+     "values": {
+      "length": 0.57
+     },
+     "hemY": 0.332,
+     "topY": 0.993,
+     "xmax": 0.37,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "socks",
+     "values": {
+      "length": 0.36
+     },
+     "hemY": -0.002,
+     "topY": 0.35,
+     "xmax": 0.127,
+     "length": "below knee",
+     "sleeve": null
+    },
+    {
+     "kind": "witchhat",
+     "values": {},
+     "hemY": 1.442,
+     "topY": 1.796,
+     "xmax": 0.425,
+     "length": null,
+     "sleeve": null
+    },
+    {
+     "kind": "gloves",
+     "values": {
+      "length": 0.26
+     },
+     "hemY": 1.227,
+     "topY": 1.282,
+     "xmax": 0.704,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  },
+  {
+   "name": "t05",
+   "seed": 2005,
+   "landmarks": {
+    "neckBaseY": 1.2984,
+    "neckZ": -0.0339,
+    "headY": 1.3716,
+    "shoulderY": 1.2588,
+    "underbustY": 1.1069,
+    "waistY": 1.0354,
+    "highHipY": 0.9234,
+    "crotchY": 0.8006,
+    "kneeY": 0.5007,
+    "ankleY": 0.0859,
+    "toesZ": 0.0783,
+    "shoulderX": 0.1135,
+    "elbowX": 0.3334,
+    "wristX": 0.5481,
+    "hipsZ": 0.0036
+   },
+   "garments": [
+    {
+     "kind": "longsleeve",
+     "values": {
+      "length": 0.99,
+      "sleeve": 0.6,
+      "neckline": "scoop",
+      "neckDepth": 0.3
+     },
+     "hemY": 0.83,
+     "topY": 1.307,
+     "xmax": 0.381,
+     "length": "hip",
+     "sleeve": "elbow"
+    },
+    {
+     "kind": "pants",
+     "values": {
+      "length": 1
+     },
+     "hemY": 0.061,
+     "topY": 0.991,
+     "xmax": 0.17,
+     "length": "ankle",
+     "sleeve": null
+    },
+    {
+     "kind": "shoes",
+     "values": {},
+     "hemY": -0.028,
+     "topY": 0.102,
+     "xmax": 0.132,
+     "length": null,
+     "sleeve": null
+    }
+   ]
+  }
+ ]
+}

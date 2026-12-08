@@ -1,0 +1,41 @@
+// Named starting points: each preset is a family, a style and values, with a look. The 21 garments the first
+// clothing generator had as kinds are presets here, under the same ids, so a reader asked in those names can be
+// answered with recipes (./reading.js).
+//
+// Our own presets only: nothing here is made from someone else's picture.
+
+const look = (base, pattern, trim, extra = {}) => ({ colors: { base, pattern, trim, ...(extra.lining ? { lining: extra.lining } : {}) }, trimWidth: extra.trimWidth ?? 0.012, pattern: { type: extra.pattern ?? 'none', scale: 1, image: null } });
+
+/** The presets, by id. `values` holds only what differs from FIELDS' defaults. */
+export const PRESETS = Object.freeze({
+  tshirt: { label: 'T-shirt', family: 'top', style: 'regular', values: { length: 0.72, sleeve: 0.32, fit: 0.35 }, look: look('#e9e5dc', '#c8553d', '#e9e5dc', { trimWidth: 0.008 }) },
+  longsleeve: { label: 'Long sleeve', family: 'top', style: 'regular', values: { length: 0.75, sleeve: 1, fit: 0.3 }, look: look('#3d5a80', '#e0fbfc', '#293241') },
+  shirt: { label: 'Button-up shirt', family: 'top', style: 'regular', values: { length: 0.8, sleeve: 1, fit: 0.42, neckline: 'v', neckDepth: 0.22 }, look: { ...look('#dfe7f0', '#8aa6c8', '#c9d4e2'), placket: true } },
+  tank: { label: 'Tank top', family: 'top', style: 'straps', values: { length: 0.7, fit: 0.2, neckline: 'scoop', neckDepth: 0.45 }, look: look('#f2f2f2', '#222222', '#f2f2f2', { trimWidth: 0.006 }) },
+  crop: { label: 'Crop top', family: 'top', style: 'regular', values: { length: 0.12, sleeve: 0.3, fit: 0.15, neckline: 'scoop', neckDepth: 0.3 }, look: look('#ef8fa6', '#ffffff', '#d9667f') },
+  hoodie: { label: 'Sweatshirt', family: 'top', style: 'loose', values: { length: 0.9, sleeve: 1, fit: 0.72, thickness: 0.7, neckDepth: 0.05 }, look: look('#2f8f83', '#f1e3c8', '#226b62', { trimWidth: 0.035 }) },
+  jacket: { label: 'Jacket', family: 'outer', style: 'jacket', values: { length: 0.85, sleeve: 1, fit: 0.8, thickness: 0.8, open: 0.6 }, look: look('#6b4f3a', '#c9a66b', '#3d2b1f', { trimWidth: 0.02 }) },
+  robe: { label: 'Robe', family: 'outer', style: 'robe', values: { length: 0.66, sleeve: 1, bell: 0.65, fit: 0.6, open: 0.6, flare: 0.55, thickness: 0.7 }, look: look('#4a5a3c', '#6b7a55', '#d8c7a3', { lining: '#d8c7a3', trimWidth: 0.03 }) },
+  dress: { label: 'Dress', family: 'dress', style: 'basic', values: { length: 0.62, sleeve: 0.18, fit: 0.2, neckline: 'scoop', neckDepth: 0.35, flare: 0.45 }, look: look('#b23a48', '#fcd5ce', '#7a1f2b', { trimWidth: 0.01 }) },
+  apron: { label: 'Apron', family: 'apron', style: 'basic', values: { length: 0.22, ruffle: 0.7, thickness: 0.2 }, look: look('#f8f6f1', '#ffffff', '#f8f6f1', { trimWidth: 0.006 }) },
+  pants: { label: 'Trousers', family: 'legs', style: 'trousers', values: { length: 1, fit: 0.35, rise: 0.55, flare: 0.05 }, look: look('#2c4a6e', '#9fb3c8', '#1e3550', { pattern: 'denim', trimWidth: 0.01 }) },
+  shorts: { label: 'Shorts', family: 'legs', style: 'trousers', values: { length: 0.18, fit: 0.4, rise: 0.5 }, look: look('#c2b280', '#8a7a50', '#a39265') },
+  leggings: { label: 'Leggings or tights', family: 'legs', style: 'leggings', values: { length: 0.97, fit: 0, rise: 0.75, thickness: 0.05 }, look: look('#1d1d24', '#444444', '#1d1d24', { trimWidth: 0 }) },
+  skirt: { label: 'Skirt', family: 'skirt', style: 'basic', values: { length: 0.42, rise: 0.6, flare: 0.4, pleats: 0 }, look: look('#3a3f58', '#c9b37e', '#2a2e40', { pattern: 'plaid' }) },
+  socks: { label: 'Socks', family: 'socks', style: 'basic', values: { length: 0.3, thickness: 0.05 }, look: look('#f4f1ea', '#c8553d', '#c8553d') },
+  shoes: { label: 'Shoes', family: 'footwear', style: 'shoe', values: { length: 0.3, thickness: 0.6 }, look: look('#f5f5f5', '#dddddd', '#d64545', { trimWidth: 0.008 }) },
+  boots: { label: 'Boots', family: 'footwear', style: 'boot', values: { length: 0.6, fit: 0.3, thickness: 0.8 }, look: look('#3b2a20', '#5a4030', '#20160f', { trimWidth: 0.01 }) },
+  gloves: { label: 'Gloves', family: 'gloves', style: 'basic', values: { length: 0.25, thickness: 0.2 }, look: look('#222831', '#444444', '#393e46', { trimWidth: 0.008 }) },
+  beanie: { label: 'Beanie', family: 'headwear', style: 'beanie', values: { length: 0.5, fit: 0.2, thickness: 0.6 }, look: look('#e07a5f', '#f4f1de', '#c4644b', { pattern: 'knit', trimWidth: 0.03 }) },
+  witchhat: { label: 'Witch hat', family: 'headwear', style: 'witchHat', values: { length: 0.6, fit: 0.5, thickness: 0.4 }, look: look('#2f4858', '#4a6572', '#e0b23a', { lining: '#8a5a44', trimWidth: 0.05 }) },
+  headband: { label: 'Frilled headband', family: 'headwear', style: 'headband', values: { ruffle: 0.8, thickness: 0.3 }, look: look('#f8f6f1', '#ffffff', '#1c1b24', { trimWidth: 0.004 }) },
+});
+
+export const PRESET_IDS = Object.freeze(Object.keys(PRESETS));
+
+/** The colour names a reader answers in, each with the colour a recipe takes for it. */
+export const COLOUR_NAMES = Object.freeze({
+  black: '#1a1a1a', white: '#f5f5f5', grey: '#8a8a8a', red: '#c0392b', pink: '#f08fb0', orange: '#e67e22',
+  yellow: '#f1c40f', green: '#3f8f4f', blue: '#3d7cc9', navy: '#1f2f55', purple: '#6c3fa0', brown: '#6b4a33',
+  beige: '#d8c7a3',
+});

@@ -1,0 +1,229 @@
+// The outfit recipe: one garment as data (a family, a style, its values and its look), with a record of what set
+// each field. It is what a picture reader, Claude's help and the person's panels all write, and what the builders
+// read. An item keeps the recipe it was made from (VRMXW W14).
+
+import { Validator } from '@cfworker/json-schema';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, fieldsOf } from './families.js';
+import { PRESETS } from './presets.js';
+
+export const RECIPE_VERSION = 1;
+
+/** What set a field: a preset or default, the reader, a matte, the picture's pixels, the person, or Claude's help. */
+export const EVIDENCE_FROM = Object.freeze(['preset', 'reader', 'matte', 'pixels', 'person', 'claude']);
+/** How far to trust it: an exact value, a value from a coarse bin, or a first guess for the person to check. */
+export const EVIDENCE_HOW = Object.freeze(['exact', 'bin', 'guess']);
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const HEX = '^#[0-9a-fA-F]{6}$';
+
+function defaultLook() {
+  return {
+    colors: { base: '#4f7cac', pattern: '#e8e4da', trim: '#2b3a4f' },
+    trimWidth: 0.012,
+    pattern: { type: 'none', scale: 1, image: null },
+    print: { image: null, mode: 'off', scale: 1 },
+    shading: 'toon',
+    placket: false,
+    bow: null,
+  };
+}
+
+function valuesFor(family, style, given = {}) {
+  const out = {};
+  for (const k of fieldsOf(family, style)) out[k] = Object.hasOwn(given, k) ? given[k] : FIELDS[k].default;
+  return out;
+}
+
+/**
+ * A new recipe from a preset id ('shirt') or a family name ('top'), with `changes` laid over it (values and look
+ * merge; anything else replaces). Throws on an unknown preset or family.
+ */
+export function newRecipe(from, changes = {}) {
+  const p = PRESETS[from];
+  const family = p ? p.family : from;
+  if (!FAMILIES[family]) throw new Error(`no preset or family "${from}"`);
+  const style = changes.style ?? p?.style ?? FAMILIES[family].style;
+  if (!FAMILIES[family].styles[style]) throw new Error(`no style "${style}" in ${family}`);
+  const base = defaultLook();
+  const pl = p ? clone(p.look) : {};
+  const cl = changes.look ? clone(changes.look) : {};
+  const look = { ...base, ...pl, ...cl, colors: { ...base.colors, ...(pl.colors ?? {}), ...(cl.colors ?? {}) } };
+  const r = {
+    version: RECIPE_VERSION,
+    family,
+    style,
+    preset: p ? from : null,
+    name: changes.name ?? p?.label ?? FAMILIES[family].label,
+    values: valuesFor(family, style, { ...(p?.values ?? {}), ...(changes.values ?? {}) }),
+    look,
+    evidence: clone(changes.evidence ?? {}),
+  };
+  return r;
+}
+
+/** The same recipe in another style of its family, keeping the values the two share. */
+export function restyle(recipe, style) {
+  if (!FAMILIES[recipe.family]?.styles[style]) throw new Error(`no style "${style}" in ${recipe.family}`);
+  return { ...clone(recipe), style, values: valuesFor(recipe.family, style, recipe.values) };
+}
+
+// ---- the schema -------------------------------------------------------------------------------------------------
+
+function valueSchema(k) {
+  const f = FIELDS[k];
+  if (f.type === 'enum') return { enum: [...f.values], description: f.means };
+  if (f.type === 'integer') return { type: 'integer', minimum: f.min, maximum: f.max, multipleOf: f.step ?? 1, description: f.means };
+  return { type: 'number', minimum: f.min, maximum: f.max, description: f.means };
+}
+
+const lookSchema = {
+  type: 'object',
+  required: ['colors', 'trimWidth', 'pattern', 'print', 'shading'],
+  additionalProperties: false,
+  properties: {
+    colors: {
+      type: 'object', required: ['base', 'pattern', 'trim'], additionalProperties: false,
+      properties: { base: { type: 'string', pattern: HEX }, pattern: { type: 'string', pattern: HEX }, trim: { type: 'string', pattern: HEX }, lining: { type: 'string', pattern: HEX } },
+    },
+    trimWidth: { type: 'number', minimum: 0, maximum: 0.1, description: 'metres' },
+    pattern: {
+      type: 'object', required: ['type'], additionalProperties: false,
+      properties: { type: { enum: [...PATTERN_TYPES] }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 10 }, image: { type: ['string', 'null'] } },
+    },
+    print: {
+      type: 'object', required: ['mode'], additionalProperties: false,
+      properties: { image: { type: ['string', 'null'] }, mode: { enum: [...PRINT_MODES] }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 10 } },
+    },
+    shading: { enum: [...SHADINGS] },
+    placket: { type: 'boolean' },
+    bow: { type: ['string', 'null'], pattern: HEX },
+  },
+};
+
+const evidenceSchema = {
+  type: 'object',
+  propertyNames: { pattern: '^(family|style|values\\.[A-Za-z]+|look(\\.[A-Za-z]+)+)$' },
+  additionalProperties: {
+    type: 'object', required: ['from'], additionalProperties: false,
+    properties: {
+      from: { enum: [...EVIDENCE_FROM] },
+      how: { enum: [...EVIDENCE_HOW] },
+      said: { type: ['string', 'number', 'null'] },
+      confidence: { type: 'number', minimum: 0, maximum: 1 },
+    },
+  },
+};
+
+/** The recipe's JSON Schema (2020-12): one branch for each family and style, holding exactly that style's values. */
+export const RECIPE_SCHEMA = Object.freeze({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'urn:x-xocialize:outfit-recipe:1',
+  title: 'Outfit recipe',
+  description: 'One garment as data: a family, a style, its values and its look, with what set each field.',
+  type: 'object',
+  required: ['version', 'family', 'style', 'values', 'look'],
+  properties: {
+    version: { const: RECIPE_VERSION },
+    family: { enum: [...FAMILY_NAMES] },
+    style: { type: 'string' },
+    preset: { type: ['string', 'null'] },
+    name: { type: 'string' },
+    values: { type: 'object' },
+    look: lookSchema,
+    evidence: evidenceSchema,
+  },
+  additionalProperties: false,
+  anyOf: FAMILY_NAMES.flatMap((family) => Object.entries(FAMILIES[family].styles).map(([style, s]) => ({
+    properties: {
+      family: { const: family },
+      style: { const: style },
+      values: { type: 'object', required: [...s.fields], additionalProperties: false, properties: Object.fromEntries(s.fields.map((k) => [k, valueSchema(k)])) },
+    },
+  }))),
+});
+
+let validator = null;
+
+/**
+ * Check a recipe → findings `{ severity, where, code, message }`, empty when it is good. The family, the style and
+ * each value are checked by name first, so a finding says what is wrong in words; the schema catches the rest.
+ */
+export function checkRecipe(recipe, { where = '' } = {}) {
+  const out = [];
+  const add = (code, at, message) => out.push({ severity: 'error', where: where + at, code, message });
+  if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+    add('outfit.recipe', '', 'a recipe is an object');
+    return out;
+  }
+  const fam = FAMILIES[recipe.family];
+  if (!fam) add('outfit.family', '/family', `"${recipe.family}" is not a family (${FAMILY_NAMES.join(', ')})`);
+  else if (!fam.styles[recipe.style]) add('outfit.style', '/style', `"${recipe.style}" is not a style of ${recipe.family} (${Object.keys(fam.styles).join(', ')})`);
+  else {
+    const fields = fieldsOf(recipe.family, recipe.style);
+    const v = recipe.values && typeof recipe.values === 'object' ? recipe.values : {};
+    for (const k of Object.keys(v)) if (!fields.includes(k)) add('outfit.value-unused', `/values/${k}`, `${recipe.family} (${recipe.style}) has no ${k}`);
+    for (const k of fields) {
+      const f = FIELDS[k], x = v[k];
+      if (x === undefined) add('outfit.value-missing', `/values/${k}`, `${k} is missing`);
+      else if (f.type === 'enum' ? !f.values.includes(x) : typeof x !== 'number' || !Number.isFinite(x) || x < f.min || x > f.max)
+        add('outfit.value-range', `/values/${k}`, f.type === 'enum' ? `${k} is one of ${f.values.join(', ')}` : `${k} runs from ${f.min} to ${f.max}`);
+      else if (f.type === 'integer' && (!Number.isInteger(x) || x % (f.step ?? 1)))
+        add('outfit.value-range', `/values/${k}`, `${k} is a whole number in steps of ${f.step ?? 1}`);
+    }
+  }
+  if (out.length) return out;
+  validator ||= new Validator(clone(RECIPE_SCHEMA), '2020-12', false);
+  const res = validator.validate(recipe);
+  if (!res.valid) {
+    const leaf = res.errors.filter((e) => !['anyOf', 'allOf', 'properties', 'items', '$ref', 'additionalProperties', 'false'].includes(e.keyword));
+    for (const e of (leaf.length ? leaf : res.errors).slice(0, 8)) add('outfit.schema', e.instanceLocation.replace(/^#/, ''), e.error);
+  }
+  return out;
+}
+
+// ---- the first generator's garments -----------------------------------------------------------------------------
+
+/** The first generator's garment kinds, each as a family and style. */
+export const LEGACY_KINDS = Object.freeze(Object.fromEntries(Object.entries(PRESETS).map(([id, p]) => [id, { family: p.family, style: p.style }])));
+
+const CANONICAL = {};
+for (const [id, p] of Object.entries(PRESETS)) CANONICAL[`${p.family}/${p.style}`] ??= id;
+
+/** A garment of the first generator (its kind, its values at the top level, its look) → a recipe. */
+export function fromLegacy(g) {
+  const k = LEGACY_KINDS[g.kind];
+  if (!k) throw new Error(`no kind "${g.kind}"`);
+  const look = {
+    colors: { ...g.colors },
+    trimWidth: g.trimWidth ?? 0.012,
+    pattern: { type: g.pattern?.type ?? 'none', scale: g.pattern?.scale ?? 1, image: g.pattern?.imageId ?? null },
+    print: { image: g.print?.imageId ?? null, mode: g.print?.mode ?? 'off', scale: g.print?.scale ?? 1 },
+    shading: g.style === 'realistic' ? 'soft' : 'toon',
+    placket: !!g.placket,
+    bow: g.bow ?? null,
+  };
+  return {
+    version: RECIPE_VERSION, family: k.family, style: k.style, preset: g.kind, name: g.name ?? PRESETS[g.kind].label,
+    values: valuesFor(k.family, k.style, g), look, evidence: {},
+  };
+}
+
+/**
+ * A recipe → a garment of the first generator: the kind it builds as (its preset when that is one of the old kinds
+ * in the same family and style, else the style's first), its values at the top level with every unused value at
+ * its default, and its look.
+ */
+export function toLegacy(recipe) {
+  const p = PRESETS[recipe.preset];
+  const kind = p && p.family === recipe.family && p.style === recipe.style ? recipe.preset : CANONICAL[`${recipe.family}/${recipe.style}`];
+  const values = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));
+  Object.assign(values, recipe.values);
+  const l = recipe.look;
+  return {
+    kind, name: recipe.name, ...values,
+    colors: { ...l.colors }, trimWidth: l.trimWidth,
+    pattern: { type: l.pattern.type, scale: l.pattern.scale ?? 1, imageId: l.pattern.image ?? null },
+    print: { imageId: l.print.image ?? null, mode: l.print.mode, scale: l.print.scale ?? 1 },
+    style: l.shading === 'soft' ? 'realistic' : 'toon', placket: !!l.placket, bow: l.bow ?? null,
+  };
+}

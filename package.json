@@ -20,7 +20,8 @@
     "./character": "./src/character/index.js",
     "./voice": "./src/voice/index.js",
     "./persona": "./src/persona/index.js",
-    "./states": "./src/states/index.js"
+    "./states": "./src/states/index.js",
+    "./outfit": "./src/outfit/index.js"
   },
   "bin": {
     "vrmxa": "./bin/vrmxa.mjs"
