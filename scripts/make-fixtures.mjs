@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 //
 //   fixtures/items/skinned-top.vrmxw      a skinned top with a swinging ribbon (MToon, springs, collider)
 //   fixtures/items/fitted-top.vrmxw, fitted-trousers.vrmxw  Spec's own skin pushed out: garments for Spec-fit
+//   fixtures/items/fitted-dress.vrmxw  a bodice of Spec's torso and a skirt on spring chains: skin hidden under items (D37)
 //   fixtures/items/pinned-hat.vrmxw       a hat pinned to the head
 //   fixtures/items/state-sword.vrmxw      a sword with two states: held in the right hand, stowed on the back
 //   fixtures/items/animated-staff.vrmxw   a staff that brings an animation clip and a set
@@ -36,7 +37,7 @@ import { closetEntryFor, createItem, writeItem } from '../src/vrmxw.js';
 import { writeZip } from '../src/zip.js';
 import { findSpecDir } from '../src/node/spec.js';
 import { dressSpec, renameVrm } from './lib/dress.mjs';
-import { fittedSamples } from './lib/fitted.mjs';
+import { fittedSamples, dressSample } from './lib/fitted.mjs';
 import { miniVrm } from './lib/minivrm.mjs';
 import { png } from './lib/png.mjs';
 import { rawZip } from './lib/rawzip.mjs';
@@ -133,6 +134,8 @@ for (const [k, file] of [['top', 'skinned-top'], ['hat', 'pinned-hat'], ['sword'
 }
 // garments made from Spec's own skin, for trying Spec-fit (phase 5): a fitted top and fitted trousers
 for (const f of await fittedSamples(specBytes)) write(f.file, f.bytes);
+// a dress made from Spec, its skirt on spring chains, for skin hidden under worn items (VRMXA §5.2, D37)
+write('items/fitted-dress.vrmxw', await dressSample(specBytes));
 // the same item as written before #44: its states name parts by node index (read as names, with a note)
 const older = { ...items.parts, manifest: { ...items.parts.manifest, id: uuid('item parts by index'), states: [
   { name: 'tied', tags: ['ribbon:tied'], show: [top.meshes[0].node, split.node] },

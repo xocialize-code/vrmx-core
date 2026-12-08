@@ -212,7 +212,8 @@ under the head bone), `step(dt)` sways drawn hair, `toHead(point)` for drawing s
 | `removeItem(bundle, id, { takeOff })`, `copyOut`, `updateItem` | §5.8 (its animations go with it, and its fine-tuned textures: VRMXA §6.5's targets, their layers and the pictures no other document names), §5.9, §5.11 (fine-tuning kept) |
 | `closetSnapshot`, `restoreCloset` | for an app's undo |
 | `wornPieces(bundle, { adjust })`, `mergeWorn(spec, pieces)` | what the saved look wears, each piece prepared; Spec with them merged, for a live view |
-| `drawAvatar(bundle, { spec })`, `redrawAvatar(bundle, { spec })` | `avatar.vrm` from the saved look: the edits, the hair and the worn items fitted, in layer order, lifted by the shoes, licences in `extras.vrmxaPieces` |
+| `drawAvatar(bundle, { spec })`, `redrawAvatar(bundle, { spec })` | `avatar.vrm` from the saved look: the edits, the hair and the worn items fitted, in layer order, lifted by the shoes, licences in `extras.vrmxaPieces`; the skin under the worn items hidden (VRMXA §5.2, D37; `hideSkin: false` leaves it), reported as `hidden` |
+| `hideSkin(bytes, items, { of })` | skin hidden under worn garments in a written `avatar.vrm` (`closet/hide.js`): alpha 0 in the skin pictures where a skinned, opaque, solid, not loose garment covers it and the item allows it (`fit.hideSkin`), 1.5 cm back from every opening and from bare skin; each changed skin material gets `extras.vrmxaHidden { by, of }`. About 0.4 s on Spec in a top or a dress |
 | `prepareItemModel(model, manifest, { state, adjust })`, `fitPositions`, `turnMatrix`, `turnVectors`, `writeFineTuning`, `FIT_CONTROLS`, `liftOf`, `methodFor` | the fit's parts: a state applied, the fine-tuning's formula and controls (with the turn, `tilt`, `turn`, `lean`: VRMXA §7.5, D41), the shoes' lift, the method used |
 
 Every operation takes `{ canFit: false }` for an app that can't fit (the look-changing ones are then

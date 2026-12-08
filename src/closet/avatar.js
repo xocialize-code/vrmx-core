@@ -6,7 +6,7 @@
 
 import { buildGlb, parseGlb } from '../glb.js';
 import { clone } from '../bytes.js';
-import { setAvatar } from '../vrmxa.js';
+import { setAvatar, avatarOf } from '../vrmxa.js';
 import { bakeAvatar } from '../edit/bake.js';
 import { layerTextures } from '../layers/documents.js';
 import { mergeItemModel } from '../edit/merge.js';
@@ -15,6 +15,7 @@ import { prepareItemModel, methodFor } from './fit.js';
 import { fitMerged, specContextFor } from '../fit/index.js';
 import { effectiveMeta } from '../character/details.js';
 import { statesOf } from '../states/index.js';
+import { hideSkin as hideSkinUnder } from './hide.js';
 
 /**
  * The details every avatar.vrm drawn for this character carries (VRMXA §5.3; PRD LIC-1, LIC-4): avatar.vrm's own
@@ -95,10 +96,11 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
 /**
  * avatar.vrm for the saved look, as bytes (CLOSET.md §4 item 10). opts: { spec (spec.vrm's bytes),
  * meta (VRM meta fields to set over the character's own details, which are carried whole), fitCache, fitWeights (false: Spec-fitted items
- * keep their own weights instead of the body's under them, FITTING.md §5.6) }.
- * → { bytes, lift, methods, pieces, refused, ignored }
+ * keep their own weights instead of the body's under them, FITTING.md §5.6), hideSkin (false: no skin is hidden
+ * under the worn items; by default it is, VRMXA §5.2, D37, except under an item with fit.hideSkin false) }.
+ * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   const w = await wornPieces(bundle);
   const fitItems = w.items.map((x) => ({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null }));
@@ -123,7 +125,15 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   });
   const methods = { ...w.methods };
   for (const it of r.fit?.items || []) methods[it.id] = it.method;
-  return { bytes: r.bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null };
+  // the skin under the worn items hidden (VRMXA §5.2, D37): computed here, at each write, from what the file wears
+  let bytes = r.bytes, hidden = null;
+  if (hideSkin && w.items.length) {
+    const items = w.items.map((x, i) => ({ id: x.id, materials: r.itemMaterials?.[i] || [], hideSkin: x.item.manifest.fit?.hideSkin !== false }));
+    const h = hideSkinUnder(bytes, items, { of: (await avatarOf(bundle)).closet });
+    bytes = h.bytes;
+    hidden = h.report;
+  }
+  return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden };
 }
 
 // what a fit did, for a report: per item its method, rule, timing, pushes and warnings

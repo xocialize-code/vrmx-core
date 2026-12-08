@@ -217,9 +217,11 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   // worn items, prepared for this character (closet/fit.js prepareItemModel), inner layers first:
   // merged into Spec before the body is baked, so they follow its bones as its own skin does (the
   // `bones` method, VRMXW §7; CLOSET.md §4)
+  const itemMaterials = [];
   if (!bodyOnly) for (const it of items) {
     const r = mergeItemModel(json, state.bin, { json: it.json, bin: it.bin }, { humanBones: it.humanBones || {} });
     state.bin = r.bin;
+    itemMaterials.push(r.materials);
   }
   const raise = !bodyOnly && Number.isFinite(lift) && lift > 0 ? lift : 0;
   let fitReport = null;
@@ -284,5 +286,5 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   // §4 item 9): VRM's meta is the character's own, so each piece's licence block goes here
   if (!bodyOnly && Array.isArray(pieces) && pieces.length) json.extras = { ...(json.extras || {}), vrmxaPieces: JSON.parse(JSON.stringify(pieces)) };
   if (json.buffers?.[0]) json.buffers[0].byteLength = state.bin.length;
-  return { bytes: buildGlb(json, state.bin), ignored, refused, hairMaterials, fit: fitReport, changed: editsChangeLook(edits) || !!hair?.model || items.length > 0 };
+  return { bytes: buildGlb(json, state.bin), ignored, refused, hairMaterials, itemMaterials, fit: fitReport, changed: editsChangeLook(edits) || !!hair?.model || items.length > 0 };
 }
