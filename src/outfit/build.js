@@ -1189,7 +1189,10 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   }
   // where its painted details go, on the body its rest shape is on (a band takes none)
   const frame = Object.freeze(detailFrame(recipe, L));
-  // a band has an edge and nothing else for a detail to stand on: no front, no waist, no place for a bow
-  for (const p of parts) p.frame = BAND_NAMES.includes(p.name) ? BAND_FRAME : frame;
+  // a band has an edge and nothing else for a detail to stand on: no front and no waist. A collar turned over the
+  // cloth lies where a bow is painted, so it keeps the bow's place and the bow is painted across it too
+  const bowOn = frame.bowY != null ? Object.freeze({ bowY: frame.bowY }) : BAND_FRAME;
+  const bandFrame = new Map(made.map((b) => [b.part, b.rides && b.part.name === 'collar' ? bowOn : BAND_FRAME]));
+  for (const p of parts) p.frame = bandFrame.get(p) ?? frame;
   return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
 }

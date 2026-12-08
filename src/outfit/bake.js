@@ -155,11 +155,13 @@ const BAND_EDGE = Object.freeze({ collar: 'neck', cuff: 'cuff' });
 /**
  * The look one part is painted with. A collar or a cuff (./build.js bandsOf) with a colour of its own
  * (`colors.collar`, `colors.cuff`) is plain cloth in that colour; without one it is the garment's cloth, pattern and
- * all. Either way it takes the trim and the stripes of its own edge and none of the closure, the belt or the bow.
+ * all. Either way it takes the trim and the stripes of its own edge and none of the closure or the belt. A bow is
+ * painted across a collar that is turned over the cloth where the bow is (its `frame` holds the bow's place,
+ * ./build.js), so the bow lies on the collar and not under it; any other band takes none.
  * Every other part takes the look as it is, but for the edges the garment's bands have taken (`taken`, edge names):
  * a shell under a collar has no neck edge to trim.
  */
-export function partLook(look, name, taken = []) {
+export function partLook(look, name, taken = [], frame = null) {
   const edge = BAND_EDGE[name];
   if (!look) return look;
   if (!edge) {
@@ -170,7 +172,7 @@ export function partLook(look, name, taken = []) {
     if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length)) return look;
     return { ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}) };
   }
-  const out = { ...look, closure: null, belt: null, bow: null };
+  const out = { ...look, closure: null, belt: null, bow: (frame?.bowY != null && look.bow) || null };
   delete out.placket;
   if (Array.isArray(look.trimAt)) out.trimAt = look.trimAt.filter((e) => e === edge);
   const at = look.stripes?.at?.filter((e) => e === edge) ?? [];
@@ -184,10 +186,10 @@ export function partLook(look, name, taken = []) {
   return out;
 }
 
-/** The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name }] */
+/** The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name, frame? }] */
 export function partLooks(look, parts) {
   const taken = parts.map((p) => BAND_EDGE[p.name]).filter(Boolean);
-  return parts.map((p) => partLook(look, p.name, taken));
+  return parts.map((p) => partLook(look, p.name, taken, p.frame));
 }
 
 // ---- painted details --------------------------------------------------------------------------------------------

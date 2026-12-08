@@ -420,21 +420,71 @@ test('an item with a collar and cuffs checks clean, keeps its recipe, and is bui
   assert.deepEqual(tm.meshes[0].primitives.map((p) => !!tm.materials[p.material].pbrMetallicRoughness.baseColorTexture), [false, true]);
   assert.equal((await recipeOfItem(await readItem(tj.bytes))).bake, OUTFIT_BAKE_VERSION);
 
-  // worn on a reshaped character, the item is built again from its recipe, bands and all
-  const made = await outfitItems(spec(), [maid], { meta: META, body: body() });
-  const b = createBundle({ avatar: spec() });
-  const { id } = await addItem(b, made[0].bytes);
-  await putOn(b, id);
-  const w = await wornPieces(b), merged = parseGlb(mergeWorn(spec(), w));
-  const items = [];
-  for (const x of w.items) items.push({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) });
-  const fit = (e) => fitWorn(merged.json, merged.bin, items, { body: setEdits(newEdits(), Object.entries(e)).body }, { spec: specContextFor(spec()), specModel: specModelFor(spec()), cache: new Map() });
-  const still = fit({});
-  assert.deepEqual(still.items.map((x) => x.method), ['recipe']);
-  for (const [acc, e] of still.accessors) assert.deepEqual(e.pos, readAccessor(merged.json, merged.bin, acc), 'on Spec the positions are the item\'s own');
-  const thin = fit({ 'body.slender': 1, 'body.waistSize': -1 });
-  assert.deepEqual(thin.items.map((x) => x.method), ['recipe']);
-  assert.equal(thin.accessors.size, 4);
+  // worn on a reshaped character, the item is built again from its recipe, bands and all: all flat, the cloth flat
+  // under a painted collar and cuffs, and every part painted. Each part's new place goes to its own primitive (on
+  // Spec they are the item's own positions, primitive for primitive), whose material is still the part's own
+  const mixed = mk('longsleeve', { collar: 'flat', collarSize: 1, cuff: 'band' }, {
+    colors: { base: '#7fa3c7', trim: '#223355', collar: WHITE }, pattern: { type: 'none', scale: 1, image: null }, trimWidth: 0.01, trimAt: ['neck', 'cuff'],
+    stripes: { color: '#cc3311', count: 1, at: ['neck'] },
+  });
+  const shirt = mk('shirt', { collar: 'flat', cuff: 'turned' });
+  for (const [name, recipe, textured] of [['all flat', maid, [false, false, false, false]], ['flat cloth, painted bands', mixed, [false, true, true]], ['all painted', shirt, [true, true, true]]]) {
+    const made = await outfitItems(spec(), [recipe], { meta: META, body: body() });
+    assert.deepEqual(await checkItem(made[0].bytes), [], name);
+    const mj = parseGlb(made[0].item.entries.get('model.glb')).json, prims = mj.meshes[0].primitives;
+    assert.deepEqual(prims.map((q) => !!mj.materials[q.material].pbrMetallicRoughness.baseColorTexture), textured, name);
+    // a texture is one part's alone
+    const images = prims.map((q) => mj.materials[q.material].pbrMetallicRoughness.baseColorTexture?.index).filter((x) => x !== undefined);
+    assert.equal(new Set(images).size, images.length, name);
+    assert.equal((await recipeOfItem(await readItem(made[0].bytes))).bake, textured.some(Boolean) ? OUTFIT_BAKE_VERSION : undefined, name);
+    const b = createBundle({ avatar: spec() });
+    const { id } = await addItem(b, made[0].bytes);
+    await putOn(b, id);
+    const w = await wornPieces(b), merged = parseGlb(mergeWorn(spec(), w));
+    const items = [];
+    for (const x of w.items) items.push({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) });
+    const fit = (e) => fitWorn(merged.json, merged.bin, items, { body: setEdits(newEdits(), Object.entries(e)).body }, { spec: specContextFor(spec()), specModel: specModelFor(spec()), cache: new Map() });
+    const still = fit({});
+    assert.deepEqual(still.items.map((x) => x.method), ['recipe'], name);
+    assert.equal(still.accessors.size, textured.length, name);
+    for (const [acc, e] of still.accessors) assert.deepEqual(e.pos, readAccessor(merged.json, merged.bin, acc), `${name}: on Spec the positions are the item's own`);
+    const thin = fit({ 'body.slender': 1, 'body.waistSize': -1 });
+    assert.deepEqual(thin.items.map((x) => x.method), ['recipe'], name);
+    assert.equal(thin.accessors.size, textured.length, name);
+    // and the reshaped parts are where a build on that body puts them: nothing took another part's place
+    let moved = 0;
+    for (const [acc, e] of thin.accessors) { const was = readAccessor(merged.json, merged.bin, acc); assert.equal(e.pos.length, was.length, name); for (let k = 0; k < was.length; k++) if (Math.abs(e.pos[k] - was[k]) > 1e-4) { moved++; break; } }
+    assert.equal(moved, textured.length, `${name}: every part moved with the body`);
+  }
+});
+
+test('a bow lies on a collar turned over the cloth: it is painted across the collar as well as the cloth', { skip: noSpec }, (t) => {
+  // A bow's knot is 18 mm under the neckline, where a flat or round collar lies over the cloth: painted on the cloth
+  // alone, the collar hid its upper half (seen on the stage). A turned collar keeps the bow's place in its frame.
+  const bow = '#b23a48';
+  const red = (b) => { let n = 0; for (let i = 0; i < b.rgb.length; i += 3) if (b.rgb[i] > 110 && b.rgb[i] > b.rgb[i + 1] * 2 && b.rgb[i] > b.rgb[i + 2] * 1.6) n++; return n; };
+  const of = (id, v) => {
+    const r = mk(id, v, { colors: { base: '#2b2b33', collar: WHITE, cuff: WHITE }, bow, trimAt: [] });
+    assert.deepEqual(checkRecipe(r), []);
+    const g = makeGarment(body(), r), looks = partLooks(r.look, g.parts);
+    return Object.fromEntries(g.parts.map((p, k) => [p.name, { frame: p.frame, look: looks[k], bow: needsBake(looks[k]) ? red(bakePart(p, looks[k])) : 0 }]));
+  };
+  for (const [name, id, v] of [['a dress\'s round collar', 'dress', { sleeve: 0.3, puff: 0.8, collar: 'round', cuff: 'band' }], ['a top\'s flat collar', 'longsleeve', { collar: 'flat', collarSize: 0.6, cuff: 'turned' }]]) {
+    const x = of(id, v);
+    t.diagnostic(`${name}: ${x.shell.bow} texels of the bow on the cloth, ${x.collar.bow} on the collar`);
+    assert.equal(x.collar.frame.bowY, x.shell.frame.bowY, name);
+    assert.deepEqual(Object.keys(x.collar.frame), ['bowY'], name);
+    assert.ok(x.shell.bow > 500 && x.shell.bow < 20000 && x.collar.bow > 500, `${name}: ${x.shell.bow}, ${x.collar.bow}`);
+    // the cuffs take none, and stay a flat colour
+    assert.deepEqual([x.cuff.look.bow, x.cuff.bow, Object.keys(x.cuff.frame).length], [null, 0, 0], name);
+  }
+  // a stand collar is above the neckline, clear of the bow: it takes none
+  const stand = of('longsleeve', { neckDepth: 0, collar: 'stand' });
+  assert.deepEqual([stand.collar.look.bow, stand.collar.bow, Object.keys(stand.collar.frame).length], [null, 0, 0]);
+  assert.ok(stand.shell.bow > 500);
+  // and without a bow a turned collar's look has none
+  const plain = mk('dress', { collar: 'round' }, { colors: { collar: WHITE }, trimAt: [] }), g = makeGarment(body(), plain);
+  assert.deepEqual(partLooks(plain.look, g.parts).map(needsBake), [false, false, false]);
 });
 
 test('the bake: a band\'s trim and lines follow its free edge, in its own colour; the shell under it has none', { skip: noSpec }, () => {
