@@ -8,8 +8,9 @@
 // the nearest one that does, so mipmaps never reach an unpainted colour.
 //
 // Details are painted the same way, placed by the part's frame (./build.js detailFrame): a closure down the front
-// (a button strip, two rows of buttons, a zip; along the edge of an open front), a belt with a buckle, a bow at the
-// collar. They are placed on the cloth's own rest shape (`restCloth`), not the skin's, so a strip is straight and a
+// (a button strip, two rows of buttons, a zip, lacing; along the edge of an open front), a belt with a buckle, a bow
+// at the collar. Stripes run along the edges a look names, and its trim can keep to some edges (a collar and cuffs,
+// not the hem): each part knows its distance from each edge (`part.edges`). Details are placed on the cloth's own rest shape (`restCloth`), not the skin's, so a strip is straight and a
 // belt level on the cloth as it hangs. A part that carries one is baked at half the texel, so a button is about ten
 // texels across.
 //
@@ -23,11 +24,11 @@
 //   encodePng(width, height, rgb) → PNG bytes
 
 import { zlibSync } from 'fflate';
-import { CLOSURES, BELT_WIDTH } from './families.js';
+import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
 
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
- * 2: closures (and a kept recipe's `placket`), belts and bows are painted.
+ * 2: closures (and a kept recipe's `placket`), belts, bows and stripes are painted; trim can keep to named edges.
  */
 export const OUTFIT_BAKE_VERSION = 2;
 
@@ -132,14 +133,15 @@ export function closureOf(look) {
 
 /**
  * Whether a look shows anything a flat colour can't: a pattern, trim bands of another colour, or a painted detail (a
- * closure, a belt, a bow).
+ * closure, a belt, a bow, stripes).
  */
 export function needsBake(look) {
   if (!look) return false;
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
-  if (closureOf(look) || look.belt || look.bow) return true;
+  if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
   const c = look.colors || {};
+  if (Array.isArray(look.trimAt) && !look.trimAt.length) return false;
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
 }
 
@@ -165,13 +167,15 @@ function detailsOn(part, look, trimW) {
   const d = { open, fine: false };
   const cl = closureOf(look);
   if (cl && f.frontTop != null && f.frontBottom != null && hi > f.frontBottom && lo < f.frontTop) {
-    const two = cl.type === 'double';
-    const r = two ? 0.0065 : 0.006, pitch = two ? 0.08 : 0.075;
-    // the first button's middle: under the neckline's trim; on an open front, under where the lapels start
-    const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(0.028, trimW + r + 0.008);
-    const last = Math.floor((top - (f.frontBottom + trimW + r + 0.008)) / pitch);
-    // on an open front the buttons stand in from its edge, clear of the trim along it
-    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(0.022, trimW + r + 0.006) };
+    const two = cl.type === 'double', lace = cl.type === 'lacing';
+    // a button, or an eyelet: its radius, and how far apart they are down the front
+    const r = lace ? 0.003 : two ? 0.0065 : 0.006, pitch = lace ? 0.028 : two ? 0.08 : 0.075;
+    // the first one's middle: under the neckline's trim; on an open front, under where the lapels start
+    const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(lace ? 0.018 : 0.028, trimW + r + 0.008);
+    const bottom = lace && f.laceBottom != null ? Math.max(f.frontBottom, f.laceBottom) : f.frontBottom;
+    const last = Math.floor((top - (bottom + trimW + r + 0.008)) / pitch);
+    // on an open front they stand in from its edge, clear of the trim along it
+    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(lace ? 0.012 : 0.022, trimW + r + 0.006) };
     d.fine = true;
   }
   const b = look?.belt;
@@ -187,7 +191,31 @@ function detailsOn(part, look, trimW) {
     d.bow = { color: hex(look.bow), y: f.bowY };
     d.fine = true;
   }
-  return d.closure || d.belt || d.bow ? d : null;
+  const st = look?.stripes;
+  if (st?.at?.length && part.edges) {
+    // the lines run inside the trim band where it is wide enough to hold them, and just past it where it is not
+    const count = Math.min(STRIPES_MAX, Math.max(1, Math.round(st.count ?? 1)));
+    const group = count * STRIPE.width + (count - 1) * STRIPE.gap;
+    const banded = trimW > 0 ? (look.trimAt ?? Object.keys(part.edges)) : [];
+    const at = st.at.filter((name) => part.edges[name]).map((name) => {
+      const band = banded.includes(name) ? trimW : 0;
+      return { e: part.edges[name], start: band >= group + 0.006 ? (band - group) / 2 : band + 0.006 };
+    });
+    if (at.length) { d.stripes = { color: hex(st.color), count, at }; d.fine = true; }
+  }
+  return d.closure || d.belt || d.bow || d.stripes ? d : null;
+}
+
+// a stripe's width and the gap between two, in metres
+const STRIPE = { width: 0.004, gap: 0.004 };
+
+// `count` lines along an edge, the first starting `start` in from it; e: the texel's distance in from the edge
+function paintStripes(col, s, e, start, tri) {
+  const u = e - start, unit = STRIPE.width + STRIPE.gap;
+  if (u < -tri || u > s.count * unit) return;
+  const i = Math.min(s.count - 1, Math.max(0, Math.floor(u / unit)));
+  const k = cover(STRIPE.width / 2 - Math.abs(u - i * unit - STRIPE.width / 2), tri);
+  if (k > 0) mixInto(col, s.color, 1, k);
 }
 
 // one button of a column, its middle `dx` across from the texel; the buttons run down from c.top, c.pitch apart
@@ -214,7 +242,7 @@ function paintClosure(col, c, open, x, y, nz, e, eg, tri) {
     if (c.type === 'zip') {
       const k = cover((0.0034 - e) / eg, tri);
       if (k > 0) mixInto(col, c.color, 0.78 + 0.22 * band((c.y1 - y) / 0.005, 0.5, tri / 0.005), k);
-    } else if (x > 0 || c.type === 'double') paintButton(col, c, (e - c.inset) / eg, y, tri);
+    } else if (x > 0 || c.type !== 'buttons') paintButton(col, c, (e - c.inset) / eg, y, tri);
     return;
   }
   if (nz <= 0.25) return;
@@ -228,6 +256,18 @@ function paintClosure(col, c, open, x, y, nz, e, eg, tri) {
     // the edge of the side that laps over, on the wearer's left, and a row of buttons on each side
     darken(col, 0.74, cover(0.0012 - Math.abs(x - 0.058), tri));
     if (ax < 0.032 + c.r + tri) paintButton(col, c, ax - 0.032, y, tri);
+  } else if (c.type === 'lacing') {
+    // the gap the lacing closes, a lace crossing it from each eyelet to the next one down on the other side, and
+    // the eyelets
+    const top = c.top, bottom = top - c.last * c.pitch;
+    if (c.last < 1 || y > top + c.r + tri || y < bottom - c.r - tri) return;
+    darken(col, 0.72, cover(0.006 - ax, tri) * cover(Math.min(top - y, y - bottom) + 0.004, tri));
+    const t = frac((top - y) / c.pitch);
+    if (y <= top && y >= bottom) {
+      const lace = cover(0.003 - Math.min(Math.abs(x - 0.02 * (1 - 2 * t)), Math.abs(x + 0.02 * (1 - 2 * t))), tri);
+      if (lace > 0) mixInto(col, c.color, 1, lace);
+    }
+    paintButton(col, c, ax - 0.02, y, tri);
   } else {
     // a zip: its tape, its teeth in two tones, and the pull under the neckline
     darken(col, 0.86, cover(0.0085 - ax, tri));
@@ -311,6 +351,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const front = details?.closure && details.open ? part.edges.front : null;
   const RC = part.restCloth || RP;
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
+  const stripes = details?.stripes || null;
   const col = [0, 0, 0];
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
   for (let i = 0; i < uv.length; i += 2) {
@@ -330,7 +371,9 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const base = hex(look?.colors?.base), pat = hex(look?.colors?.pattern), trm = hex(look?.colors?.trim);
   const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   const scale = look?.pattern?.scale || 1;
-  const trimOn = trimW > 0 && look?.colors?.trim;
+  // the trim keeps to the edges the look names (every edge when it names none): of those, the ones this part has
+  const trimEdges = Array.isArray(look?.trimAt) && part.edges ? look.trimAt.filter((name) => part.edges[name]).map((name) => part.edges[name]) : null;
+  const trimOn = trimW > 0 && look?.colors?.trim && (!trimEdges || trimEdges.length > 0);
   // the texel's size on the cloth, for soft edges: the larger of its two sides
   const tex = Math.max(su / (W * cu), sv / (H * cv));
   const camoMid = [0.5 * (base[0] + pat[0]) * 0.72, 0.5 * (base[1] + pat[1]) * 0.72, 0.5 * (base[2] + pat[2]) * 0.72];
@@ -398,9 +441,18 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
         col0 = col[0]; col1 = col[1]; col2 = col[2];
       }
       if (trimOn) {
-        const tr = w0 * trim[a] + w1 * trim[b] + w2 * trim[c];
+        let tr;
+        if (trimEdges) {
+          tr = 1;
+          for (const e of trimEdges) { const v = w0 * e[a] + w1 * e[b] + w2 * e[c]; if (v < tr) tr = v; }
+        } else tr = w0 * trim[a] + w1 * trim[b] + w2 * trim[c];
         const k = clamp01((trimW - tr) / tri + 0.5);
         col0 += (trm[0] - col0) * k; col1 += (trm[1] - col1) * k; col2 += (trm[2] - col2) * k;
+      }
+      if (stripes) {
+        col[0] = col0; col[1] = col1; col[2] = col2;
+        for (const s of stripes.at) paintStripes(col, stripes, w0 * s.e[a] + w1 * s.e[b] + w2 * s.e[c], s.start, tri);
+        col0 = col[0]; col1 = col[1]; col2 = col[2];
       }
       if (details && (details.belt || details.bow || zipOnEdge)) {
         // over the trim: a zip's teeth along an open front's edge, a belt across a waistband, a bow on the neckline's band

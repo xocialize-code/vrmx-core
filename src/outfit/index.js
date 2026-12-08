@@ -1,6 +1,6 @@
 // Outfits from recipes (vrmx-studio Docs/plans/OUTFIT-PLAN.md §3.2): the recipe, its vocabulary and presets, the
 // body levels its values are measured against, the reader adapter, and the builders.
-export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, LAYER_OF, PATTERN_TYPES, PRINT_MODES, SHADINGS, EDGES, CLOSURES, BELT_WIDTH, DETAILS_OF, detailsOf, fieldsOf } from './families.js';
+export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, LAYER_OF, PATTERN_TYPES, PRINT_MODES, SHADINGS, EDGES, CLOSURES, BELT_WIDTH, STRIPES_MAX, DETAILS_OF, detailsOf, edgesOf, fieldsOf } from './families.js';
 export { PRESETS, PRESET_IDS, COLOUR_NAMES } from './presets.js';
 export {
   RECIPE_VERSION, RECIPE_SCHEMA, EVIDENCE_FROM, EVIDENCE_HOW, LEGACY_KINDS,

@@ -142,14 +142,18 @@ export const SHADINGS = Object.freeze(['toon', 'soft']);
 
 /**
  * A garment's edges by name. The builders give each part the distance in from each edge it has (`part.edges`), so
- * paint can tell a collar from a cuff from a hem: `neck` (the neckline; an apron's bib top), `cuff` (a sleeve's end,
- * an armhole, the top of a sock, a glove or a shoe), `hem` (the bottom; a hat's band), `front` (a front opening),
- * `waist` (the top of a skirt or of trousers; a dress's waist seam), `side` (an apron's sides), `sole`.
+ * paint can tell a collar from a cuff from a hem, here from the top down: `neck` (the neckline; an apron's bib top),
+ * `cuff` (a sleeve's end, an armhole, the top of a sock, a glove or a shoe), `front` (a front opening), `waist` (the
+ * top of a skirt or of trousers; a dress's waist seam), `side` (an apron's sides), `hem` (the bottom; a hat's band),
+ * `sole`.
  */
-export const EDGES = Object.freeze(['neck', 'cuff', 'hem', 'front', 'waist', 'side', 'sole']);
+export const EDGES = Object.freeze(['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
 
-/** How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip. */
-export const CLOSURES = Object.freeze(['buttons', 'double', 'zip']);
+/** How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip, lacing through eyelets. */
+export const CLOSURES = Object.freeze(['buttons', 'double', 'zip', 'lacing']);
+
+/** How many stripes can run along an edge. */
+export const STRIPES_MAX = 3;
 
 /** A belt's width, in metres. */
 export const BELT_WIDTH = Object.freeze({ min: 0.01, max: 0.08, default: 0.03 });
@@ -168,6 +172,26 @@ export const DETAILS_OF = Object.freeze({
 
 /** The painted details a family takes, [] for none. */
 export const detailsOf = (family) => DETAILS_OF[family] ?? [];
+
+/**
+ * The edges a garment has, in EDGES' order: where its trim and its stripes can go. A jacket has a `front` edge only
+ * when it is open (its `open` value over 0.02); an armhole counts as a `cuff`.
+ */
+export function edgesOf(family, style, values = {}) {
+  switch (family) {
+    case 'top': return ['neck', 'cuff', 'hem'];
+    case 'outer':
+      if (style === 'robe') return ['neck', 'cuff', 'front', 'waist', 'hem'];
+      return (values.open ?? 0) > 0.02 ? ['neck', 'cuff', 'front', 'hem'] : ['neck', 'cuff', 'hem'];
+    case 'dress': return ['neck', 'cuff', 'waist', 'hem'];
+    case 'apron': return ['neck', 'waist', 'side', 'hem'];
+    case 'skirt': case 'legs': return ['waist', 'hem'];
+    case 'socks': case 'gloves': return ['cuff'];
+    case 'footwear': return ['cuff', 'sole'];
+    case 'headwear': return ['hem'];
+    default: return [];
+  }
+}
 
 /** The values a family and style use, or null when either is unknown. */
 export function fieldsOf(family, styleName) {

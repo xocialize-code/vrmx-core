@@ -136,8 +136,8 @@ function outline(fam, st, v, L) {
 
 /**
  * Where a garment's painted details go (./bake.js), on the body its rest shape is on: `frontTop` and `frontBottom`
- * (a front closure's run, from the neckline's lowest point to the hem), `bowY` (a bow's knot, just under the
- * neckline), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
+ * (a front closure's run, from the neckline's lowest point to the hem), `laceBottom` (where lacing stops), `bowY`
+ * (a bow's knot, just under the neckline), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
  * under, for a skirt or trousers), `lapelY` (where an outer layer's open front starts to widen). Only what the
  * family takes is given.
  */
@@ -148,6 +148,8 @@ export function detailFrame(recipe, L) {
     const frontY = necklineOf(v, L).frontY;
     frame.frontTop = frontY;
     frame.frontBottom = fam === 'dress' || st === 'robe' ? skirtHemY(v, L) : upperHemY(fam, st, v, L);
+    // lacing closes the bodice: it stops a little under the waist, or at a hem above that
+    frame.laceBottom = Math.max(upperHemY(fam, st, v, L), L.waistY - 0.05);
     frame.beltY = L.waistY - 0.02;
     // an open front widens above the underbust, as lapels do: buttons along it start there
     if (fam === 'outer') frame.lapelY = L.underbustY;

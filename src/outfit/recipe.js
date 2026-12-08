@@ -3,7 +3,7 @@
 // read. An item keeps the recipe it was made from (VRMXW W14).
 
 import { Validator } from '@cfworker/json-schema';
-import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, fieldsOf } from './families.js';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, EDGES, STRIPES_MAX, fieldsOf } from './families.js';
 import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
 
@@ -27,6 +27,7 @@ function defaultLook() {
     closure: null,
     belt: null,
     bow: null,
+    stripes: null,
   };
 }
 
@@ -88,6 +89,7 @@ const lookSchema = {
       properties: { base: { type: 'string', pattern: HEX }, pattern: { type: 'string', pattern: HEX }, trim: { type: 'string', pattern: HEX }, lining: { type: 'string', pattern: HEX } },
     },
     trimWidth: { type: 'number', minimum: 0, maximum: 0.1, description: 'metres' },
+    trimAt: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true, description: 'the edges that take the trim band; every edge when absent' },
     pattern: {
       type: 'object', required: ['type'], additionalProperties: false,
       properties: { type: { enum: [...PATTERN_TYPES] }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 10 }, image: { type: ['string', 'null'] } },
@@ -99,7 +101,7 @@ const lookSchema = {
     shading: { enum: [...SHADINGS] },
     closure: {
       type: ['object', 'null'], required: ['type', 'color'], additionalProperties: false,
-      description: 'how the front closes, painted: a button strip, two rows of buttons or a zip, in this colour',
+      description: 'how the front closes, painted: a button strip, two rows of buttons, a zip or lacing, in this colour',
       properties: { type: { enum: [...CLOSURES] }, color: { type: 'string', pattern: HEX } },
     },
     belt: {
@@ -108,6 +110,11 @@ const lookSchema = {
       properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: BELT_WIDTH.min, maximum: BELT_WIDTH.max }, buckle: { type: ['string', 'null'], pattern: HEX } },
     },
     bow: { type: ['string', 'null'], pattern: HEX, description: 'a painted ribbon bow at the collar, in this colour' },
+    stripes: {
+      type: ['object', 'null'], required: ['color', 'count', 'at'], additionalProperties: false,
+      description: 'painted lines along edges: their colour, how many (1 to 3), and the edges they follow',
+      properties: { color: { type: 'string', pattern: HEX }, count: { type: 'integer', minimum: 1, maximum: STRIPES_MAX }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
+    },
     placket: { type: 'boolean', description: 'kept from before closures had kinds: a button strip in the trim colour, read when `closure` is absent' },
   },
 };

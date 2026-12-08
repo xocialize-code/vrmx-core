@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  EDGES, CLOSURES, DETAILS_OF, detailsOf, PRESET_IDS, SPEC_LANDMARKS,
+  EDGES, CLOSURES, STRIPES_MAX, DETAILS_OF, detailsOf, edgesOf, PRESET_IDS, SPEC_LANDMARKS,
   newRecipe, checkRecipe, fromLegacy, toLegacy, outfitBody, makeGarment, detailFrame,
   needsBake, closureOf, bakePart, encodePng, DETAIL_TEXEL, OUTFIT_BAKE_VERSION,
 } from '../src/outfit/index.js';
@@ -16,7 +16,8 @@ const body = () => (BODY ??= outfitBody(SPEC ??= specVrm()));
 const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const pngHash = (b) => createHash('sha256').update(encodePng(b.width, b.height, b.rgb)).digest('hex').slice(0, 16);
 
-// Every texel of a baked part with the place on the cloth it shows: fn({ x, y, z, nz, rgb: [r, g, b] }).
+// Every texel of a baked part with the place on the cloth it shows: fn({ x, y, z, nz, rgb: [r, g, b], edge(name) }),
+// edge(name) its distance in from that edge.
 function eachTexel(part, b, fn) {
   const I = part.index, P = part.restCloth, N = part.restNormal, uv = b.uv, W = b.width, H = b.height;
   for (let t = 0; t < I.length; t += 3) {
@@ -32,7 +33,8 @@ function eachTexel(part, b, fn) {
         if (w0 < 0 || w1 < 0 || w2 < 0) continue;
         const at = (k, arr) => w0 * arr[3 * a + k] + w1 * arr[3 * bb + k] + w2 * arr[3 * c + k];
         const o = (y * W + x) * 3;
-        fn({ x: at(0, P), y: at(1, P), z: at(2, P), nz: at(2, N), rgb: [b.rgb[o], b.rgb[o + 1], b.rgb[o + 2]] });
+        const edge = (name) => w0 * part.edges[name][a] + w1 * part.edges[name][bb] + w2 * part.edges[name][c];
+        fn({ x: at(0, P), y: at(1, P), z: at(2, P), nz: at(2, N), rgb: [b.rgb[o], b.rgb[o + 1], b.rgb[o + 2]], edge });
       }
     }
   }
@@ -50,8 +52,9 @@ function count(part, b, where, colour, { shade = 1, tol = 6 } = {}) {
 }
 
 test('the vocabulary: closures, the details each family takes, the edges', () => {
-  assert.deepEqual([...CLOSURES], ['buttons', 'double', 'zip']);
-  assert.deepEqual([...EDGES], ['neck', 'cuff', 'hem', 'front', 'waist', 'side', 'sole']);
+  assert.deepEqual([...CLOSURES], ['buttons', 'double', 'zip', 'lacing']);
+  assert.equal(STRIPES_MAX, 3);
+  assert.deepEqual([...EDGES], ['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
   assert.deepEqual(Object.keys(DETAILS_OF), ['top', 'outer', 'dress', 'skirt', 'legs']);
   assert.deepEqual([...detailsOf('dress')], ['closure', 'belt', 'bow']);
   assert.deepEqual([...detailsOf('outer')], ['closure', 'belt']);
@@ -74,6 +77,15 @@ test('a look\'s closure, belt and bow check clean; a wrong one is refused in wor
   assert.ok(bad({ belt: { color: '#000000', width: 0.5 } }).some((w) => w.startsWith('/look/belt')));
   assert.ok(bad({ belt: { color: 'black', width: 0.03 } }).some((w) => w.startsWith('/look/belt')));
   assert.ok(bad({ bow: 'red' }).some((w) => w.startsWith('/look/bow')));
+  // trim on named edges, and stripes
+  assert.equal(r.look.stripes, null);
+  assert.equal('trimAt' in r.look, false);
+  assert.deepEqual(checkRecipe(newRecipe('dress', { look: { trimAt: ['neck', 'cuff'], stripes: { color: '#ffffff', count: 2, at: ['hem'] } } })), []);
+  assert.deepEqual(checkRecipe(newRecipe('dress', { look: { trimAt: [] } })), []);
+  assert.ok(bad({ trimAt: ['collar'] }).some((w) => w.startsWith('/look/trimAt')));
+  assert.ok(bad({ trimAt: ['neck', 'neck'] }).some((w) => w.startsWith('/look/trimAt')));
+  assert.ok(bad({ stripes: { color: '#ffffff', count: 4, at: ['hem'] } }).some((w) => w.startsWith('/look/stripes')));
+  assert.ok(bad({ stripes: { color: '#ffffff', count: 2 } }).some((w) => w.startsWith('/look/stripes')));
 });
 
 test('a kept recipe\'s placket is read as a button strip in the trim colour; a closure, even none, replaces it', () => {
@@ -104,6 +116,13 @@ test('a detail on an otherwise flat look needs a bake', () => {
   assert.equal(needsBake({ ...flat, bow: '#ff0000' }), true);
   assert.equal(needsBake({ ...flat, placket: true }), true);
   assert.equal(needsBake({ ...flat, closure: null, belt: null, bow: null }), false);
+  assert.equal(needsBake({ ...flat, stripes: { color: '#ffffff', count: 1, at: ['hem'] } }), true);
+  assert.equal(needsBake({ ...flat, stripes: { color: '#ffffff', count: 1, at: [] } }), false);
+  // trim of another colour that no edge takes shows nothing
+  const trimmed = { ...flat, colors: { ...flat.colors, trim: '#ff0000' } };
+  assert.equal(needsBake(trimmed), true);
+  assert.equal(needsBake({ ...trimmed, trimAt: ['neck'] }), true);
+  assert.equal(needsBake({ ...trimmed, trimAt: [] }), false);
 });
 
 test('every part says how far in each vertex is from each of its edges; the trim is the least of them', { skip: noSpec }, () => {
@@ -130,6 +149,14 @@ test('every part says how far in each vertex is from each of its edges; the trim
   }
   // a closed jacket has no front edge
   assert.equal('front' in makeGarment(body(), newRecipe('jacket', { values: { open: 0 } })).parts[0].edges, false);
+  // edgesOf says the same without building: every preset, and a few that differ by a value
+  const all = [...PRESET_IDS.map((id) => newRecipe(id)), newRecipe('jacket', { values: { open: 0 } }), newRecipe('robe', { values: { open: 0 } }), newRecipe('tshirt', { values: { sleeve: 0 } })];
+  for (const r of all) {
+    const built = new Set(makeGarment(body(), r).parts.flatMap((p) => Object.keys(p.edges)));
+    const said = edgesOf(r.family, r.style, r.values);
+    assert.deepEqual([...built].sort(), [...said].sort(), `${r.preset} ${JSON.stringify(r.values)}`);
+    assert.deepEqual(said, EDGES.filter((e) => said.includes(e)), `${r.preset}: in EDGES' order`);
+  }
 });
 
 test('where a garment\'s details go: under its neckline, down to its hem, at its waist', () => {
@@ -281,6 +308,74 @@ test('a bow under the neckline, and a dress\'s details across its bodice and its
   assert.equal(bakePart(makeGarment(body(), hat).parts[0], hat.look).texel, 0.0025);
 });
 
+test('lacing: eyelets down both sides of a gap, a lace crossing between them, the bodice only', { skip: noSpec }, () => {
+  const r = newRecipe('dress', { look: { closure: { type: 'lacing', color: '#f0e0c0' }, trimWidth: 0 } });
+  const g = makeGarment(body(), r), part = g.parts[0], b = bakePart(part, r.look);
+  const f = part.frame, lace = rgbOf('#f0e0c0'), base = rgbOf(r.look.colors.base);
+  const top = f.frontTop - 0.018, pitch = 0.028;
+  const last = Math.floor((top - (Math.max(f.frontBottom, f.laceBottom) + 0.003 + 0.008)) / pitch);
+  assert.ok(last >= 2, `${last + 1} rows of eyelets`);
+  for (let k = 0; k <= last; k++) {
+    for (const side of [-1, 1]) {
+      const eye = count(part, b, (q) => q.nz > 0.4 && Math.hypot(q.x - side * 0.02, q.y - (top - k * pitch)) < 0.0012, lace);
+      assert.ok(eye.all >= 2 && eye.hit === eye.all, `eyelet ${k} ${side}: ${eye.hit}/${eye.all}`);
+    }
+    // half way to the next row the two laces cross at the middle; level with the eyelets the gap shows, darker
+    if (k < last) {
+      const cross = count(part, b, (q) => q.nz > 0.4 && Math.hypot(q.x, q.y - (top - (k + 0.5) * pitch)) < 0.0012, lace);
+      assert.ok(cross.all >= 2 && cross.hit === cross.all, `crossing ${k}: ${cross.hit}/${cross.all}`);
+    }
+    if (k > 0 && k < last) {
+      const gap = count(part, b, (q) => q.nz > 0.4 && Math.hypot(q.x, q.y - (top - k * pitch)) < 0.0012, base, { shade: 0.72 });
+      assert.ok(gap.all >= 2 && gap.hit === gap.all, `gap ${k}: ${gap.hit}/${gap.all}`);
+    }
+  }
+  // nothing of it on the skirt
+  assert.equal(count(g.parts[1], bakePart(g.parts[1], r.look), () => true, lace).hit, 0);
+});
+
+test('trim on named edges: a collar and cuffs banded, the hem left plain', { skip: noSpec }, () => {
+  const look = { colors: { base: '#f4f4f0', trim: '#1f2f55' }, trimWidth: 0.03 };
+  const all = newRecipe('longsleeve', { look }), some = newRecipe('longsleeve', { look: { ...look, trimAt: ['neck', 'cuff'] } });
+  const part = makeGarment(body(), all).parts[0];
+  const navy = rgbOf('#1f2f55'), white = rgbOf('#f4f4f0');
+  const bAll = bakePart(part, all.look), bSome = bakePart(part, some.look);
+  const hem = (q) => q.edge('hem') < 0.02 && q.edge('neck') > 0.1 && q.edge('cuff') > 0.1;
+  const collar = (q) => q.edge('neck') < 0.02 && q.edge('cuff') > 0.1;
+  const cuff = (q) => q.edge('cuff') < 0.02 && q.edge('neck') > 0.1;
+  for (const [name, where, banded] of [['hem', hem, false], ['collar', collar, true], ['cuff', cuff, true]]) {
+    const a = count(part, bAll, where, navy), s = count(part, bSome, where, banded ? navy : white);
+    assert.ok(a.all > 200 && a.hit === a.all, `every edge: ${name} ${a.hit}/${a.all}`);
+    assert.ok(s.all > 200 && s.hit === s.all, `named edges: ${name} ${s.hit}/${s.all}`);
+  }
+  // a look that names no edge it has is left plain
+  const none = bakePart(part, { ...some.look, trimAt: ['waist'] });
+  assert.equal(count(part, none, () => true, navy).hit, 0);
+});
+
+test('stripes: lines along the named edges, inside a wide trim band or just past a narrow one', { skip: noSpec }, () => {
+  // a skirt with a banded waist and a plain hem: two lines 6 mm in from the hem, 4 mm wide, 4 mm apart
+  const r = newRecipe('skirt', { look: { pattern: { type: 'none', scale: 1, image: null }, trimAt: ['waist'], stripes: { color: '#ffffff', count: 2, at: ['hem'] } } });
+  const part = makeGarment(body(), r).parts[0], b = bakePart(part, r.look);
+  const white = rgbOf('#ffffff'), base = rgbOf(r.look.colors.base);
+  const within = (lo, hi) => (q) => q.edge('hem') > lo && q.edge('hem') < hi;
+  for (const [lo, hi, colour, what] of [[0.001, 0.0045, base, 'before'], [0.0072, 0.0088, white, 'first'], [0.0112, 0.0128, base, 'between'], [0.0152, 0.0168, white, 'second'], [0.0195, 0.03, base, 'after']]) {
+    const c = count(part, b, within(lo, hi), colour);
+    assert.ok(c.all > 200 && c.hit === c.all, `${what}: ${c.hit}/${c.all}`);
+  }
+  // a cuff banded 40 mm wide holds its two lines in its middle: 14 to 18 mm and 22 to 26 mm in
+  const s = newRecipe('longsleeve', { look: { colors: { base: '#f4f4f0', trim: '#1f2f55' }, trimWidth: 0.04, stripes: { color: '#ffffff', count: 2, at: ['cuff'] } } });
+  const sp = makeGarment(body(), s).parts[0], sb = bakePart(sp, s.look);
+  const navy = rgbOf('#1f2f55');
+  const cuff = (lo, hi) => (q) => q.edge('cuff') > lo && q.edge('cuff') < hi && q.edge('neck') > 0.1;
+  for (const [lo, hi, colour, what] of [[0.002, 0.012, navy, 'band'], [0.0152, 0.0168, white, 'first'], [0.0192, 0.0208, navy, 'between'], [0.0232, 0.0248, white, 'second'], [0.028, 0.038, navy, 'band again']]) {
+    const c = count(sp, sb, cuff(lo, hi), colour);
+    assert.ok(c.all > 40 && c.hit === c.all, `cuff ${what}: ${c.hit}/${c.all}`);
+  }
+  // no lines at the neck, which the stripes didn't name
+  assert.equal(count(sp, sb, (q) => q.edge('neck') < 0.05 && q.edge('cuff') > 0.1, white).hit, 0);
+});
+
 test('pinned: each detail bakes to the same bytes (read again in the page\'s engines)', { skip: noSpec }, () => {
   const cases = {
     'shirt/shell': [newRecipe('shirt'), 0],
@@ -289,6 +384,9 @@ test('pinned: each detail bakes to the same bytes (read again in the page\'s eng
     'open double/shell': [newRecipe('jacket', { look: { closure: { type: 'double', color: '#e0b23a' } } }), 0],
     'dress/skirt': [newRecipe('dress', { look: { closure: { type: 'buttons', color: '#fcd5ce' }, belt: { color: '#7a1f2b', width: 0.04, buckle: '#f1c40f' } } }), 1],
     'robe zip/skirt': [newRecipe('robe', { look: { closure: { type: 'zip', color: '#d8c7a3' } } }), 1],
+    'sailor/shell': [newRecipe('longsleeve', { values: { neckline: 'v', neckDepth: 0.5 }, look: { colors: { base: '#f4f4f0', trim: '#1f2f55' }, trimWidth: 0.04, trimAt: ['neck', 'cuff'], stripes: { color: '#f4f4f0', count: 2, at: ['neck', 'cuff'] }, bow: '#c0392b' } }), 0],
+    'lacing/shell': [newRecipe('dress', { look: { closure: { type: 'lacing', color: '#fcd5ce' } } }), 0],
+    'skirt stripes/skirt': [newRecipe('skirt', { look: { trimAt: ['waist'], stripes: { color: '#ffffff', count: 2, at: ['hem'] } } }), 0],
   };
   const got = {};
   for (const [name, [r, pi]] of Object.entries(cases)) got[name] = pngHash(bakePart(makeGarment(body(), r).parts[pi], r.look));
@@ -302,4 +400,7 @@ const PINNED = {
   'open double/shell': '65ad74fb2d0826f5',
   'dress/skirt': 'cd047341bfe023b8',
   'robe zip/skirt': '150ccf1ff62ec545',
+  'sailor/shell': '06d6b8aa74bfe748',
+  'lacing/shell': 'e81c28eff89793b3',
+  'skirt stripes/skirt': '77e8384cd77832e7',
 };
