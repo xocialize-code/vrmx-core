@@ -6,7 +6,8 @@
 // pruned. The recipe goes with the item as the editable source it was made from (VRMX-W §10, W14), with every value
 // written out, the under-garment flare and the builder's version, so the garment can be built again.
 //
-// Items are one flat MToon colour for now: trim bands, patterns, prints and lining wait for a texture bake.
+// A look with a pattern, or trim of another colour, is baked into a texture for each part (./bake.js) and drawn as
+// MToon's base colour and shade multiply textures; a flat look is one MToon colour, with no texture.
 
 import { clone } from '../bytes.js';
 import { parseGlb } from '../glb.js';
@@ -19,6 +20,7 @@ import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
 import { makeGarment, buildValues, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
+import { needsBake, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 
 export { underOf };
 
@@ -53,12 +55,34 @@ function lookMaterial(recipe, name) {
   };
 }
 
+/** The shade a baked texture is multiplied by: the flat look's shade over its base, a little darker and cooler. */
+export const BAKED_SHADE = Object.freeze([0.62, 0.6, 0.68]);
+
+// an MToon material drawn from a baked texture: white factors, the texture as base colour and as shade multiply
+function bakedMaterial(recipe, name, texture) {
+  const { toony } = lookColours(recipe);
+  return {
+    name: `${name}_MToon`,
+    doubleSided: true,
+    pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: texture }, metallicFactor: 0, roughnessFactor: 1 },
+    extensions: {
+      VRMC_materials_mtoon: { specVersion: '1.0', shadeColorFactor: [...BAKED_SHADE], shadeMultiplyTexture: { index: texture }, shadingToonyFactor: toony, shadingShiftFactor: 0 },
+    },
+  };
+}
+
 // accessors and buffer views appended to a parsed glTF (its one buffer)
 function appender(json, bin) {
   const parts = [bin];
   let off = bin.length;
   const pad = () => { const p = (4 - (off % 4)) % 4; if (p) { parts.push(new Uint8Array(p)); off += p; } };
   pad();
+  // raw bytes (an image) as a buffer view → its index
+  const view = (bytes) => {
+    json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: bytes.length });
+    parts.push(bytes); off += bytes.length; pad();
+    return json.bufferViews.length - 1;
+  };
   const acc = (typed, componentType, type, minmax = false) => {
     const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
     json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: bytes.length });
@@ -79,7 +103,7 @@ function appender(json, bin) {
     json.buffers = [{ byteLength: out.length }];
     return out;
   };
-  return { acc, done };
+  return { acc, view, done };
 }
 
 /**
@@ -89,12 +113,26 @@ function appender(json, bin) {
 export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {}) {
   const { json: src, bin: srcBin } = spec instanceof Uint8Array ? parseGlb(spec) : spec;
   const json = clone(src);
-  const { acc, done } = appender(json, srcBin);
+  const { acc, view, done } = appender(json, srcBin);
   const pin = recipe.family === 'headwear';
-  (json.materials ||= []).push(lookMaterial(recipe, name));
-  const material = json.materials.length - 1;
+  const baked = needsBake(recipe.look);
+  json.materials ||= [];
+  let flat = null;
+  if (!baked) { json.materials.push(lookMaterial(recipe, name)); flat = json.materials.length - 1; }
   const primitives = built.parts.map((p) => {
-    const attributes = { POSITION: acc(p.position, 5126, 'VEC3', true), NORMAL: acc(p.normal, 5126, 'VEC3'), TEXCOORD_0: acc(p.uv, 5126, 'VEC2') };
+    let material = flat, uv = p.uv;
+    if (baked) {
+      // the part's look as a texture of its own, on its own UVs (./bake.js)
+      const b = bakePart(p, recipe.look);
+      json.images ||= []; json.textures ||= []; json.samplers ||= [];
+      json.images.push({ name: `${name}_${p.name}`, mimeType: 'image/png', bufferView: view(encodePng(b.width, b.height, b.rgb)) });
+      json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
+      json.textures.push({ source: json.images.length - 1, sampler: json.samplers.length - 1 });
+      json.materials.push(bakedMaterial(recipe, built.parts.length > 1 ? `${name}_${p.name}` : name, json.textures.length - 1));
+      material = json.materials.length - 1;
+      uv = b.uv;
+    }
+    const attributes = { POSITION: acc(p.position, 5126, 'VEC3', true), NORMAL: acc(p.normal, 5126, 'VEC3'), TEXCOORD_0: acc(uv, 5126, 'VEC2') };
     if (!pin) { attributes.JOINTS_0 = acc(p.joints, 5123, 'VEC4'); attributes.WEIGHTS_0 = acc(p.weights, 5126, 'VEC4'); }
     const big = p.index instanceof Uint32Array;
     return { attributes, indices: acc(p.index, big ? 5125 : 5123, 'SCALAR'), material, mode: 4 };
@@ -121,7 +159,7 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
 
 /** What an outfit item keeps of its recipe: the document written into the extension. */
 export function recipeDocument(recipe, { under = 0, over = [] } = {}) {
-  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(needsBake(recipe.look) ? { bake: OUTFIT_BAKE_VERSION } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
 }
 
 /**

@@ -12,7 +12,8 @@ import { makeGarment, OUTFIT_BUILDER_VERSION } from '../src/outfit/build.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
 import { ITEM_TYPE_OF } from '../src/outfit/families.js';
-import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, OUTFIT_EXTENSION } from '../src/outfit/item.js';
+import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, OUTFIT_EXTENSION, BAKED_SHADE } from '../src/outfit/item.js';
+import { needsBake, bakePart, encodePng } from '../src/outfit/bake.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
@@ -63,11 +64,30 @@ test('every preset is an item that checks clean, with a model that is the garmen
     if (m.kind === 'pin') assert.equal(m.attach.bone, 'head');
     const glb = item.entries.get('model.glb');
     const { json } = parseGlb(glb);
-    assert.ok(!(json.images || []).length && json.materials.length === 1 && json.nodes.length < 50 && bytes.length < 200 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
-    // the material is lookColours' (what a designer's preview draws with)
-    const c = lookColours(recipe), mat = json.materials[0];
-    assert.deepEqual(mat.pbrMetallicRoughness.baseColorFactor, [...c.base, 1], id);
-    assert.deepEqual([mat.extensions.VRMC_materials_mtoon.shadeColorFactor, mat.extensions.VRMC_materials_mtoon.shadingToonyFactor], [c.shade, c.toony], id);
+    assert.ok(json.nodes.length < 50 && bytes.length < 400 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
+    const c = lookColours(recipe);
+    if (!needsBake(recipe.look)) {
+      // a flat look: one material in lookColours' colours (what a designer's preview draws with), no texture
+      const mat = json.materials[0];
+      assert.ok(!(json.images || []).length && json.materials.length === 1, id);
+      assert.deepEqual(mat.pbrMetallicRoughness.baseColorFactor, [...c.base, 1], id);
+      assert.deepEqual([mat.extensions.VRMC_materials_mtoon.shadeColorFactor, mat.extensions.VRMC_materials_mtoon.shadingToonyFactor], [c.shade, c.toony], id);
+    } else {
+      // a baked look: each part its own material and texture, the texture as base colour and shade multiply, and
+      // the PNG in the item is the bake's, byte for byte
+      const glbBin = parseGlb(glb).bin;
+      assert.equal(json.materials.length, built.parts.length, id);
+      assert.equal(json.images.length, built.parts.length, id);
+      json.meshes[0].primitives.forEach((prim, k) => {
+        const mat = json.materials[prim.material], mt = mat.extensions.VRMC_materials_mtoon;
+        const ti = mat.pbrMetallicRoughness.baseColorTexture.index;
+        assert.equal(mt.shadeMultiplyTexture.index, ti, id);
+        assert.deepEqual([mat.pbrMetallicRoughness.baseColorFactor, mt.shadeColorFactor, mt.shadingToonyFactor], [[1, 1, 1, 1], [...BAKED_SHADE], c.toony], id);
+        const img = json.images[json.textures[ti].source], bv = json.bufferViews[img.bufferView];
+        const b = bakePart(built.parts[k], recipe.look);
+        assert.deepEqual(glbBin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), encodePng(b.width, b.height, b.rgb), `${id} part ${k}`);
+      });
+    }
     const prims = restPositions(glb);
     assert.equal(prims.length, built.parts.length, id);
     const humanNodes = new Set(Object.values(m.rig.humanBones));
