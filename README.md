@@ -294,9 +294,10 @@ how far to trust it. The builders turn a recipe into skinned meshes on a body; w
 | `fromReading(reply)`, `replyJson` | a picture reader's answer → recipes, with the triggers for Claude's help (`no-json`, `wrong-shape`, `out-of-vocabulary`) |
 | `ITEM_TYPE_OF` | each family's VRMX-W type and VRMX-A slot (headwear is a pin on the head), an apron as a `bodyAccessory`, with what is still open (leggings under a skirt; VRMX-A's place for jackets and robes) |
 | `fromLegacy`, `toLegacy` | the first clothing generator's garments to recipes and back |
-| `outfitBody(vrm)` | a VRM 1.0's body skin in its bind pose, read for building: positions, weights, welds, regions, joints, the head's shape |
+| `outfitBody(vrm)` | a VRM 1.0's body skin in its bind pose, read for building: positions, weights, welds, regions, joints, the head's shape, and where it is (its node, mesh and primitive) |
 | `makeGarment(body, recipe, { under })` | a recipe → skinned parts (positions, normals, uvs, joints, weights, trim, triangles) and the skin it hides; shell garments grown from the body's skin, skirts and hats swept round an axis |
 | `outfitItem(spec, recipe, { meta, under, type, slot })`, `outfitItems(spec, recipes, { meta, types })`, `underOf(recipes)`, `recipeOfItem(item)` | a garment as a `.vrmxw` (worn on Spec's skeleton, or a hat pinned to the head; one flat MToon colour; shoes with their `fit.lift`), with its recipe kept in the `x-xocialize.outfit-recipe` extension (every value, the under-garment flare, the builder's version); a whole outfit, each apron and robe built to clear the widest skirt under it; the recipe read back |
+| `lookColours(recipe)` | the flat MToon colours a garment is drawn with (base, shade, toony factor): the item's material and a designer's preview both take them from here |
 
 **Lower levels**: `writeZip`, `scanZip`, `readZip`, `inflateEntry` (`src/zip.js`); `parseGlb`,
 `buildGlb`, `readAccessor` (`src/glb.js`, bounds-checked); `readCharacterDb`, `writeCharacterDb`,

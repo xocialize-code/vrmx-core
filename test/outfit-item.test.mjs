@@ -12,7 +12,7 @@ import { makeGarment } from '../src/outfit/build.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
 import { ITEM_TYPE_OF } from '../src/outfit/families.js';
-import { outfitItem, outfitItems, recipeOfItem, underOf, OUTFIT_EXTENSION } from '../src/outfit/item.js';
+import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, OUTFIT_EXTENSION } from '../src/outfit/item.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
@@ -64,6 +64,10 @@ test('every preset is an item that checks clean, with a model that is the garmen
     const glb = item.entries.get('model.glb');
     const { json } = parseGlb(glb);
     assert.ok(!(json.images || []).length && json.materials.length === 1 && json.nodes.length < 50 && bytes.length < 200 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
+    // the material is lookColours' (what a designer's preview draws with)
+    const c = lookColours(recipe), mat = json.materials[0];
+    assert.deepEqual(mat.pbrMetallicRoughness.baseColorFactor, [...c.base, 1], id);
+    assert.deepEqual([mat.extensions.VRMC_materials_mtoon.shadeColorFactor, mat.extensions.VRMC_materials_mtoon.shadingToonyFactor], [c.shade, c.toony], id);
     const prims = restPositions(glb);
     assert.equal(prims.length, built.parts.length, id);
     const humanNodes = new Set(Object.values(m.rig.humanBones));

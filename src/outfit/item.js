@@ -39,19 +39,25 @@ export function underOf(recipes) {
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const hexLinear = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
 
-// one flat MToon material in the look's base colour; the shade a little darker and cooler
-function lookMaterial(recipe, name) {
+/**
+ * The flat MToon colours a garment is drawn with, from its look: the base colour (linear), the shade a little darker
+ * and cooler, and the toony factor. The item's material and a designer's preview both take them from here.
+ * → { base: [r, g, b], shade: [r, g, b], toony }
+ */
+export function lookColours(recipe) {
   const base = hexLinear(recipe.look?.colors?.base || '#808080');
-  const shade = [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68];
+  return { base, shade: [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68], toony: recipe.look?.shading === 'soft' ? 0.5 : 0.9 };
+}
+
+// one flat MToon material in the look's colours
+function lookMaterial(recipe, name) {
+  const { base, shade, toony } = lookColours(recipe);
   return {
     name: `${name}_MToon`,
     doubleSided: true,
     pbrMetallicRoughness: { baseColorFactor: [...base, 1], metallicFactor: 0, roughnessFactor: 1 },
     extensions: {
-      VRMC_materials_mtoon: {
-        specVersion: '1.0', shadeColorFactor: shade,
-        shadingToonyFactor: recipe.look?.shading === 'soft' ? 0.5 : 0.9, shadingShiftFactor: 0,
-      },
+      VRMC_materials_mtoon: { specVersion: '1.0', shadeColorFactor: shade, shadingToonyFactor: toony, shadingShiftFactor: 0 },
     },
   };
 }

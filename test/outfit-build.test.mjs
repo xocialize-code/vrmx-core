@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { parseGlb } from '../src/glb.js';
 import { outfitBody, regionWeight, BODY_REGIONS } from '../src/outfit/body.js';
 import { makeGarment, buildValues } from '../src/outfit/build.js';
 import { fromLegacy, newRecipe } from '../src/outfit/recipe.js';
@@ -23,6 +24,10 @@ test('the outfit body read from Spec: its skin, welds, regions, joints and head'
   assert.equal(b.count, 6578);
   assert.equal(b.index.length % 3, 0);
   assert.equal(b.meshWorld, null);
+  // where the body is: its node draws its mesh, whose primitive has the body's vertex count
+  const { json } = parseGlb(specVrm());
+  assert.equal(json.nodes[b.node].mesh, b.mesh);
+  assert.equal(json.accessors[json.meshes[b.mesh].primitives[b.primitive].attributes.POSITION].count, b.count);
   // every vertex's weights sum to 1 and its regions with them
   for (let i = 0; i < b.count; i++) {
     const s = b.skin[i].reduce((t, x) => t + x[1], 0);

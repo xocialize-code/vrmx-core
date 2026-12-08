@@ -54,7 +54,8 @@ function weightsOf(json, bin, ai) {
  *   humanoid ancestor, else hips), boneIndexOfHuman ({ bone: joint }), regionW (count × BODY_REGIONS weights),
  *   weldOf (Int32Array, vertices at the same place to 0.1 mm share one), weldCount, weldNormal (per weld),
  *   joints ({ bone: [x, y, z] } at rest), meshWorld (the body mesh's world matrix, null when identity), headPoints (flat x, y, z: the body's head vertices and every other
- *   vertex of the other skinned meshes), headBox ([min, max]) }
+ *   vertex of the other skinned meshes), headBox ([min, max]), node, mesh and primitive (where the body is: its node,
+ *   its mesh and the primitive inside it), skinIndex }
  */
 export function outfitBody(vrm) {
   const { json, bin } = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
@@ -144,7 +145,7 @@ export function outfitBody(vrm) {
 
   return {
     count, pos, uv, index, skin, skinJoints, boneHuman, boneIndexOfHuman, regionW, weldOf, weldCount, weldNormal, joints,
-    headPoints: Float64Array.from(head), headBox: [lo, hi], node: main.node, skinIndex: nodes[main.node].skin,
+    headPoints: Float64Array.from(head), headBox: [lo, hi], node: main.node, mesh: nodes[main.node].mesh, primitive: main.k, skinIndex: nodes[main.node].skin,
     meshWorld: W.every((x, i) => Math.abs(x - (i % 5 === 0 ? 1 : 0)) < 1e-12) ? null : W,
   };
 }

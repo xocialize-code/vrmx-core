@@ -13,4 +13,4 @@ export {
 export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
 export { outfitBody, regionWeight, BODY_REGIONS } from './body.js';
 export { makeGarment, buildValues, skirtWeights, OUTFIT_BUILDER_VERSION } from './build.js';
-export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, underOf, garmentModel, recipeDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
+export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, underOf, lookColours, garmentModel, recipeDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
