@@ -489,6 +489,6 @@ test('the bake: trim and a line follow the lapels\' free edge, in the collar\'s 
   assert.ok(shell.n.cloth > 10000 && shell.n.trim > 500 && shell.n.line === 0 && shell.n.white === 0, JSON.stringify(shell.n));
   // the collar and lapels: white, with the trim and a line along the free edge
   assert.ok(collar.n.white > 2000 && collar.n.trim > 500 && collar.n.line > 100 && collar.n.cloth === 0, JSON.stringify(collar.n));
-  // pinned
+  // pinned: the same two pictures in Node, in a browser's page and in the Mac app's page (2026-12-08)
   assert.deepEqual([shell.hash, collar.hash], ['c730b00d89257f83', 'dca54a0b52c78fbc']);
 });
