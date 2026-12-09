@@ -25,7 +25,7 @@ import { fitCoordinates, moveGarment, fitRule, makeSurface, skinThrough, skinCov
 import { fitVerdict, estimatedShare } from './verdict.js';
 import { bodyWeights } from './weights.js';
 
-import { SPEC_FIT_SLOTS, methodFor as closetMethod } from '../closet/fit.js';
+import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION } from '../outfit/build.js';
 import { buildOutfit } from '../outfit/layers.js';
@@ -282,7 +282,9 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   sk.humanBones = humanBones(json);
   const out = { identity: sk.identity, accessors: new Map(), items: [], target: null, ms: 0, msMeasure: 0, lift: sk.lift };
   Object.defineProperty(out, 'skinning', { value: sk, enumerable: false }); // for the posed check (checks.js)
-  const asked = items.filter((it) => specFits(it.manifest, it.fitting));
+  // what is fitted here: the Spec-fitted items, and an item worn over other clothes that keeps its source (§5.8)
+  const again = (it) => !!it.recipe && !!specModel && rebuilds(it.manifest, it.fitting);
+  const asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it) });
   if (!asked.length) { out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
@@ -303,7 +305,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   };
   // the recipes' bodies (FITTING.md §5.8): Spec's outfit body, and the same body reshaped by these edits
   const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk) : null;
-  if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe))) measure();
+  if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe) && !again(it))) measure();
   const order = asked.map((it, k) => ({ it, k, rank: [Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, SLOT_RANK[it.manifest.slot] ?? 2, k] }))
     .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
   const done = []; // fitted inner garments: { rank, src surface, tgt surface }
@@ -316,6 +318,8 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
       const why = !recipes.ok ? recipes.refused : fitByRecipe(it, g, sk, recipes, cache, { weights, checks, verdict, spec, target, out, rec });
       if (!why) { done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
       rec.recipeRefused = why;
+      // an item fitted by its bones stays on them
+      if (again(it)) { rec.method = 'bones'; continue; }
       measure();
     }
     if (target.refused) { rec.method = 'bones'; rec.refused = target.refused; continue; }

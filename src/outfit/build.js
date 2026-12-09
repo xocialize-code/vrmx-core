@@ -14,12 +14,13 @@
 //
 // Plain arrays, no three.js. Positions are worked in doubles and stored as Float32 only in the output.
 
-import { makeSurface, nearest } from '../fit/geom.js';
+import { makeSurface, nearest, rayHit } from '../fit/geom.js';
 import { invert } from '../math.js';
 import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
-import { clearInner } from './clear.js';
+import { clearInner, layerGap } from './clear.js';
+import { tieOf, bowOf } from './neckwear.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -308,7 +309,7 @@ function squareToLimb(body, part, fam, st) {
 
 // a band's two cuts: the skin between its edges, round the neck, one or both arms or legs, or the waist. Cut on Spec as
 // every shell is (a worn item keeps its mesh on every body: ../fit/worn.js builds it again only where it is the same
-// mesh, and an accessory is carried by its bones), so on a reshaped body a band is as much wider or narrower as what
+// mesh, and otherwise it is carried by its bones), so on a reshaped body a band is as much wider or narrower as what
 // it goes round is longer or shorter: a choker 18 mm wide on Spec is 25 to 29 mm on the longest neck
 function ringFields(fam, st, v, L, J) {
   const ring = ringSpan(fam, st, v, L, J);
@@ -1436,6 +1437,61 @@ const headCentre = (body) => {
   return { lo, hi, eyeY, cx: (lo[0] + hi[0]) / 2, cz: (lo[2] + hi[2]) / 2 };
 };
 
+// ---- a tie and a bow -----------------------------------------------------------------------------------------------
+
+// Where the front of the chest is for something laid on it (./neckwear.js): the skin, or the cloth worn under it where
+// that is in front of the skin (a ray from the front goes through an open neckline to the garment's back; a collar
+// and a hood are beside a knot, not under it). → { z(x, y): the front there with the gap the cloth keeps from it, or
+// null beside the body; skin(p): the weights of the skin nearest p; knot: [x, y] }
+// The knot is under the pit of the neck; over a top or a dress, at the lowest point of its neckline, and no more
+// than 8 cm under the pit (a deep neckline's point is not where a knot is tied).
+const PIT = 0.022, KNOT_LOW = 0.08;
+function chestFront(body, L, inner, v) {
+  const skin = skinSurface(body), W = body.meshWorld;
+  const inBind = (pos) => {
+    if (!W) return pos;
+    const out = new Float32Array(pos.length);
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+      out[i] = W[0] * x + W[4] * y + W[8] * z + W[12]; out[i + 1] = W[1] * x + W[5] * y + W[9] * z + W[13]; out[i + 2] = W[2] * x + W[6] * y + W[10] * z + W[14];
+    }
+    return out;
+  };
+  const cloth = [];
+  let neckline = -Infinity;
+  for (const g of inner) {
+    if (!g?.parts?.length) continue;
+    const gap = layerGap(v.thickness, g.cloth ?? 0.3);
+    for (const p of g.parts) {
+      if (p.name === 'collar') continue;
+      cloth.push({ surface: makeSurface(inBind(p.position), p.index, { cell: 0.02 }), gap });
+      if (p.name === 'shell' && p.frame?.frontTop != null) neckline = Math.max(neckline, p.frame.frontTop);
+    }
+  }
+  const FAR = 1, own = 0.002 + v.thickness * 0.003, from = [0, 0, 0], dir = [0, 0, -1];
+  const z = (x, y) => {
+    from[0] = x; from[1] = y; from[2] = FAR;
+    const t = rayHit(skin, from, dir, 2 * FAR);
+    if (t === Infinity) return null;
+    const at = FAR - t;
+    let most = at + own;
+    for (const { surface, gap } of cloth) {
+      const c = rayHit(surface, from, dir, 2 * FAR);
+      if (c !== Infinity && FAR - c >= at) most = Math.max(most, FAR - c + gap);
+    }
+    return most;
+  };
+  const weights = (p) => {
+    const h = nearest(skin, p, 0.3);
+    if (!h) return [[body.boneIndexOfHuman.upperChest ?? body.boneIndexOfHuman.chest ?? 0, 1]];
+    const w = new Map();
+    for (let k = 0; k < 3; k++) for (const [j, x] of body.skin[body.index[h.tri * 3 + k]]) w.set(j, (w.get(j) ?? 0) + x * h.bary[k]);
+    return [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  };
+  const pit = L.neckBaseY - PIT;
+  return { z, skin: weights, knot: [0, neckline > -Infinity ? Math.min(pit, Math.max(pit - KNOT_LOW, neckline - 0.006)) : pit] };
+}
+
 // ---- a hood ------------------------------------------------------------------------------------------------------
 
 // A hood's grid: its columns round the neck, and down each column a row tucked under the neckline, the rows up the
@@ -1882,6 +1938,8 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   const parts = [];
   let covered = null, sh = null, shell = null;
   const hooded = hasHood(spec.fields, v);
+  // a tie or a bow is made where it lies (./neckwear.js)
+  const laid = fam === 'neckwear' && st !== 'choker';
   const bands = spec.builder.includes('shell') ? bandsOf(fam, st, v, L0, hooded) : null;
   if (spec.builder.includes('shell')) {
     sh = growShell(body, fam, st, v, L0, target, bands);
@@ -1923,6 +1981,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   } else if (fam === 'headwear') {
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, make(body, v), 'hat'));
+  } else if (laid) {
+    // made where it lies: on the skin, or on the cloth under it (so it is not cleared over that afterwards)
+    parts.push(lathePart(body, (st === 'tie' ? tieOf : bowOf)(chestFront(body, L, inner, v), v), st));
   }
   if (swept?.sw.under) {
     const { sw, part } = swept, u = sw.under, folds = foldsOf(v.length, swept.flare, swept.arc);
@@ -1968,7 +2029,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   // and only by the cloth it is over; a choker is on the neck inside a collar, not out over it
   if (fam === 'neckwear') inner = inner.map((g) => (g?.parts?.some((p) => p.name === 'collar') ? { ...g, parts: g.parts.filter((p) => p.name !== 'collar') } : g));
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
-  const cleared = inner.length ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
+  const cleared = inner.length && !laid ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
   // (nothing under it was in its way: its normals are its own again)
   if (squared && !cleared.most) shell.normal.set(squared);
   if (made.length) {

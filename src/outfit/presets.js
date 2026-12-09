@@ -34,6 +34,9 @@ export const PRESETS = Object.freeze({
   armcovers: { label: 'Arm covers', family: 'wrap', style: 'arm', values: { length: 1, rise: 0.78, fit: 0.15, thickness: 0.2 }, look: look('#1d1d24', '#444444', '#f4f1ea', { trimWidth: 0.008 }) },
   garter: { label: 'Garter', family: 'wrap', style: 'leg', values: { length: 0.12, rise: 0.87, fit: 0, thickness: 0.2, side: 'left' }, look: look('#1c1b24', '#444444', '#1c1b24', { trimWidth: 0 }) },
   belt: { label: 'Belt', family: 'wrap', style: 'waist', values: { length: 0.35, rise: 0.5, fit: 0.2, thickness: 0.7 }, look: look('#3b2a20', '#5a4030', '#20160f', { trimWidth: 0 }) },
+  necktie: { label: 'Tie', family: 'neckwear', style: 'tie', values: { length: 0.62, flare: 0.5, thickness: 0.3 }, look: look('#7a1f2b', '#444444', '#7a1f2b', { trimWidth: 0 }) },
+  bowtie: { label: 'Bow tie', family: 'neckwear', style: 'bow', values: { length: 0.25, flare: 0.45, thickness: 0.3 }, look: look('#1c1b24', '#444444', '#1c1b24', { trimWidth: 0 }) },
+  ribbon: { label: 'Ribbon bow', family: 'neckwear', style: 'bow', values: { length: 0.62, flare: 0.6, thickness: 0.3, tails: 0.55 }, look: look('#c8553d', '#444444', '#c8553d', { trimWidth: 0 }) },
 });
 
 export const PRESET_IDS = Object.freeze(Object.keys(PRESETS));

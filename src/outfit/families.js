@@ -28,7 +28,7 @@ export const FIELDS = Object.freeze({
   neckline: { type: 'enum', values: ['crew', 'v', 'scoop', 'boat', 'turtle'], default: 'crew', means: 'the shape of the neckline' },
   neckDepth: { type: 'number', min: 0, max: 1, default: 0.15, means: 'how deep the neckline goes' },
   rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist. A band: where it sits, from the wrist to the top of the arm, from the ankle to the top of the thigh, from the high hip to the waist; a choker, from the base of the neck to under the jaw' },
-  flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top' },
+  flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top. A tie: how wide its blade is at its widest (4 to 9 cm); a bow: how tall its loops are for their length' },
   pleats: { type: 'integer', min: 0, max: 24, step: 2, default: 0, means: 'the number of pleats around a skirt; 0 is none' },
   thickness: { type: 'number', min: 0, max: 1, default: 0.3, means: 'how thick the cloth is' },
   open: { type: 'number', min: 0, max: 1, default: 0, means: 'how wide the front opening is' },
@@ -44,6 +44,7 @@ export const FIELDS = Object.freeze({
   frill: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'a gathered strip of cloth sewn along the hem, a part of its own: how deep it is (2 to 8 cm); 0 is none. The hem\'s own wave is `ruffle`' },
   petticoat: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'an under-skirt showing below the hem, or below the hem\'s frill: how far it shows (1.5 to 6 cm); 0 is none' },
   side: { type: 'enum', values: SIDES, default: 'both', optional: true, means: 'which arms or legs a band goes round: both, or the wearer\'s left or right alone' },
+  tails: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how long the two tails under a bow\'s knot are (3 to 14 cm); 0 is none' },
 });
 
 const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
@@ -125,7 +126,13 @@ export const FAMILIES = Object.freeze({
   neckwear: {
     label: 'Neckwear',
     style: 'choker',
-    styles: { choker: style('shell', ['length', 'rise', 'fit', 'thickness']) },
+    styles: {
+      choker: style('shell', ['length', 'rise', 'fit', 'thickness']),
+      // made, not cut from the skin (./neckwear.js): a knot under the pit of the neck (over a top or a dress, at its
+      // neckline's lowest point) with a blade down the chest, or with a loop to each side and tails
+      tie: style('lathe', ['length', 'flare', 'thickness']),
+      bow: style('lathe', ['length', 'flare', 'thickness', 'tails']),
+    },
   },
   // a band of cloth round an arm, a leg or the waist (`wrap`, since a garment's own collar and cuffs are its bands):
   // a wristband, an arm cover, a garter, a belt. Its length is its width, from 12 mm to the whole limb (15 to 90 mm
@@ -313,7 +320,9 @@ export function edgesOf(family, style, values = {}) {
     case 'socks': case 'gloves': return ['cuff'];
     case 'footwear': return ['cuff', 'sole'];
     case 'headwear': return ['hem'];
-    case 'neckwear': case 'wrap': return ['upper', 'lower'];
+    // (a tie and a bow have no edge a trim follows)
+    case 'neckwear': return style === 'choker' ? ['upper', 'lower'] : [];
+    case 'wrap': return ['upper', 'lower'];
     default: return [];
   }
 }

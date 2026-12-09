@@ -116,7 +116,7 @@ function showingThrough(innerParts, outerParts, skin, by = 0.0005) {
 test('the vocabulary: neckwear and bands, their values, edges, layers and the kind of item each is', () => {
   assert.ok(FAMILY_NAMES.includes('neckwear') && FAMILY_NAMES.includes('wrap'));
   assert.equal(FAMILIES.wrap.label, 'Band');
-  assert.deepEqual(Object.keys(FAMILIES.neckwear.styles), ['choker']);
+  assert.deepEqual(Object.keys(FAMILIES.neckwear.styles), ['choker', 'tie', 'bow']);
   assert.deepEqual(Object.keys(FAMILIES.wrap.styles), ['arm', 'leg', 'waist']);
   assert.deepEqual([...SIDES], ['both', 'left', 'right']);
   assert.deepEqual([FIELDS.side.type, FIELDS.side.default, FIELDS.side.optional], ['enum', 'both', true]);
@@ -360,9 +360,9 @@ test('items: each band is a body accessory that checks clean, and a character we
   assert.equal(closetOf(onSpec.b).items.filter((x) => x.slot === 'accessory').length, 7);
   for (const edits of [SHAPES.thin, SHAPES.tall]) {
     const { ids, r } = await wear(edits), tag = JSON.stringify(edits);
-    // an accessory is carried by its bones, as socks and shoes are (the fitting covers tops, bottoms, one-pieces and
-    // coats); the hat is pinned to the head; the shirt and the skirt are built again from their recipes
-    assert.deepEqual(ids.map((id) => r.methods[id]), ['bones', 'bones', 'bones', 'bones', 'bones', 'bones', 'pin', 'recipe', 'recipe'], tag);
+    // an accessory worn over other clothes is built again from its recipe as the shirt and the skirt are (FITTING.md
+    // §5.8: carried by its bones it sinks into the cloth under it, ./outfit-neckwear.test.mjs); the hat is pinned
+    assert.deepEqual(ids.map((id) => r.methods[id]), ['recipe', 'recipe', 'recipe', 'recipe', 'recipe', 'recipe', 'pin', 'recipe', 'recipe'], tag);
     assert.ok(parseGlb(r.bytes).json.meshes.length > 8, tag);
   }
   t.diagnostic(`items: ${made.map((m, i) => `${recipes[i].preset} ${m.bytes.length}`).join(', ')} bytes`);

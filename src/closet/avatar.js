@@ -11,7 +11,7 @@ import { bakeAvatar } from '../edit/bake.js';
 import { layerTextures } from '../layers/documents.js';
 import { mergeItemModel } from '../edit/merge.js';
 import { closetOf, itemOf } from './ops.js';
-import { prepareItemModel, methodFor } from './fit.js';
+import { prepareItemModel, methodFor, rebuilds } from './fit.js';
 import { fitMerged, specContextFor, specModelFor } from '../fit/index.js';
 import { recipeOfItem } from '../outfit/item.js';
 import { effectiveMeta } from '../character/details.js';
@@ -106,7 +106,8 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   const w = await wornPieces(bundle);
   // an item that keeps its outfit recipe is built again from it on this body (FITTING.md §5.8)
   const fitItems = [];
-  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.specFit ? await recipeOfItem(x.item) : null });
+  // (and one worn over other clothes that follows its bones: an apron, a tie, a belt)
+  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.specFit || rebuilds(x.item.manifest, x.entry?.fitting) ? await recipeOfItem(x.item) : null });
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
     hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,
@@ -121,7 +122,7 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
     meta: characterMeta(bundle, meta),
     metaMode: 'replace',
     // Spec-fit (FITTING.md §5): the worn tops, bottoms, one-pieces and coats on this body
-    fit: w.items.some((x) => x.specFit) ? (json, bin, edits) => {
+    fit: w.items.some((x) => x.specFit) || fitItems.some((it) => it.recipe) ? (json, bin, edits) => {
       const f = fitMerged(json, bin, fitItems, edits, { spec: specContextFor(spec), specModel: specModelFor(spec), cache: fitCache, adjusts, weights: fitWeights });
       return { bin: f.bin, report: f.result };
     } : null,

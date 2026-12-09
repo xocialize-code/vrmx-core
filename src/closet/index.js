@@ -9,6 +9,6 @@ export {
 } from './ops.js';
 export {
   FIT_CONTROLS, EASES, HEM_ANCHORS, FIT_METHODS, adjustValue, adjustEdited, cleanFitting, fitPositions, turnMatrix, turnVectors, decompose, stateOf, itemTags,
-  methodFor, liftOf, prepareItemModel, SPEC_FIT_SLOTS, writeVec3,
+  methodFor, liftOf, prepareItemModel, SPEC_FIT_SLOTS, REBUILT_SLOTS, rebuilds, writeVec3,
 } from './fit.js';
 export { wornPieces, mergeWorn, drawAvatar, redrawAvatar, characterMeta } from './avatar.js';

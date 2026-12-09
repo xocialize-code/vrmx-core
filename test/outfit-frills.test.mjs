@@ -379,9 +379,10 @@ test('an item with a frill and a petticoat checks clean, keeps its recipe, and i
 
   // worn on a reshaped character it is built again from its recipe, alone and under an apron with a frill of its own
   const apron = mk('apron', { length: 0.4, frill: 0.4 });
-  // (an apron is a body accessory: it follows the bones, and only the garments in clothing slots are built again)
-  for (const [name, recipes, counts] of [['the dress', [maid], [6]], ['the dress under an apron', [maid, apron], [6, 0]], ['a skirt with a petticoat', [mk('skirt', { petticoat: 0.5 }, { colors: { petticoat: WHITE } })], [2]]]) {
-    const methods = recipes.map((r) => (r.family === 'apron' ? 'bones' : 'recipe')).sort();
+  // (an apron is a body accessory worn over other clothes: built again too, its bib, its panel and the panel's frill,
+  // FITTING.md §5.8; until then it followed its bones)
+  for (const [name, recipes, counts] of [['the dress', [maid], [6]], ['the dress under an apron', [maid, apron], [6, 3]], ['a skirt with a petticoat', [mk('skirt', { petticoat: 0.5 }, { colors: { petticoat: WHITE } })], [2]]]) {
+    const methods = recipes.map(() => 'recipe');
     const made = await outfitItems(spec(), recipes, { meta: META, body: body() });
     const b = createBundle({ avatar: spec() });
     for (const m of made) { assert.deepEqual(await checkItem(m.bytes), [], name); const { id } = await addItem(b, m.bytes); await putOn(b, id); }

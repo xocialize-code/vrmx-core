@@ -142,6 +142,8 @@ test('every part says how far in each vertex is from each of its edges: a lathe\
     const g = makeGarment(body(), newRecipe(id));
     g.parts.forEach((part, pi) => {
       const names = Object.keys(part.edges);
+      // (a tie and a bow have no edge a trim follows)
+      if (part.name === 'tie' || part.name === 'bow') { assert.deepEqual(names, [], id); return; }
       assert.ok(names.length > 0 && names.every((n) => EDGES.includes(n)), `${id} ${part.name}: ${names}`);
       if (expect[id]) assert.deepEqual(names, expect[id][pi], `${id} ${part.name}`);
       for (const n of names) assert.equal(part.edges[n].length, part.count);

@@ -219,6 +219,22 @@ export function methodFor(manifest, fitting = null) {
   return SPEC_FIT_SLOTS.includes(manifest?.slot) && fitting?.auto !== false ? 'spec-fit' : 'bones';
 }
 
+/**
+ * The slots whose items are built again from their source on a changed body though they are fitted by their bones
+ * (FITTING.md §5.8): what is worn over other clothes (an apron, a tie, a bow, a belt). The cloth under it is fitted
+ * to the body and moves otherwise than the item's bones do, so carried by its bones it sinks into that cloth.
+ */
+export const REBUILT_SLOTS = Object.freeze(['accessory']);
+
+/**
+ * Whether an item fitted by its bones is built again from its source when it keeps one (REBUILT_SLOTS): not a
+ * pinned one, not when the character switched the automatic fit off (VRMXA §7.5 `auto`), and not one the character
+ * adjusted by hand (the adjustment is made on the item as written, and stays with it).
+ */
+export function rebuilds(manifest, fitting = null) {
+  return methodFor(manifest, fitting) === 'bones' && manifest?.kind !== 'pin' && REBUILT_SLOTS.includes(manifest?.slot) && fitting?.auto !== false && !fitting?.adjust;
+}
+
 /** How far worn shoes raise the figure (VRMXW §7.1): `fit.lift` of a `shoes` item, in metres, else 0. */
 export function liftOf(manifest) {
   const l = manifest?.slot === 'shoes' ? manifest?.fit?.lift : null;
