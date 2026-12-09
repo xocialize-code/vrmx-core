@@ -236,7 +236,8 @@ export function edgesOf(family, style, values = {}) {
  *   - an open front, and the neckline that runs into it (the cloth's, or a collar's with its lapels): the cloth
  *     there is pulled open from the middle, and its texture is too coarse across the edge for lace's holes (a tenth
  *     of that band has texels over 5 mm, measured);
- *   - the neckline under a hood: it is the hood's rim, which is no place for lace;
+ *   - the neckline under a hood: it is the hood's rim, a fold in the hood's one sheet (up the inside, over the rim,
+ *     down the outside) and not a free edge of cloth, so there is no edge to cut scallops into;
  *   - the waist where two parts are sewn together (a dress's or a robe's bodice and its skirt, an apron's bib and
  *     its panel). On a skirt or on trousers the waist is the cloth's own top edge, and takes lace as a hem does.
  * Headwear takes none: a hat's rim is a solid's edge, not a cloth's.

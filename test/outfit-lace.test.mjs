@@ -14,6 +14,7 @@ import {
 import { parseGlb } from '../src/index.js';
 import { addItem, putOn, drawAvatar } from '../src/closet/index.js';
 import { createBundle } from '../src/vrmxa.js';
+import { newEdits, setEdits } from '../src/edit/index.js';
 import { checkItem } from '../src/checker.js';
 import { readItem } from '../src/vrmxw.js';
 import { makeSurface, nearest } from '../src/fit/index.js';
@@ -402,6 +403,31 @@ test('items: a part with lace is cut out (MASK at one half, a picture with alpha
   assert.ok(worn.hidden.why.lace > 1000, JSON.stringify(worn.hidden.why));
   assert.ok(!plain.hidden.why.lace, JSON.stringify(plain.hidden.why));
   assert.ok(share(worn) > share(plain) * 0.75 && share(worn) < share(plain), `${share(worn)} texels of skin hidden with lace, ${share(plain)} without`);
+});
+
+test('worn on a reshaped body a laced, lined dress is built again by its recipe, still cut out, the skin under its lace kept', { skip: noSpec }, async (t) => {
+  const look = { colors: { lining: '#d8c7a3' }, lace: lace(['neck', 'cuff', 'hem'], 0.02) };
+  const made = await outfitItems(spec(), [mk('dress', { petticoat: 0.5 }, look)], { meta: META });
+  const cutOut = (bytes) => parseGlb(bytes).json.materials.filter((x) => x.alphaMode === 'MASK' && !/^N00/.test(x.name)).map((x) => `${x.name} ${x.alphaCutoff} ${x.pbrMetallicRoughness.baseColorTexture ? 'picture' : 'flat'}`);
+  const want = ['Dress_shell_MToon 0.5 picture', 'Dress_shell_lining_MToon 0.5 picture', 'Dress_petticoat_MToon 0.5 picture', 'Dress_petticoat_lining_MToon 0.5 picture'];
+  const wear = async (edits) => {
+    const b = createBundle({ avatar: spec() });
+    const { id } = await addItem(b, made[0].bytes); await putOn(b, id);
+    if (edits) b.docs.edits = setEdits(newEdits(), Object.entries(edits));
+    return { id, r: await drawAvatar(b, { spec: spec() }) };
+  };
+  const onSpec = await wear(null);
+  assert.deepEqual(cutOut(onSpec.r.bytes), want);
+  for (const edits of [{ 'body.slender': 1, 'body.waistSize': -1 }, { 'body.physique': 1, 'body.height': -1 }]) {
+    const { id, r } = await wear(edits), tag = JSON.stringify(edits);
+    // built again from its recipe on that body, not laid on by Spec-fit
+    assert.equal(r.methods[id], 'recipe', tag);
+    // the same four cut-out materials, each with its picture
+    assert.deepEqual(cutOut(r.bytes), want, tag);
+    // and the skin under the lace is kept, about as much of it as on Spec
+    assert.ok(r.hidden.why.lace > 0.5 * onSpec.r.hidden.why.lace, `${tag}: ${JSON.stringify(r.hidden.why)} against ${JSON.stringify(onSpec.r.hidden.why)}`);
+    t.diagnostic(`${tag}: ${r.hidden.why.lace} texels of skin kept under lace (${onSpec.r.hidden.why.lace} on Spec)`);
+  }
 });
 
 test('a recipe document with lace rebuilds as it was made; the bake is the same every time', { skip: noSpec }, () => {

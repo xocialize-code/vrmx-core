@@ -182,8 +182,8 @@ const GATHERED = Object.freeze(['frill', 'petticoat']);
 const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, hood: 'neck', frill: 'hem' });
 /**
  * The edges of each such part that a lace edge can follow: its own, and a petticoat's lower edge, which is the hem
- * for lace alone; a hood's rim takes none. The hem's lace goes on what hangs lowest: the petticoat where there is
- * one, and then neither the frill nor the cloth has it.
+ * for lace alone; a hood's rim takes none (it is a fold in the hood's sheet, not a free edge). The hem's lace goes on
+ * what hangs lowest: the petticoat where there is one, and then neither the frill nor the cloth has it.
  */
 const LACE_EDGES = Object.freeze({ ...OWN_EDGES, hood: [], petticoat: ['hem'] });
 
