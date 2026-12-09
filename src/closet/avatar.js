@@ -153,7 +153,7 @@ export function fitSummary(result) {
     items: result.items.map((it) => ({
       id: it.id, method: it.method, ...(it.rule ? { rule: it.rule } : {}), ...(it.refused ? { refused: it.refused } : {}),
       ...(it.stats ? { ms: Math.round(it.stats.ms * 10) / 10, vertices: it.stats.vertices, pushed: it.stats.pushed, warnings: it.stats.warnings || [] } : {}),
-      ...(it.recipe?.over ? { over: it.recipe.over } : {}), ...(it.recipe?.asMade ? { asMade: it.recipe.asMade } : {}), ...(it.recipeRefused ? { recipeRefused: it.recipeRefused } : {}),
+      ...(it.recipe?.over ? { over: it.recipe.over } : {}), ...(it.recipe?.asMade || it.asMade ? { asMade: it.recipe?.asMade || it.asMade } : {}), ...(it.recipeRefused ? { recipeRefused: it.recipeRefused } : {}),
     })),
   };
 }

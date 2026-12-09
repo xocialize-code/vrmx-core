@@ -302,7 +302,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   if (moved && sk.identity) asked = asked.filter(apart);
-  for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it) });
+  for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
   if (!asked.length) { out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
   let target = null;
@@ -475,12 +475,27 @@ const SPEC_BUILDS = 'outfit:built on Spec', SPEC_BUILDS_KEPT = 64;
 
 /**
  * What lies over other clothes and is built over the ones worn under it (FITTING.md §5.8 rule 7): an accessory that
- * is built again from its recipe (closet/fit.js `rebuilds`: an apron, a tie, a bow, a belt), and a pinned item whose
- * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it). Not one the character
- * switched the automatic fit off for or adjusted by hand: those stay as written.
+ * is built again from its recipe (closet/fit.js `rebuilds`: an apron, a tie, a bow, a belt), a pinned item whose
+ * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it), and an outer garment
+ * (a jacket, a robe). Not one the character switched the automatic fit off for. Not an accessory or a pinned item
+ * adjusted by hand: those stay as written. An outer garment adjusted by hand is still built so: it is Spec-fitted,
+ * and a Spec-fitted item's hand adjustment is made after its fit (VRMX-A §7.5).
  */
-const liesOver = (it) => it.fitting?.auto !== false && !it.fitting?.adjust
-  && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && layerOf(it.recipe.recipe.family, it.recipe.recipe.style) !== null));
+const liesOver = (it) => {
+  if (it.fitting?.auto === false) return false;
+  const r = it.recipe.recipe, pin = it.manifest?.kind === 'pin';
+  if (!pin && r.family === 'outer') return specFits(it.manifest, it.fitting);
+  if (it.fitting?.adjust) return false;
+  return rebuilds(it.manifest, it.fitting) || (pin && layerOf(r.family, r.style) !== null);
+};
+
+// The lowest layer a worn garment that keeps no recipe could be worn in, by its slot (VRMX-A §7.2): of such a
+// garment nothing is known but its model, so what could lie over it is not built over the others either (it would
+// be built as though that garment were not there, which is worse than as it was made). Hair, shoes, gloves and
+// accessories are under nothing here.
+const SLOT_LAYER = Object.freeze({ socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
+/** Why an item that lies over other clothes is left as it was made while a garment with no recipe is worn. */
+export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which could lie under it';
 
 /**
  * How the worn items lie over each other (FITTING.md §5.8 rule 7). items: [{ id, manifest, fitting, recipe }] in the
@@ -490,19 +505,32 @@ const liesOver = (it) => it.fitting?.auto !== false && !it.fitting?.adjust
  * For each: the worn items it is worn over (by the outfit's layers, outfit/layers.js wornOver; among items of one
  * layer the one put on later is over the other), the build it is drawn as (outfit/layers.js buildKey: one that lies
  * over other clothes is built over those worn under it as they are drawn, any other as its own document says), and
- * whether that is another build than the one it was made as (`apart`). Nothing is built here.
- * → { rows: [{ id, doc, lies, over: [row indices], under, key, made, apart }], byId: Map(id → row) }
+ * whether that is another build than the one it was made as (`apart`). While a worn garment that keeps no recipe
+ * could lie under one (by its slot: socks, bottoms and tops under all of them, a one-piece under what lies over a
+ * dress, an outer garment under another and under a tail), that one is left as it was made (`held`, where it would
+ * have been built otherwise). Nothing is built here.
+ * → { rows: [{ id, doc, lies, over: [row indices], under, key, made, apart, held }], byId: Map(id → row) }
  */
 export function wornPlan(items) {
-  const worn = (items || []).filter((it) => it.recipe?.format === RECIPE_FORMAT && it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION);
+  const reads = (it) => it.recipe?.format === RECIPE_FORMAT && !!it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION;
+  const worn = (items || []).filter(reads);
+  // the lowest layer a worn garment the plan cannot read could be in: what is in that layer or over it is held
+  let unread = Infinity;
+  for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, SLOT_LAYER[it.manifest?.slot] ?? Infinity);
   const R = worn.map((it) => it.recipe.recipe), over = wornOver(R);
-  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, key: null, made: madeKey(it.recipe), apart: false }));
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
     if (r.key !== null) return r.key;
     if (!r.lies) return (r.key = r.made);
-    r.under = underOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
-    r.key = buildKey(R[k], r.under, r.over.map(keyOf));
+    const under = underOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
+    const key = buildKey(R[k], under, r.over.map(keyOf));
+    if (layerOf(R[k].family, R[k].style) >= unread) {
+      // as it was made (and, of what is built again on a changed body, over what it was made over)
+      r.lies = false; r.held = key !== r.made;
+      return (r.key = r.made);
+    }
+    r.under = under; r.key = key;
     r.apart = r.key !== r.made;
     return r.key;
   };
@@ -638,7 +666,7 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   if (frame.refused) return frame.refused;
   const same = (b) => b.parts.length === frame.built.parts.length && !b.parts.some((p, k) => p.count !== frame.built.parts[k].count);
   const row = ctx.plan.byId.get(it.id);
-  let built = frame.built, worn = false, asMade = null;
+  let built = frame.built, worn = false, asMade = row?.held ? HELD_BY_UNREAD : null;
   if (row?.apart) {
     try {
       const w = wornBuild(ctx, row, !!g.pin);
