@@ -40,6 +40,29 @@ export function buildOrder(recipes) {
 }
 
 /**
+ * What one build is, as text: the garment's recipe, how far the skirt under it flares, and the same of every garment
+ * it is built over, in no order (a build is the same whatever order the garments under it are given in). Two builds
+ * with the same key on the same body are the same garment, vertex for vertex.
+ */
+export const buildKey = (recipe, under, innerKeys) => JSON.stringify([recipe, under, [...innerKeys].sort()]);
+
+/** Each garment's build key (buildKey) in an outfit built by buildOutfit. → [string] in the recipes' order */
+export function buildKeys(recipes) {
+  const over = wornOver(recipes), unders = underOf(recipes), keys = new Array(recipes.length);
+  for (const i of buildOrder(recipes)) keys[i] = buildKey(recipes[i], unders[i], over[i].map((j) => keys[j]));
+  return keys;
+}
+
+/**
+ * The build an outfit item's recipe document describes (./item.js recipeDocument), as text: the one
+ * rebuildFromDocument makes, over what the item was built over.
+ */
+export function madeKey(doc) {
+  const over = doc.build?.over || [];
+  return over.length ? buildKeys([...over, doc.recipe]).at(-1) : buildKey(doc.recipe, doc.build?.under ?? 0, []);
+}
+
+/**
  * Every garment of an outfit built (makeGarment), each outer one clearing what it is worn over, and an apron or robe
  * clearing the widest skirt under it (underOf). opts.on: built on that body, cut as on `body` (makeGarment's `on`);
  * opts.memo: a Map for one body and `on`, so a garment built before over the same garments is not built again.
@@ -50,7 +73,7 @@ export function buildOutfit(body, recipes, { on = null, memo = null } = {}) {
   const built = new Array(recipes.length), keys = new Array(recipes.length);
   for (const i of buildOrder(recipes)) {
     // with a memo (a Map kept for one body and one `on`), a garment built before over the same garments is reused
-    keys[i] = memo ? JSON.stringify([recipes[i], unders[i], over[i].map((j) => keys[j])]) : null;
+    keys[i] = memo ? buildKey(recipes[i], unders[i], over[i].map((j) => keys[j])) : null;
     const had = memo?.get(keys[i]);
     built[i] = had || makeGarment(body, recipes[i], { under: unders[i], inner: over[i].map((j) => built[j]), on });
     if (memo && !had) memo.set(keys[i], built[i]);

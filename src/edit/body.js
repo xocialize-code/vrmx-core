@@ -433,10 +433,24 @@ export function bakeBody(json, bin, edits, append) {
   });
   // how much bigger each node's own frame became (for colliders, look-at)
   const size = world.map((m, i) => [0, 4, 8].map((c) => Math.hypot(m[c], m[c + 1], m[c + 2]) / (Math.hypot(rig.rest[i][c], rig.rest[i][c + 1], rig.rest[i][c + 2]) || 1)));
+  // a mesh that hangs under a bone without a skin (a pinned item, VRMXW §5.4: a hat, glasses, a tail) goes where the
+  // shaped skeleton puts it, with its bone's size, as the live view shows it. The bones no longer scale, so the size
+  // is written into the mesh's own place under its bone. (Until 2026-12-08 it kept its place as written: on a head
+  // a fifth larger a hat stayed the size it was made.)
+  const hangs = json.nodes.map((node) => node.mesh != null && node.skin == null);
+  const placed = world.map((m, i) => (hangs[i] ? m : N[i]));
   json.nodes.forEach((node, i) => {
-    if (node.matrix) return;
     const par = rig.parent[i];
-    const local = par >= 0 ? mul(invert(N[par]), N[i]) : N[i];
+    if (hangs[i]) {
+      const local = par >= 0 ? mul(invert(placed[par]), world[i]) : world[i];
+      const L = rig.locals[i], was = L.m || trs(L.t, L.r, L.s);
+      if (local.every((v, k) => Math.abs(v - was[k]) < 1e-7)) return; // where it was written: nothing to write
+      delete node.translation; delete node.rotation; delete node.scale;
+      node.matrix = local.map((v) => (Math.abs(v) < 1e-12 ? 0 : v));
+      return;
+    }
+    if (node.matrix) return;
+    const local = par >= 0 ? mul(invert(placed[par]), N[i]) : N[i];
     node.translation = [local[12], local[13], local[14]];
     if (node.scale) node.scale = [1, 1, 1];
   });

@@ -16,7 +16,7 @@ import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits, bakeAvatar } from '../src/edit/index.js';
 import { checkItem } from '../src/checker.js';
 import { readItem } from '../src/vrmxw.js';
-import { makeSurface, nearest, shapedSkinning } from '../src/fit/index.js';
+import { makeSurface, nearest, shapedSkinning, pinMove } from '../src/fit/index.js';
 import { shapedOutfitBody } from '../src/outfit/body.js';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { readAccessor } from '../src/glb.js';
@@ -178,7 +178,7 @@ test('on a changed body glasses follow the head: still in front of the eyes, the
     const glb = parseGlb(spec()), sk = shapedSkinning(glb.json, glb.bin, { body: setEdits(newEdits(), Object.entries(edits)).body }), joints = {};
     for (const [bone, node] of Object.entries(humanBones(glb.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
     const on = shapedOutfitBody(body(), { Kof: sk.Kof, joints });
-    const K = sk.Kof(body().skinJoints[body().boneIndexOfHuman.head]);
+    const K = pinMove(sk, body().skinJoints[body().boneIndexOfHuman.head]);
     const G = glasses('sunglasses', {}, ([x, y, z]) => [K[0] * x + K[4] * y + K[8] * z + K[12], K[1] * x + K[5] * y + K[9] * z + K[13], K[2] * x + K[6] * y + K[10] * z + K[14]]);
     // the head's own points, moved as the body is: none in front of a lens (a wider head is nearer the lenses' outer sides)
     const front = inFront(G, on.headPoints), scale = Math.cbrt(Math.abs(K[0] * K[5] * K[10]));

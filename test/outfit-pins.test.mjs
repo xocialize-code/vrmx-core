@@ -16,7 +16,7 @@ import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { checkItem } from '../src/checker.js';
 import { readItem } from '../src/vrmxw.js';
-import { makeSurface, nearest, shapedSkinning } from '../src/fit/index.js';
+import { makeSurface, nearest, shapedSkinning, pinMove } from '../src/fit/index.js';
 import { shapedOutfitBody } from '../src/outfit/body.js';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { parseGlb } from '../src/index.js';
@@ -160,8 +160,8 @@ test('on a changed body each follows its bone: ears stay rooted in the head, a t
     for (const [bone, node] of Object.entries(humanBones(glb.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
     const on = shapedOutfitBody(body(), { Kof: sk.Kof, joints }), S = makeSurface(on.pos, on.index, { cell: 0.02 });
     for (const [id, part] of Object.entries(parts)) {
-      // as worn: every vertex by its one bone's change
-      const K = sk.Kof(body().skinJoints[part.joints[0]]);
+      // as worn: every vertex by its one bone's own move (its size with it, not the skin's widths round it)
+      const K = pinMove(sk, body().skinJoints[part.joints[0]]);
       let deepest = Infinity, late = 0;
       for (let i = 0; i < part.count; i++) {
         const [x, y, z] = at(part, i), d = nearest(S, [K[0] * x + K[4] * y + K[8] * z + K[12], K[1] * x + K[5] * y + K[9] * z + K[13], K[2] * x + K[6] * y + K[10] * z + K[14]], 0.5)?.d ?? Infinity;
@@ -183,7 +183,7 @@ test('on a changed body each follows its bone: ears stay rooted in the head, a t
       const glb = parseGlb(spec()), sk = shapedSkinning(glb.json, glb.bin, { body: setEdits(newEdits(), Object.entries(SHAPES[name])).body }), joints = {};
       for (const [bone, node] of Object.entries(humanBones(glb.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
       const built = buildOutfit(body(), rs.slice(0, 2), { on: shapedOutfitBody(body(), { Kof: sk.Kof, joints }) });
-      const S = built.flatMap((g) => g.parts.map((p) => makeSurface(p.position, p.index, { cell: 0.02 }))), K = sk.Kof(body().skinJoints[tail.joints[0]]);
+      const S = built.flatMap((g) => g.parts.map((p) => makeSurface(p.position, p.index, { cell: 0.02 }))), K = pinMove(sk, body().skinJoints[tail.joints[0]]);
       let n = 0;
       for (let i = Math.floor(tail.count * 0.3); i < tail.count; i++) {
         const [x, y, z] = at(tail, i), q = [K[0] * x + K[4] * y + K[8] * z + K[12], K[1] * x + K[5] * y + K[9] * z + K[13], K[2] * x + K[6] * y + K[10] * z + K[14]];

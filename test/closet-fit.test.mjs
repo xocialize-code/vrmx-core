@@ -113,12 +113,26 @@ test('bones: a worn top follows the edited body; a pinned hat follows its bone (
   const chestRise = boneY(tall.json, 'upperChest') - boneY(plain.json, 'upperChest');
   assert.ok(chestRise > 0.05, `the chest rose ${chestRise}`);
   assert.ok(Math.abs((t.hi[1] - p.hi[1]) - chestRise) < 0.03, `the top's collar rose ${t.hi[1] - p.hi[1]} with the chest ${chestRise}`);
-  // the hat is a child of the head bone and rides it
+  // the hat is a child of the head bone and rides it, with the head's size: each of its vertices as far from the
+  // head's bone as it was, times what the head grew by (as the live view shows it, a child of the scaled bone; until
+  // 2026-12-08 avatar.vrm kept a pinned mesh the size it was made)
   const hatId = (await readItem(HAT)).manifest.id;
-  const hatNode = (j) => meshOf(j, hatId)[0].i;
-  const hatY = (j) => worldMatrix(j.nodes, hatNode(j), parents(j.nodes))[13];
-  const headRise = boneY(tall.json, 'head') - boneY(plain.json, 'head');
-  assert.ok(Math.abs((hatY(tall.json) - hatY(plain.json)) - headRise) < 1e-4);
+  const hatWorld = (g) => {
+    const { n, i } = meshOf(g.json, hatId)[0], W = worldMatrix(g.json.nodes, i, parents(g.json.nodes));
+    const pos = readAccessor(g.json, g.bin, g.json.meshes[n.mesh].primitives[0].attributes.POSITION), out = [];
+    for (let v = 0; v < pos.length; v += 3) out.push([0, 1, 2].map((c) => W[c] * pos[v] + W[4 + c] * pos[v + 1] + W[8 + c] * pos[v + 2] + W[12 + c]));
+    return out;
+  };
+  const headAt = (j) => worldMatrix(j.nodes, j.extensions.VRMC_vrm.humanoid.humanBones.head.node, parents(j.nodes)).slice(12, 15);
+  const was = hatWorld(plain), now = hatWorld(tall), h0 = headAt(plain.json), h1 = headAt(tall.json);
+  const far = (q, h) => Math.hypot(q[0] - h[0], q[1] - h[1], q[2] - h[2]);
+  // the head's own size on this body: how much further apart its skin's vertices are
+  const faceWide = (g) => { const node = g.json.nodes.find((x) => x.mesh != null && /Face/.test(g.json.meshes[x.mesh].name || '')), b = bbox(readAccessor(g.json, g.bin, g.json.meshes[node.mesh].primitives[0].attributes.POSITION)); return b.hi[0] - b.lo[0]; };
+  const grew = faceWide(tall) / faceWide(plain);
+  assert.ok(grew > 1.05, `the head grew by ${grew}`);
+  let worst = 0;
+  for (let k = 0; k < was.length; k++) worst = Math.max(worst, Math.abs(far(now[k], h1) - grew * far(was[k], h0)));
+  assert.ok(worst < 2e-4, `a hat vertex is ${worst} m from where the head's size puts it`);
 });
 
 test('a turn in the fine-tuning turns the item\'s normals in avatar.vrm too (VRMXA §7.5)', { skip: noSpec }, async () => {

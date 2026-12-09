@@ -104,10 +104,11 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
 export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   const w = await wornPieces(bundle);
-  // an item that keeps its outfit recipe is built again from it on this body (FITTING.md §5.8)
+  // an item that keeps its outfit recipe is built again from it on this body (FITTING.md §5.8), and one worn over
+  // other clothes (an apron, a tie, a belt, a tail) over the worn items under it: so every worn item's recipe is
+  // read, for what is worn under what (fit/worn.js wornPlan)
   const fitItems = [];
-  // (and one worn over other clothes that follows its bones: an apron, a tie, a belt)
-  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.specFit || rebuilds(x.item.manifest, x.entry?.fitting) ? await recipeOfItem(x.item) : null });
+  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: await recipeOfItem(x.item) });
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
     hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,
@@ -140,7 +141,9 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden };
 }
 
-// what a fit did, for a report: per item its method, rule, timing, pushes and warnings
+// what a fit did, for a report: per item its method, rule, timing, pushes and warnings; for one built again from its
+// recipe over other clothes than it was made over, the worn items it was built over (`over`), or why it is as it was
+// made (`asMade`); why a recipe was not used (`recipeRefused`)
 export function fitSummary(result) {
   return {
     identity: result.identity,
@@ -150,6 +153,7 @@ export function fitSummary(result) {
     items: result.items.map((it) => ({
       id: it.id, method: it.method, ...(it.rule ? { rule: it.rule } : {}), ...(it.refused ? { refused: it.refused } : {}),
       ...(it.stats ? { ms: Math.round(it.stats.ms * 10) / 10, vertices: it.stats.vertices, pushed: it.stats.pushed, warnings: it.stats.warnings || [] } : {}),
+      ...(it.recipe?.over ? { over: it.recipe.over } : {}), ...(it.recipe?.asMade ? { asMade: it.recipe.asMade } : {}), ...(it.recipeRefused ? { recipeRefused: it.recipeRefused } : {}),
     })),
   };
 }

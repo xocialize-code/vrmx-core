@@ -17,7 +17,7 @@ export {
   C_MIN, SEARCH, SMOOTH_PASSES, RATIO_WARN, SLOPE, GROWN, fitRule, fitCoordinates, zoneMove, moveGarment, girthRatios,
   skinCover, skinThrough, easeKept, hemsKept, easeOf, makeSurface,
 } from './specFit.js';
-export { SPEC_FIT_SLOTS, specFits, shapedSkinning, shapeBody, specContext, itemGeometry, fitWorn, skinThroughWorn, skinCoverWorn, RELAXED_POSE, posedSkinning, skinPositions } from './worn.js';
+export { SPEC_FIT_SLOTS, specFits, shapedSkinning, pinMove, shapeBody, specContext, itemGeometry, fitWorn, wornPlan, wornApart, skinThroughWorn, skinCoverWorn, RELAXED_POSE, posedSkinning, skinPositions } from './worn.js';
 export { NEAR as WEIGHTS_NEAR, FAR as WEIGHTS_FAR, bodyWeights, weightsDiffer } from './weights.js';
 export { vertexNormals, nearest, rayHit, weldGroups } from './geom.js';
 export { garmentOntoSpec, donorContext } from './donor.js';

@@ -28,7 +28,8 @@ import { bodyWeights } from './weights.js';
 import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION } from '../outfit/build.js';
-import { buildOutfit } from '../outfit/layers.js';
+import { buildOutfit, buildKey, madeKey, wornOver, underOf } from '../outfit/layers.js';
+import { layerOf } from '../outfit/families.js';
 
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
@@ -69,6 +70,14 @@ export function shapedSkinning(json, bin, { body = {}, bones = {}, lift = 0 } = 
   };
   return { identity, Kof, world, lift: up, ibm, rig, sh };
 }
+
+/**
+ * How a mesh pinned under a bone moves with the shaped skeleton (VRMXW §5.4): by the bone's own move from its rest
+ * place, its size with it. Not by the widths the skin alone takes round the bone, which are folded into the skin's
+ * joints (`Kof`). The live view (a child of the scaled bone) and the bake (edit/body.js bakeBody) both place a pinned
+ * mesh so. → 4×4, column-major
+ */
+export const pinMove = (sk, node) => mul(sk.world[node], invert4(sk.rig.rest[node]));
 
 // blend the joints' transforms for one vertex → { M (3×3 column-major), t }
 function blendK(Kof, nodes, weights, o) {
@@ -268,23 +277,31 @@ function hashFloats(a) {
  * specModel (Spec's glTF, { json, bin }: with it, an item that keeps its outfit recipe, `items[k].recipe` as
  * outfit/item.js recipeOfItem reads it, is built again from the recipe on this body instead of Spec-fitted: an
  * adaptive recipe, FITTING.md §5.8, reported as method `recipe`; it falls back to Spec-fit, saying why in
- * `recipeRefused`) }.
+ * `recipeRefused`. Give every worn item's recipe, whether or not it is built again: what lies over other clothes
+ * (an accessory, a tail) is built over the worn items under it, wornPlan), moved (true: on a body left as Spec's,
+ * fit only the items that are built over other clothes than they were made over, and leave the rest as written:
+ * for the live view, which shows the items as written there) }.
  *
  * → { identity, accessors: Map(POSITION accessor → { pos, normals?, normalAcc, targets: Map(acc → delta),
  *     skin?: { nodes, weights } (per vertex, 4 each: merged-model nodes; the body's weights) })
  *     (all in Spec's bind space, ready for the bake or the live view), items: [{ id, method, rule,
  *     stats, refused?, checks?, springs: [{ spring, node, name, ratio }] }], target (the body's context), ms }
  */
-export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true, specModel = null } = {}) {
+export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true, specModel = null, moved = false } = {}) {
   const t0 = now();
   if (!spec) spec = specContext({ json, bin });
   const sk = shapedSkinning(json, bin, edits);
   sk.humanBones = humanBones(json);
   const out = { identity: sk.identity, accessors: new Map(), items: [], target: null, ms: 0, msMeasure: 0, lift: sk.lift };
   Object.defineProperty(out, 'skinning', { value: sk, enumerable: false }); // for the posed check (checks.js)
-  // what is fitted here: the Spec-fitted items, and an item worn over other clothes that keeps its source (§5.8)
-  const again = (it) => !!it.recipe && !!specModel && rebuilds(it.manifest, it.fitting);
-  const asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
+  // how the worn items that keep a recipe lie over each other (§5.8 rule 7)
+  const plan = specModel ? wornPlan(items) : wornPlan([]);
+  const apart = (it) => !!plan.byId.get(it.id)?.apart;
+  // what is fitted here: the Spec-fitted items, an item worn over other clothes that keeps its source (§5.8), and a
+  // pinned one that lies over clothes (a tail) where they are not the ones it was made over
+  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)));
+  let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
+  if (moved && sk.identity) asked = asked.filter(apart);
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it) });
   if (!asked.length) { out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
@@ -304,7 +321,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     return target;
   };
   // the recipes' bodies (FITTING.md §5.8): Spec's outfit body, and the same body reshaped by these edits
-  const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk) : null;
+  const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk, cache, plan) : null;
   if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe) && !again(it))) measure();
   const order = asked.map((it, k) => ({ it, k, rank: [Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, SLOT_RANK[it.manifest.slot] ?? 2, k] }))
     .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
@@ -312,14 +329,15 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   for (const { it, rank } of order) {
     const rec = { id: it.id, method: 'spec-fit' };
     out.items.push(rec);
-    const g = itemGeometry(json, bin, it.id);
-    if (!g) { rec.method = 'bones'; rec.refused = 'no skinned meshes to fit'; continue; }
+    const pin = it.manifest?.kind === 'pin';
+    const g = pin ? pinGeometry(json, bin, it) : itemGeometry(json, bin, it.id);
+    if (!g) { rec.method = methodFor(it) === 'pin' ? 'pin' : 'bones'; rec.refused = pin ? 'not pinned where it was made' : 'no skinned meshes to fit'; continue; }
     if (it.recipe && specModel) {
       const why = !recipes.ok ? recipes.refused : fitByRecipe(it, g, sk, recipes, cache, { weights, checks, verdict, spec, target, out, rec });
       if (!why) { done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
       rec.recipeRefused = why;
-      // an item fitted by its bones stays on them
-      if (again(it)) { rec.method = 'bones'; continue; }
+      // an item fitted by its bones stays on them, a pinned one on its bone
+      if (again(it)) { rec.method = methodFor(it) === 'pin' ? 'pin' : 'bones'; continue; }
       measure();
     }
     if (target.refused) { rec.method = 'bones'; rec.refused = target.refused; continue; }
@@ -433,7 +451,7 @@ const outfitBodies = new WeakMap(); // Spec's json → its outfit body
  * the shaped skinning. The merged model must hold Spec's nodes where Spec has them (mergeWorn appends), since the
  * garments' joints are Spec's. → { ok: true, body, on } | { ok: false, refused }
  */
-function recipeContext(specModel, json, sk) {
+function recipeContext(specModel, json, sk, cache, plan) {
   let body = outfitBodies.get(specModel.json);
   if (!body) {
     try { body = outfitBody(specModel); } catch (e) { return { ok: false, refused: `Spec's body could not be read for outfits: ${e.message}` }; }
@@ -441,11 +459,117 @@ function recipeContext(specModel, json, sk) {
   }
   if (body.meshWorld) return { ok: false, refused: 'Spec\'s body mesh is not in bind space' };
   for (const n of body.skinJoints) if ((json.nodes[n]?.name ?? null) !== (specModel.json.nodes[n]?.name ?? null)) return { ok: false, refused: 'the merged model does not keep Spec\'s nodes' };
-  if (sk.identity) return { ok: true, body, on: null, memo: null };
+  // the garments built on Spec, kept with the caller's cache: a garment is built there once for every item that
+  // needs it (the check that an item is what its recipe builds, and what a tail is built over)
+  let kept = cache.get(SPEC_BUILDS);
+  if (!kept || kept.body !== body) { kept = { body, memo: new Map() }; cache.set(SPEC_BUILDS, kept); }
+  // (a session that changes an outfit many times builds many garments: the kept ones start again past this many)
+  if (kept.memo.size > SPEC_BUILDS_KEPT) kept.memo.clear();
+  if (sk.identity) return { ok: true, body, on: null, memo: kept.memo, onSpec: kept.memo, plan };
   const joints = {};
   for (const [bone, node] of Object.entries(sk.humanBones || {})) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
   // the garments built on this body in this fit, so one worn over by another is built once (buildOutfit's memo)
-  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map() };
+  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map(), onSpec: kept.memo, plan };
+}
+const SPEC_BUILDS = 'outfit:built on Spec', SPEC_BUILDS_KEPT = 64;
+
+/**
+ * What lies over other clothes and is built over the ones worn under it (FITTING.md §5.8 rule 7): an accessory that
+ * is built again from its recipe (closet/fit.js `rebuilds`: an apron, a tie, a bow, a belt), and a pinned item whose
+ * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it). Not one the character
+ * switched the automatic fit off for or adjusted by hand: those stay as written.
+ */
+const liesOver = (it) => it.fitting?.auto !== false && !it.fitting?.adjust
+  && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && layerOf(it.recipe.recipe.family, it.recipe.recipe.style) !== null));
+
+/**
+ * How the worn items lie over each other (FITTING.md §5.8 rule 7). items: [{ id, manifest, fitting, recipe }] in the
+ * order worn, `recipe` each item's outfit recipe document or null. Only the items that keep a recipe of this builder
+ * count: of an item without one nothing is known but its model.
+ *
+ * For each: the worn items it is worn over (by the outfit's layers, outfit/layers.js wornOver; among items of one
+ * layer the one put on later is over the other), the build it is drawn as (outfit/layers.js buildKey: one that lies
+ * over other clothes is built over those worn under it as they are drawn, any other as its own document says), and
+ * whether that is another build than the one it was made as (`apart`). Nothing is built here.
+ * → { rows: [{ id, doc, lies, over: [row indices], under, key, made, apart }], byId: Map(id → row) }
+ */
+export function wornPlan(items) {
+  const worn = (items || []).filter((it) => it.recipe?.format === RECIPE_FORMAT && it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION);
+  const R = worn.map((it) => it.recipe.recipe), over = wornOver(R);
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, key: null, made: madeKey(it.recipe), apart: false }));
+  const keyOf = (k) => {
+    const r = rows[k];
+    if (r.key !== null) return r.key;
+    if (!r.lies) return (r.key = r.made);
+    r.under = underOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
+    r.key = buildKey(R[k], r.under, r.over.map(keyOf));
+    r.apart = r.key !== r.made;
+    return r.key;
+  };
+  rows.forEach((r, k) => keyOf(k));
+  return { rows, byId: new Map(rows.map((r) => [r.id, r])) };
+}
+
+/** The ids of the worn items that are built over other clothes than they were made over (wornPlan's `apart`). */
+export const wornApart = (items) => wornPlan(items).rows.filter((r) => r.apart).map((r) => r.id);
+
+// A worn item as it is drawn: one that lies over other clothes, built over the worn items under it as they are drawn
+// (rule 7); any other, as its own document builds it. onSpec: on Spec's body whatever the body is (a pinned item is
+// built there and follows its bone from there); otherwise on the body being fitted.
+function wornBuild(ctx, row, onSpec = false) {
+  const on = onSpec ? null : ctx.on, memo = onSpec ? ctx.onSpec : ctx.memo;
+  if (!row.lies) return buildRecipe(ctx.body, row.doc, on, memo);
+  const had = memo.get(row.key);
+  if (had) return had;
+  const g = makeGarment(ctx.body, row.doc.recipe, { under: row.under, inner: row.over.map((j) => wornBuild(ctx, ctx.plan.rows[j], onSpec)), on });
+  memo.set(row.key, g);
+  return g;
+}
+
+const IDENT16 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/**
+ * A pinned item's meshes in a merged model (unskinned, directly under the bone it follows, marked
+ * extras.vrmxaFit.item), as itemGeometry gives a skinned item's, each vertex wholly on that bone. null when it has
+ * none, or when a mesh is not where the item was made: under another bone, or moved by a state (VRMXW §8), so its
+ * vertices are not in Spec's bind space.
+ */
+function pinGeometry(json, bin, it) {
+  const bone = humanBones(json)[it.manifest?.attach?.bone];
+  if (bone == null) return null;
+  const par = parents(json.nodes || []), parts = [], byAcc = new Map();
+  let ok = true;
+  (json.nodes || []).forEach((node, ni) => {
+    if (node.mesh == null || node.skin != null || node.extras?.vrmxaFit?.item !== it.id) return;
+    const W = worldMatrix(json.nodes, ni, par);
+    if (par.get(ni) !== bone || !W.every((v, k) => Math.abs(v - IDENT16[k]) < 1e-5)) { ok = false; return; }
+    for (const prim of json.meshes[node.mesh].primitives || []) {
+      const a = prim.attributes || {};
+      if (a.POSITION == null) continue;
+      let part = byAcc.get(a.POSITION);
+      if (!part) {
+        const pos = readAccessor(json, bin, a.POSITION);
+        part = { acc: a.POSITION, normalAcc: a.NORMAL ?? null, n: pos.length / 3, pos: Float32Array.from(pos), tris: [], targets: [], node: ni };
+        byAcc.set(a.POSITION, part);
+        parts.push(part);
+      }
+      if (prim.indices != null) for (const v of readAccessor(json, bin, prim.indices)) part.tris.push(v);
+      else for (let i = 0; i < part.n; i++) part.tris.push(i);
+    }
+  });
+  if (!ok || !parts.length) return null;
+  let total = 0;
+  for (const p of parts) { p.offset = total; total += p.n; }
+  const pos = new Float32Array(total * 3), nodes = new Int32Array(total * 4), weights = new Float32Array(total * 4), tris = [];
+  const normals = new Float32Array(total * 3);
+  let hasNormals = true;
+  for (const p of parts) {
+    pos.set(p.pos, p.offset * 3);
+    for (let i = 0; i < p.n; i++) { nodes[(p.offset + i) * 4] = bone; weights[(p.offset + i) * 4] = 1; }
+    for (const t of p.tris) tris.push(t + p.offset);
+    if (p.normalAcc != null) normals.set(readAccessor(json, bin, p.normalAcc), p.offset * 3); else hasNormals = false;
+  }
+  return { parts, pos, zones: new Float32Array(total * 6), nodes, weights, tris: Int32Array.from(tris), normals: hasNormals ? normals : null, targets: [], targetAccs: [], n: total, pin: true, bone };
 }
 
 // a recipe document's garment, built on `body` (cut there) and, with `on`, grown on that body: as outfit/item.js
@@ -470,7 +594,7 @@ const close = (a, b, tol) => { for (let i = 0; i < a.length; i++) if (Math.abs(a
  * Spec, part for part, a lined part twice (the lining, the same vertices with its normals turned). Cached with the
  * build on Spec. → { built, map: [{ k, lining }], covered } | { refused }
  */
-function recipeFrame(it, g, body, cache) {
+function recipeFrame(it, g, body, cache, memo = null) {
   const doc = it.recipe;
   const key = `recipe:${it.id}:${hashFloats(g.pos)}:${hashText(JSON.stringify(doc))}`;
   let f = cache.get(key);
@@ -479,7 +603,7 @@ function recipeFrame(it, g, body, cache) {
   else if (doc.builder !== OUTFIT_BUILDER_VERSION) f = { refused: `made by outfit builder ${doc.builder ?? '?'}; this is ${OUTFIT_BUILDER_VERSION}` };
   else {
     let built = null;
-    try { built = buildRecipe(body, doc, null); } catch (e) { f = { refused: `its recipe does not build: ${e.message}` }; }
+    try { built = buildRecipe(body, doc, null, memo); } catch (e) { f = { refused: `its recipe does not build: ${e.message}` }; }
     if (built) {
       const map = [];
       for (const p of g.parts) {
@@ -503,16 +627,33 @@ function recipeFrame(it, g, body, cache) {
  * built over on the reshaped body. Its positions go back into Spec's bind space through the skinning of the weights it
  * was built with (the body's under it, `entry.skin`; with `weights` false, the item's own). Fills `rec` and the result's
  * accessors. → null when it was fitted, or why not (it then takes Spec-fit)
+ *
+ * What lies over other clothes (wornPlan) is built over the worn items under it where they are not the ones it was
+ * made over (rule 7), on Spec's body too. A pinned item is built on Spec and follows its bone from there, as every
+ * pinned item does. Where that gives another mesh, the item is fitted as it was made (`rec.recipe.asMade` says why).
  */
 function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, target, out, rec }) {
   const t0 = now();
-  const frame = recipeFrame(it, g, ctx.body, cache);
+  const frame = recipeFrame(it, g, ctx.body, cache, ctx.onSpec);
   if (frame.refused) return frame.refused;
-  let built = frame.built;
-  if (!sk.identity) {
-    try { built = buildRecipe(ctx.body, it.recipe, ctx.on, ctx.memo); } catch (e) { return `its recipe does not build on this body: ${e.message}`; }
-    if (built.parts.length !== frame.built.parts.length || built.parts.some((p, k) => p.count !== frame.built.parts[k].count)) return 'its recipe builds another mesh on this body';
+  const same = (b) => b.parts.length === frame.built.parts.length && !b.parts.some((p, k) => p.count !== frame.built.parts[k].count);
+  const row = ctx.plan.byId.get(it.id);
+  let built = frame.built, worn = false, asMade = null;
+  if (row?.apart) {
+    try {
+      const w = wornBuild(ctx, row, !!g.pin);
+      if (same(w)) { built = w; worn = true; } else asMade = 'its recipe builds another mesh over what is worn';
+    } catch (e) { asMade = `its recipe does not build over what is worn: ${e.message}`; }
   }
+  // (a pinned item is only here to be built over what is worn: otherwise it is as written)
+  if (g.pin && !worn) return asMade || 'worn over what it was made over';
+  if (!worn && !sk.identity) {
+    try { built = buildRecipe(ctx.body, it.recipe, ctx.on, ctx.memo); } catch (e) { return `its recipe does not build on this body: ${e.message}`; }
+    if (!same(built)) return 'its recipe builds another mesh on this body';
+  }
+  // built in Spec's own space: on Spec's body, or a pinned item (which its bone carries from there)
+  const inSpec = sk.identity || !!g.pin;
+  const R = g.pin && !sk.identity ? pinMove(sk, g.bone) : null;
   const n = g.n;
   const fitted = new Float32Array(n * 3), pre = new Float32Array(n * 3), preN = g.normals ? new Float32Array(n * 3) : null;
   const nodes = new Int32Array(n * 4), wts = new Float32Array(n * 4);
@@ -523,13 +664,22 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
     fitted.set(b.position, p.offset * 3);
     for (let i = 0; i < p.n * 4; i++) {
       const o = p.offset * 4 + i;
-      if (weights) { nodes[o] = joints[b.joints[i]]; wts[o] = b.weights[i]; } else { nodes[o] = g.nodes[o]; wts[o] = g.weights[o]; }
+      if (weights && !g.pin) { nodes[o] = joints[b.joints[i]]; wts[o] = b.weights[i]; } else { nodes[o] = g.nodes[o]; wts[o] = g.weights[o]; }
     }
     for (let i = 0; i < p.n; i++) {
       const v = (p.offset + i) * 3;
-      if (sk.identity) {
+      if (inSpec && !worn) {
+        // as written
         pre[v] = g.pos[v]; pre[v + 1] = g.pos[v + 1]; pre[v + 2] = g.pos[v + 2];
         if (preN) { preN[v] = g.normals[v]; preN[v + 1] = g.normals[v + 1]; preN[v + 2] = g.normals[v + 2]; }
+        continue;
+      }
+      if (inSpec) {
+        // as built over what is worn, in Spec's space already
+        pre[v] = b.position[i * 3]; pre[v + 1] = b.position[i * 3 + 1]; pre[v + 2] = b.position[i * 3 + 2];
+        if (preN) { preN[v] = s * b.normal[i * 3]; preN[v + 1] = s * b.normal[i * 3 + 1]; preN[v + 2] = s * b.normal[i * 3 + 2]; }
+        // (where its bone carries it on this body, for what is fitted over it and the checks)
+        if (R) { const x = pre[v], y = pre[v + 1], z = pre[v + 2]; fitted[v] = R[0] * x + R[4] * y + R[8] * z + R[12]; fitted[v + 1] = R[1] * x + R[5] * y + R[9] * z + R[13]; fitted[v + 2] = R[2] * x + R[6] * y + R[10] * z + R[14]; }
         continue;
       }
       const { M, t } = blendK(sk.Kof, nodes, wts, (p.offset + i) * 4);
@@ -544,14 +694,18 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   });
   for (const p of g.parts) {
     const entry = { item: it.id, pos: pre.slice(p.offset * 3, (p.offset + p.n) * 3), normalAcc: p.normalAcc, normals: preN ? preN.slice(p.offset * 3, (p.offset + p.n) * 3) : null, targets: new Map() };
-    if (weights) entry.skin = { nodes: nodes.slice(p.offset * 4, (p.offset + p.n) * 4), weights: wts.slice(p.offset * 4, (p.offset + p.n) * 4) };
+    if (weights && !g.pin) entry.skin = { nodes: nodes.slice(p.offset * 4, (p.offset + p.n) * 4), weights: wts.slice(p.offset * 4, (p.offset + p.n) * 4) };
     out.accessors.set(p.acc, entry);
   }
   const ms = now() - t0;
   rec.method = 'recipe';
   rec.recipe = { builder: it.recipe.builder, ms: Math.round(ms * 10) / 10, cleared: built.cleared || null };
+  // what it was built over, where that is not what it was made over (rule 7); or why it is as it was made
+  if (worn) rec.recipe.over = row.over.map((j) => ctx.plan.rows[j].id);
+  if (asMade) rec.recipe.asMade = asMade;
   rec.stats = { ms, vertices: n, pushed: 0, warnings: [] };
   rec.fitted = { pos: fitted, tris: g.tris };
+  if (g.pin) return null;
   if (checks) rec.bind = { pre, own: pre, tris: g.tris, ownSkin: { nodes, weights: wts }, bodySkin: null };
   if (verdict) {
     // the skin it covers on Spec, vertex for vertex the edited body's
