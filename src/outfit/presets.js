@@ -37,6 +37,11 @@ export const PRESETS = Object.freeze({
   necktie: { label: 'Tie', family: 'neckwear', style: 'tie', values: { length: 0.62, flare: 0.5, thickness: 0.3 }, look: look('#7a1f2b', '#444444', '#7a1f2b', { trimWidth: 0 }) },
   bowtie: { label: 'Bow tie', family: 'neckwear', style: 'bow', values: { length: 0.25, flare: 0.45, thickness: 0.3 }, look: look('#1c1b24', '#444444', '#1c1b24', { trimWidth: 0 }) },
   ribbon: { label: 'Ribbon bow', family: 'neckwear', style: 'bow', values: { length: 0.62, flare: 0.6, thickness: 0.3, tails: 0.55 }, look: look('#c8553d', '#444444', '#c8553d', { trimWidth: 0 }) },
+  catears: { label: 'Cat ears', family: 'headwear', style: 'catEars', values: { length: 0.45, flare: 0.5, thickness: 0.4 }, look: look('#2b2b33', '#444444', '#f2b8c0', { trimWidth: 0.01 }) },
+  rabbitears: { label: 'Rabbit ears', family: 'headwear', style: 'rabbitEars', values: { length: 0.5, flare: 0.4, thickness: 0.4 }, look: look('#f4f1ea', '#444444', '#f2b8c0', { trimWidth: 0.01 }) },
+  cattail: { label: 'Cat tail', family: 'tail', style: 'cat', values: { length: 0.7, flare: 0.35, rise: 0.08, sway: 0.45 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0 }) },
+  foxtail: { label: 'Fox tail', family: 'tail', style: 'fox', values: { length: 0.6, flare: 0.5, rise: 0.6 }, look: look('#c8642d', '#444444', '#f8f6f1', { trimWidth: 0.01 }) },
+  rabbittail: { label: 'Rabbit tail', family: 'tail', style: 'puff', values: { length: 0.4, flare: 0.4, rise: 0.5 }, look: look('#f4f1ea', '#444444', '#f4f1ea', { trimWidth: 0 }) },
 });
 
 export const PRESET_IDS = Object.freeze(Object.keys(PRESETS));

@@ -60,8 +60,8 @@ test('every preset is an item that checks clean, with a model that is the garmen
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
     assert.equal(m.type, ITEM_TYPE_OF[p.family].type, id);
-    assert.equal(m.kind, p.family === 'headwear' ? 'pin' : 'worn', id);
-    if (m.kind === 'pin') assert.equal(m.attach.bone, 'head');
+    assert.equal(m.kind, p.family === 'headwear' || p.family === 'tail' ? 'pin' : 'worn', id);
+    if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');
     const glb = item.entries.get('model.glb');
     const { json } = parseGlb(glb);
     assert.ok(json.nodes.length < 50 && bytes.length < 400 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);

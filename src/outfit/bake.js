@@ -265,7 +265,8 @@ export function partLooks(look, parts) {
   if (parts.some((p) => p.name === 'shell' && p.edges?.front)) off.push('neck');
   const under = has('petticoat') ? [...off, 'hem'] : off;
   return parts.map((p) => {
-    let own = partLook(look, p.name, taken, p.frame, p.name === 'hat' ? EDGES : p.name === 'petticoat' ? off : under, p.name === 'hat' ? EDGES : off);
+    const pin = p.name === 'hat' || p.name === 'tail';
+    let own = partLook(look, p.name, taken, p.frame, pin ? EDGES : p.name === 'petticoat' ? off : under, pin ? EDGES : off);
     if (!own || !p.edges) return own;
     if (own.lace?.at?.length) {
       const at = own.lace.at.filter((name) => p.edges[name]);

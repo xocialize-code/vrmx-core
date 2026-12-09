@@ -21,6 +21,7 @@ import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
+import { earsOf, tailOf } from './pins.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -1845,7 +1846,8 @@ function lathePart(body, L, name) {
   for (const t of L.tris) index.push(...t);
   // a sweep all the way round ends where it began: its first and last columns are one place
   const joined = L.row ? seamOf(pos, L.row) : null;
-  const nrm = smoothNormals(pos, index, joined);
+  // (a mesh of tubes is smooth wherever its vertices share a place: round each tube's seam, and at a closed end)
+  const nrm = L.weld ? weldedNormals(pos, index) : smoothNormals(pos, index, joined);
   const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp: pos.slice(), fn: nrm.slice(), index });
   if (joined) part.joined = joined;
   return part;
@@ -1865,6 +1867,23 @@ function seamOf(pos, row) {
 
 // vertex normals as the sum of the faces round each vertex (each face's cross product, so larger faces count more);
 // joined: pairs of vertices that are one place (seamOf), which take the faces round both
+// Normals smoothed over every vertex at one place (to a hundredth of a millimetre).
+function weldedNormals(pos, index) {
+  const sums = new Map(), key = (i) => `${Math.round(pos[i] * 1e5)},${Math.round(pos[i + 1] * 1e5)},${Math.round(pos[i + 2] * 1e5)}`;
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
+    const ux = pos[c] - pos[b], uy = pos[c + 1] - pos[b + 1], uz = pos[c + 2] - pos[b + 2];
+    const vx = pos[a] - pos[b], vy = pos[a + 1] - pos[b + 1], vz = pos[a + 2] - pos[b + 2];
+    const f = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const i of [a, b, c]) { const k = key(i), s = sums.get(k); if (s) { s[0] += f[0]; s[1] += f[1]; s[2] += f[2]; } else sums.set(k, f.slice()); }
+  }
+  const n = new Array(pos.length).fill(0);
+  for (let i = 0; i < pos.length; i += 3) {
+    const s = sums.get(key(i)) || [0, 1, 0], l = Math.hypot(s[0], s[1], s[2]) || 1;
+    n[i] = s[0] / l; n[i + 1] = s[1] / l; n[i + 2] = s[2] / l;
+  }
+  return n;
+}
 function smoothNormals(pos, index, joined = null) {
   const n = new Float32Array(pos.length);
   for (let t = 0; t < index.length; t += 3) {
@@ -1979,8 +1998,36 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     const gap = 0.025 + v.open * 0.05;
     parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0, sides: 'front' }), 'skirt'));
   } else if (fam === 'headwear') {
+    const ears = st === 'catEars' ? 'cat' : st === 'rabbitEars' ? 'rabbit' : null;
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
-    parts.push(lathePart(body, make(body, v), 'hat'));
+    parts.push(lathePart(body, ears ? earsOf(body, v, ears) : make(body, v), 'hat'));
+  } else if (fam === 'tail') {
+    // from the skin of the back where the spine ends: the top of the seat's cleft, most of the way up from the hips'
+    // joint to the spine's first (a tail goes on from the spine); and the spine's own line there, read off the back
+    // over the 6 cm above it
+    // outside the body and outside the cloth worn on it: the cloth counts where it is within 5 cm (a hem is no wall
+    // for what hangs below it)
+    const skin = skinSurface(body), W = body.meshWorld, cloth = [];
+    for (const g of inner) for (const p of g?.parts || []) {
+      let pos = p.position;
+      if (W) { pos = new Float32Array(pos.length); for (let i = 0; i < pos.length; i += 3) { const x = p.position[i], y = p.position[i + 1], z = p.position[i + 2]; pos[i] = W[0] * x + W[4] * y + W[8] * z + W[12]; pos[i + 1] = W[1] * x + W[5] * y + W[9] * z + W[13]; pos[i + 2] = W[2] * x + W[6] * y + W[10] * z + W[14]; } }
+      cloth.push(makeSurface(pos, p.index, { cell: 0.02 }));
+    }
+    const outside = (p) => {
+      let d = nearest(skin, p, 0.3)?.d ?? Infinity;
+      for (const S of cloth) { const h = nearest(S, p, 0.05); if (h && h.d < d) d = h.d; }
+      return d;
+    };
+    const J = body.joints, y = J.hips && J.spine ? lerp(J.hips[1], J.spine[1], 0.85) : lerp(L.crotchY, L.highHipY, 1.1);
+    // (the back's middle is the mesh's seam, where a ray can slip between two triangles and find the front: three
+    // rays a few millimetres apart, and the one that stops furthest back)
+    const backAt = (h) => { let z = Infinity; for (const x of [-0.003, 0.0015, 0.004]) { const t = rayHit(skin, [x, h, -1], [0, 0, 1], 2); if (t !== Infinity) z = Math.min(z, t - 1); } return z === Infinity ? null : z; };
+    const z = backAt(y) ?? (L.hipsZ ?? 0) - 0.07, above = backAt(y + 0.06);
+    const spine = above == null ? undefined : Math.atan2(-0.06, Math.max(0.005, above - z));
+    // (a puff sits on what is worn there: its root is where straight back from the skin first leaves the cloth)
+    let out = z;
+    if (st === 'puff' && cloth.length) for (let back = 0; back <= 0.15; back += 0.002) if (outside([0, y, z - back]) < 0) out = z - back - 0.002;
+    parts.push(lathePart(body, tailOf(body, v, st, { root: [0, y, out], spine, outside }), 'tail'));
   } else if (laid) {
     // made where it lies: on the skin, or on the cloth under it (so it is not cleared over that afterwards)
     parts.push(lathePart(body, (st === 'tie' ? tieOf : bowOf)(chestFront(body, L, inner, v), v), st));
@@ -2029,7 +2076,8 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   // and only by the cloth it is over; a choker is on the neck inside a collar, not out over it
   if (fam === 'neckwear') inner = inner.map((g) => (g?.parts?.some((p) => p.name === 'collar') ? { ...g, parts: g.parts.filter((p) => p.name !== 'collar') } : g));
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
-  const cleared = inner.length && !laid ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
+  // (a tie, a bow and a tail are made where they lie)
+  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
   // (nothing under it was in its way: its normals are its own again)
   if (squared && !cleared.most) shell.normal.set(squared);
   if (made.length) {

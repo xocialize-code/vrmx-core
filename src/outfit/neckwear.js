@@ -14,46 +14,10 @@
 // edge for trim (`edges` is empty, `trim` far from any). The UVs are each sheet's own rectangle, side by side, at the
 // cloth's own size, so a baked pattern is as fine on every sheet.
 
+import { sheets } from './sheets.js';
+
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
-
-const GAP = 0.004; // between the sheets' rectangles on the UV sheet (metres)
-
-// A mesh under way. grid(points, w, h, out): a sheet of rows × columns of points ({ p, skin, st }), its UVs a
-// rectangle w × h metres, its triangles wound so its faces look along `out`. A point's place in the rectangle is its
-// `st` (metres from the rectangle's corner) when it has one, as for a sheet that narrows; else by its row and column.
-function sheets() {
-  const verts = [], tris = [];
-  let x = 0, tall = 0;
-  return {
-    grid(points, w, h, out = [0, 0, 1]) {
-      const rows = points.length, cols = points[0].length, base = verts.length;
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const st = points[r][c].st || [(c / (cols - 1)) * w, (r / (rows - 1)) * h];
-        verts.push({ p: points[r][c].p, skin: points[r][c].skin, trim: 1, edges: {}, uv: [x + st[0], st[1]] });
-      }
-      // which way the grid's faces look as it is laid out: by the sum of its faces' own
-      const P = (r, c) => points[r][c].p, n = [0, 0, 0];
-      for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) {
-        const a = P(r, c), b = P(r, c + 1), d = P(r + 1, c);
-        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-        n[0] += u[1] * v[2] - u[2] * v[1]; n[1] += u[2] * v[0] - u[0] * v[2]; n[2] += u[0] * v[1] - u[1] * v[0];
-      }
-      // (lathePart's normals are (c − b) × (a − b) of a triangle [a, b, c]: the same side as (b − a) × (c − a))
-      const same = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] > 0;
-      for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) {
-        const a = base + r * cols + c, b = a + 1, d = a + cols, e = d + 1;
-        if (same) tris.push([a, b, d], [b, e, d]); else tris.push([a, d, b], [b, d, e]);
-      }
-      x += w + GAP; tall = Math.max(tall, h);
-    },
-    done() {
-      const wide = x - GAP;
-      for (const q of verts) q.uv = [q.uv[0] / wide, q.uv[1] / tall];
-      return { verts, tris };
-    },
-  };
-}
 
 // A knot: a little block standing off the chest, wider at its top than its bottom, closed over its top and bottom.
 // at: its middle [x, y]; z: the chest there, and `over` what it stands on besides (a blade's top, a bow's loops).

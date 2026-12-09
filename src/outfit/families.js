@@ -22,13 +22,13 @@ export const CUFFS = Object.freeze(['none', 'band', 'turned']);
  * it out, which is its default, and a new recipe holds it only once it is set.
  */
 export const FIELDS = Object.freeze({
-  length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family. Headwear: how low a beanie comes (above the eyes); a witch hat\'s brim, 0.2 to 0.4 m wide' },
+  length: { type: 'number', min: 0, max: 1, default: 0.6, means: 'where the hem (or, for socks and footwear, the top) ends; between the landmarks levels.js names for the family. Headwear: how low a beanie comes (above the eyes); a witch hat\'s brim, 0.2 to 0.4 m wide. Ears: how tall they are (a cat\'s 5.5 to 10 cm, a rabbit\'s 10 to 20 cm). A tail: how long it is (a cat\'s 30 to 70 cm, a fox\'s 25 to 50 cm; a puff\'s size)' },
   sleeve: { type: 'number', min: 0, max: 1, default: 0.35, means: 'where the sleeve ends, from the shoulder to the wrist; 0.02 or less is no sleeve' },
   fit: { type: 'number', min: 0, max: 1, default: 0.35, means: 'how far the cloth stands off the body, close to loose. A witch hat: its crown\'s height, 0.30 to 0.46 m' },
   neckline: { type: 'enum', values: ['crew', 'v', 'scoop', 'boat', 'turtle'], default: 'crew', means: 'the shape of the neckline' },
   neckDepth: { type: 'number', min: 0, max: 1, default: 0.15, means: 'how deep the neckline goes' },
-  rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist. A band: where it sits, from the wrist to the top of the arm, from the ankle to the top of the thigh, from the high hip to the waist; a choker, from the base of the neck to under the jaw' },
-  flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top. A tie: how wide its blade is at its widest (4 to 9 cm); a bow: how tall its loops are for their length' },
+  rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist. A band: where it sits, from the wrist to the top of the arm, from the ankle to the top of the thigh, from the high hip to the waist; a choker, from the base of the neck to under the jaw. A tail: how far it lifts, from hanging down behind the legs to standing up' },
+  flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top. A tie: how wide its blade is at its widest (4 to 9 cm); a bow: how tall its loops are for their length. Ears: how far apart they stand, as their angle from the top of the head. A tail: how thick it is' },
   pleats: { type: 'integer', min: 0, max: 24, step: 2, default: 0, means: 'the number of pleats around a skirt; 0 is none' },
   thickness: { type: 'number', min: 0, max: 1, default: 0.3, means: 'how thick the cloth is' },
   open: { type: 'number', min: 0, max: 1, default: 0, means: 'how wide the front opening is' },
@@ -45,6 +45,7 @@ export const FIELDS = Object.freeze({
   petticoat: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'an under-skirt showing below the hem, or below the hem\'s frill: how far it shows (1.5 to 6 cm); 0 is none' },
   side: { type: 'enum', values: SIDES, default: 'both', optional: true, means: 'which arms or legs a band goes round: both, or the wearer\'s left or right alone' },
   tails: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how long the two tails under a bow\'s knot are (3 to 14 cm); 0 is none' },
+  sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
 const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
@@ -119,6 +120,9 @@ export const FAMILIES = Object.freeze({
       beanie: style('lathe', ['length', 'fit', 'thickness']),
       witchHat: style('lathe', ['length', 'fit', 'thickness']),
       headband: style('lathe', ['ruffle', 'thickness']),
+      // ears standing on the head (./pins.js): their height, how far apart they stand, how deep they are
+      catEars: style('lathe', ['length', 'flare', 'thickness']),
+      rabbitEars: style('lathe', ['length', 'flare', 'thickness']),
     },
   },
   // worn at the neck. A choker is a band of cloth round the neck, the skin between two cuts across the neck's own
@@ -132,6 +136,17 @@ export const FAMILIES = Object.freeze({
       // neckline's lowest point) with a blade down the chest, or with a loop to each side and tails
       tie: style('lathe', ['length', 'flare', 'thickness']),
       bow: style('lathe', ['length', 'flare', 'thickness', 'tails']),
+    },
+  },
+  // a tail on the hips (./pins.js): rigid for now (a spring chain is VRMX-W §5.3's dangle). Its length, how thick it
+  // is, how far it lifts, and how far it drifts to one side
+  tail: {
+    label: 'Tail',
+    style: 'cat',
+    styles: {
+      cat: style('lathe', ['length', 'flare', 'rise', 'sway']),
+      fox: style('lathe', ['length', 'flare', 'rise', 'sway']),
+      puff: style('lathe', ['length', 'flare', 'rise']),
     },
   },
   // a band of cloth round an arm, a leg or the waist (`wrap`, since a garment's own collar and cuffs are its bands):
@@ -171,6 +186,8 @@ export const ITEM_TYPE_OF = Object.freeze({
   // bands bend with the neck, the limb or the waist they go round: body accessories (VRMX-W §6), any number worn
   neckwear: { type: 'bodyAccessory', slot: 'accessory' },
   wrap: { type: 'bodyAccessory', slot: 'accessory' },
+  // a tail follows the hips (VRMX-W §6)
+  tail: { type: 'tail', slot: 'accessory', kind: 'pin', bone: 'hips' },
 });
 
 // what a style is written as, where it differs from its family ('family/style')
@@ -195,6 +212,9 @@ export const LAYER_OF = Object.freeze({
   socks: 1, legs: 1, top: 1, skirt: 2, dress: 2, apron: 3, outer: 4, footwear: null, gloves: null, headwear: null,
   // over a top, a skirt and a dress, under an apron and a jacket
   neckwear: 2.5, wrap: 2.5,
+  // a tail is worn over everything that has a layer: it comes out through the cloth on the hips and lies outside it
+  // (./pins.js keeps it clear of that cloth; nothing is cleared over a tail)
+  tail: 9,
 });
 
 // the layer of a style, where it differs from its family's ('family/style'): a band round a leg is worn over socks
@@ -319,7 +339,7 @@ export function edgesOf(family, style, values = {}) {
     case 'skirt': case 'legs': return ['waist', 'hem'];
     case 'socks': case 'gloves': return ['cuff'];
     case 'footwear': return ['cuff', 'sole'];
-    case 'headwear': return ['hem'];
+    case 'headwear': case 'tail': return ['hem'];
     // (a tie and a bow have no edge a trim follows)
     case 'neckwear': return style === 'choker' ? ['upper', 'lower'] : [];
     case 'wrap': return ['upper', 'lower'];
@@ -340,7 +360,7 @@ export function edgesOf(family, style, values = {}) {
  * Headwear takes none: a hat's rim is a solid's edge, not a cloth's.
  */
 export function laceEdgesOf(family, style, values = {}) {
-  if (family === 'headwear') return [];
+  if (family === 'headwear' || family === 'tail') return [];
   const has = edgesOf(family, style, values);
   const seam = family === 'dress' || family === 'apron' || (family === 'outer' && style === 'robe');
   const noNeck = opensFront(family, values) || (!!values.hood && values.hood !== 'none');
