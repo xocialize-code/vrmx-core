@@ -228,11 +228,15 @@ export function checkRecipe(recipe, { where = '' } = {}) {
 
 // ---- the first generator's garments -----------------------------------------------------------------------------
 
+// the first generator's 21 kinds: the presets it had, under the same ids. Presets that came after it (neckwear, the
+// bands) are none of its kinds
+const FIRST_KINDS = ['tshirt', 'longsleeve', 'shirt', 'tank', 'crop', 'hoodie', 'jacket', 'robe', 'dress', 'apron', 'pants', 'shorts', 'leggings', 'skirt', 'socks', 'shoes', 'boots', 'gloves', 'beanie', 'witchhat', 'headband'];
+
 /** The first generator's garment kinds, each as a family and style. */
-export const LEGACY_KINDS = Object.freeze(Object.fromEntries(Object.entries(PRESETS).map(([id, p]) => [id, { family: p.family, style: p.style }])));
+export const LEGACY_KINDS = Object.freeze(Object.fromEntries(FIRST_KINDS.map((id) => [id, { family: PRESETS[id].family, style: PRESETS[id].style }])));
 
 const CANONICAL = {};
-for (const [id, p] of Object.entries(PRESETS)) CANONICAL[`${p.family}/${p.style}`] ??= id;
+for (const id of FIRST_KINDS) CANONICAL[`${PRESETS[id].family}/${PRESETS[id].style}`] ??= id;
 
 /**
  * A garment of the first generator (its kind, its values at the top level, its look) → a recipe. Its shorts never
@@ -260,10 +264,10 @@ export function fromLegacy(g) {
 /**
  * A recipe → a garment of the first generator: the kind its family and style build as (the style's first kind;
  * the preset never chooses the build), its values at the top level with every unused value at its default, and its
- * look.
+ * look. Its kind is null for a garment the first generator has none of (neckwear, a band).
  */
 export function toLegacy(recipe) {
-  const kind = CANONICAL[`${recipe.family}/${recipe.style}`];
+  const kind = CANONICAL[`${recipe.family}/${recipe.style}`] ?? null;
   // the first generator has no collars or cuffs: the values that came after it stay behind
   const values = Object.fromEntries(Object.entries(FIELDS).filter(([, f]) => !f.optional).map(([k, f]) => [k, f.default]));
   for (const [k, x] of Object.entries(recipe.values)) if (!FIELDS[k]?.optional) values[k] = x;

@@ -17,7 +17,7 @@ import { parseGlb } from '../glb.js';
 import { invert, multiply, parents, worldMatrix } from '../math.js';
 import { extractItemModel } from '../item-writer.js';
 import { createItem, writeItem, readItem } from '../vrmxw.js';
-import { ITEM_TYPE_OF, FAMILIES } from './families.js';
+import { itemTypeOf, FAMILIES } from './families.js';
 import { PRESETS } from './presets.js';
 import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
@@ -153,7 +153,8 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
   const { json: src, bin: srcBin } = spec instanceof Uint8Array ? parseGlb(spec) : spec;
   const json = clone(src);
   const { acc, view, done } = appender(json, srcBin);
-  const pin = recipe.family === 'headwear';
+  // a pin follows one bone (a hat the head), and is written under it; every other garment is skinned to the body
+  const wear = itemTypeOf(recipe.family, recipe.style), pin = wear.kind === 'pin', bone = pin ? wear.bone : null;
   // each part's own look (a collar or cuffs may have a colour of their own, ./bake.js partLook): a flat one is a
   // flat material, shared by the parts of the same colour; a painted one is a texture of the part's own
   const looks = partLooks(recipe.look, built.parts);
@@ -203,9 +204,9 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
   const mesh = json.meshes.length - 1;
   const safe = name.replace(/[^\w-]+/g, '_');
   if (pin) {
-    // a hat follows the head: under its node, placed where it sits on Spec. Every vertex was weighted wholly to the
-    // head, so this moves nothing
-    const head = body.skinJoints[body.boneIndexOfHuman.head];
+    // a pin follows its bone (a hat the head): under that node, placed where it sits on Spec. Every vertex was
+    // weighted wholly to the bone, so this moves nothing
+    const head = body.skinJoints[body.boneIndexOfHuman[bone]];
     const toHead = invert(worldMatrix(json.nodes, head, parents(json.nodes)));
     const meshWorld = body.meshWorld;
     json.nodes.push({ name: safe, mesh, matrix: meshWorld ? multiply(toHead, meshWorld) : toHead });
@@ -215,8 +216,8 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
     json.scenes[json.scene ?? 0].nodes.push(json.nodes.length - 1);
   }
   const bin = done();
-  const cut = extractItemModel({ json, bin }, { prims: primitives.map((_, i) => [mesh, i]), kind: pin ? 'pin' : 'worn', attach: pin ? 'head' : undefined, name: safe, generator: OUTFIT_TOOL });
-  return { glb: cut.glb, rig: cut.rig, springs: cut.springs, kind: pin ? 'pin' : 'worn', attach: pin ? 'head' : null };
+  const cut = extractItemModel({ json, bin }, { prims: primitives.map((_, i) => [mesh, i]), kind: pin ? 'pin' : 'worn', attach: pin ? bone : undefined, name: safe, generator: OUTFIT_TOOL });
+  return { glb: cut.glb, rig: cut.rig, springs: cut.springs, kind: pin ? 'pin' : 'worn', attach: pin ? bone : null };
 }
 
 /** What an outfit item keeps of its recipe: the document written into the extension. */
@@ -249,7 +250,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   if (errors.length) throw new Error(`the recipe has problems: ${errors.map((f) => `${f.where}: ${f.message}`).join('; ')}`);
   const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
   const body = opts.body || outfitBody(spec);
-  const map = ITEM_TYPE_OF[recipe.family];
+  const map = itemTypeOf(recipe.family, recipe.style);
   const type = opts.type || map.type;
   if (!type) throw new Error(`VRMX-W has no item type for ${recipe.family} (${map.open}): name a type and a slot`);
   const name = opts.name || recipe.name || PRESETS[recipe.preset]?.label || FAMILIES[recipe.family].label;

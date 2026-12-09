@@ -1110,7 +1110,8 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
       for (let i = 0; i < e.length; i++) if (e[i] > deep) deep = e[i];
       const w = Math.min(want, deep - off - 0.003);
       if (w < 0.008) continue;
-      const line = laceLines(part, e, BORDER_PITCH[motif] * w, off + w + 0.08, true);
+      // (a band's two edges are rings round a neck or a limb: they come to no point, so none is looked for)
+      const line = laceLines(part, e, BORDER_PITCH[motif] * w, off + w + 0.08, name !== 'upper' && name !== 'lower');
       if (line) edges.push({ name, e, off, w, ...line });
     }
     if (edges.length) border = { motif, colour: hex(look.border.color), edges };

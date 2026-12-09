@@ -388,7 +388,9 @@ test('every preset and its variants: a border on the edges borderEdgesOf names a
         for (const l of x.lines) {
           assert.ok(whole(l.scallops) && l.scallops >= 1, `${tag} ${part.name} ${x.edge}: ${l.scallops} repeats`);
           const pitch = l.length / l.scallops;
-          assert.ok(pitch > PITCH * 0.6 && pitch < PITCH * 1.6, `${tag} ${part.name} ${x.edge}: a repeat of ${(pitch * 1000).toFixed(1)} mm`);
+          // (on a band narrower than twice the border, the border is drawn narrower to fit, and so is its repeat)
+          const least = ['neckwear', 'wrap'].includes(p.family) ? 0.008 : PITCH * 0.6;
+          assert.ok(pitch > least && pitch < PITCH * 1.6, `${tag} ${part.name} ${x.edge}: a repeat of ${(pitch * 1000).toFixed(1)} mm`);
         }
         if (x.lines.length === 2) assert.equal(x.lines[0].scallops, x.lines[1].scallops, `${tag} ${part.name} ${x.edge}`);
         // a line with corners: every span in whole repeats, the two sides of the body alike; only one line across

@@ -57,6 +57,8 @@ function clothOffsets(fam, st, v) {
   if (fam === 'legs') return { clear: 0.0018, ease: v.fit * 0.01, thick: t * 0.5, passes: 1 };
   if (fam === 'socks') return { clear: 0.0018, ease: 0.001, thick: t * 0.5, passes: 1 };
   if (fam === 'gloves') return { clear: 0.002, ease: 0.001, thick: t * 0.6, passes: 1 };
+  // a band round the neck, a limb or the waist: close, and thinner than a garment's cloth for the same value
+  if (isRing(fam, st)) return { clear: 0.0016, ease: v.fit * 0.012, thick: t * 0.6, passes: 1 };
   if (fam === 'footwear' && st === 'shoe') return { clear: 0.004, ease: 0.005, thick: t + 0.002, passes: 3 };
   if (fam === 'footwear') return { clear: 0.004, ease: 0.004 + v.fit * 0.02, thick: t + 0.002, passes: 3 };
   if (fam === 'apron') return { clear: 0.02, ease: 0.004, thick: t, passes: 3 };
@@ -214,10 +216,126 @@ const BAND_FRAME = Object.freeze({});
 // a cuff is a sleeve's end: buttons can be painted on it (./bake.js)
 const CUFF_FRAME = Object.freeze({ sleeve: 1 });
 
+// ---- a band round the neck, a limb or the waist ------------------------------------------------------------------
+
+const isRing = (fam, st) => fam === 'wrap' || (fam === 'neckwear' && st === 'choker');
+const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const toward = (a, b) => { const l = apart(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l]; };
+// a joint on the left of the body, where the bands are measured (the other side is its mirror)
+const leftOf = (p) => (p ? [Math.abs(p[0]), p[1], p[2]] : null);
+
+/**
+ * How far along a limb's own line a point is, from its end (the wrist, the ankle; the base of the neck) up: along the
+ * lower bone as far as the joint, and along the upper bone from there. path: [end, joint, top?]. A band's edges are
+ * where this is level, so they cross the bone squarely where a level height would cut a leaning neck at a slant;
+ * round a bent joint they fan from one bone's square to the other's, without a step.
+ */
+function alongLimb(path, x, y, z) {
+  const [e, m, top] = path, u = toward(e, m);
+  const s = (x - e[0]) * u[0] + (y - e[1]) * u[1] + (z - e[2]) * u[2];
+  if (!top) return s;
+  const w = toward(m, top);
+  return Math.min(s, apart(e, m)) + Math.max(0, (x - m[0]) * w[0] + (y - m[1]) * w[1] + (z - m[2]) * w[2]);
+}
+
+/**
+ * Where a band is: `on` (what it goes round: 'neck', 'arm', 'leg', 'waist'), `from` and `to` (its lower and upper
+ * edges: heights for the waist, metres along the limb's line from the wrist or the ankle up, or along the neck's from
+ * its base up), `width`, and `path` (the joints that line runs through, on the body's left). v: buildValues'; L: the
+ * body's landmarks; J: its joints. null on a body without the bones.
+ *   - a choker is 8 to 40 mm wide (35 on Spec: no wider than the neck's own skin), between 4 mm above the neck's
+ *     joint and 0.53 of the way from it to the head's, where the skin under the chin starts;
+ *   - an arm's band has its upper edge 3 cm above the wrist at the least and 5 cm short of the shoulder at the most,
+ *     a leg's 5 cm above the ankle and 3 cm under the crotch; from there it is 12 mm wide or more, to the wrist (2 cm
+ *     above the ankle) at the most, its width growing as the square of `length` (so the narrow end is fine to set);
+ *   - a belt is 15 to 90 mm wide, its middle between the high hip and the waist.
+ */
+export function ringSpan(fam, st, v, L, J) {
+  if (fam === 'neckwear') {
+    const a = J.neck, b = J.head;
+    if (!a || !b) return null;
+    // the neck's own skin: above 0.53 of the way to the head's joint the front of the neck is the head's (under the
+    // chin), which no garment is cut from
+    const N = apart(a, b), low = 0.004, high = 0.53 * N, w = Math.min(lerp(0.008, 0.04, v.length), high - low);
+    const mid = lerp(low + w / 2, high - w / 2, v.rise);
+    return { on: 'neck', from: mid - w / 2, to: mid + w / 2, width: w, path: [a, b] };
+  }
+  if (st === 'waist') {
+    const mid = lerp(L.highHipY - 0.01, L.waistY + 0.01, v.rise), w = lerp(0.015, 0.09, v.length);
+    return { on: 'waist', from: mid - w / 2, to: mid + w / 2, width: w, path: null };
+  }
+  const arm = st === 'arm';
+  const path = (arm ? [J.leftHand, J.leftLowerArm, J.leftUpperArm] : [J.leftFoot, J.leftLowerLeg, J.leftUpperLeg]).map(leftOf);
+  if (path.some((p) => !p)) return null;
+  const lower = apart(path[0], path[1]);
+  const most = arm ? lower + apart(path[1], path[2]) - 0.05 : lower + (L.crotchY - path[1][1]) - 0.03;
+  const least = arm ? 0 : 0.02;
+  const to = lerp(least + 0.03, most, v.rise);
+  const w = Math.min(0.012 + (most - 0.012) * v.length * v.length, to - least);
+  return { on: st, from: to - w, to, width: w, path };
+}
+
+// A band's normals turned square to what it goes round (the waist's upright line, the neck's line, the bone of the
+// arm or the leg each vertex is on), in place; the way it is then pushed out over what is worn under it (./clear.js
+// pushes along a part's normals). → the normals it had
+function squareToLimb(body, part, fam, st) {
+  const had = part.normal.slice(), J = body.joints, N = part.normal, P = part.position;
+  // (a part is in the body mesh's own space; the bands' bodies are in bind space, as growShell's target is)
+  if (body.meshWorld) return null;
+  let line;
+  if (fam === 'neckwear') { const u = J.neck && J.head ? toward(J.neck, J.head) : [0, 1, 0]; line = () => u; }
+  else if (st === 'waist') { const u = [0, 1, 0]; line = () => u; }
+  else {
+    const names = st === 'arm' ? ['Hand', 'LowerArm', 'UpperArm'] : ['Foot', 'LowerLeg', 'UpperLeg'];
+    const sides = ['left', 'right'].map((side) => {
+      const [e, m, t] = names.map((n) => J[`${side}${n}`]);
+      return e && m && t ? { m, lower: toward(e, m), upper: toward(m, t) } : null;
+    });
+    line = (x, y, z) => {
+      const s = sides[x >= 0 ? 0 : 1] || sides[0] || sides[1];
+      if (!s) return [0, 1, 0];
+      return (x - s.m[0]) * s.upper[0] + (y - s.m[1]) * s.upper[1] + (z - s.m[2]) * s.upper[2] > 0 ? s.upper : s.lower;
+    };
+  }
+  for (let i = 0; i < part.count; i++) {
+    const k = 3 * i, u = line(P[k], P[k + 1], P[k + 2]);
+    const d = N[k] * u[0] + N[k + 1] * u[1] + N[k + 2] * u[2];
+    const x = N[k] - d * u[0], y = N[k + 1] - d * u[1], z = N[k + 2] - d * u[2], l = Math.hypot(x, y, z);
+    if (l > 1e-3) { N[k] = x / l; N[k + 1] = y / l; N[k + 2] = z / l; }
+  }
+  return had;
+}
+
+// a band's two cuts: the skin between its edges, round the neck, one or both arms or legs, or the waist. Cut on Spec as
+// every shell is (a worn item keeps its mesh on every body: ../fit/worn.js builds it again only where it is the same
+// mesh, and an accessory is carried by its bones), so on a reshaped body a band is as much wider or narrower as what
+// it goes round is longer or shorter: a choker 18 mm wide on Spec is 25 to 29 mm on the longest neck
+function ringFields(fam, st, v, L, J) {
+  const ring = ringSpan(fam, st, v, L, J);
+  if (!ring) return [{ hem: false, f: () => -1 }];
+  let at;
+  if (ring.on === 'waist') at = (q) => q.p[1];
+  // skin that moves mostly with the head (under the jaw) is above any choker; the neck's own skin leans on the head
+  // a little all the way up, and stays where it is
+  else if (ring.on === 'neck') at = (q) => alongLimb(ring.path, q.p[0], q.p[1], q.p[2]) + clamp01((q.r.head - 0.6) / 0.3) * 0.3;
+  // skin that is not the limb's is past its top: the body beside a raised arm, the other leg
+  else if (ring.on === 'arm') at = (q) => alongLimb(ring.path, Math.abs(q.p[0]), q.p[1], q.p[2]) + (1 - clamp01((q.r.arm + q.r.hand) * 2));
+  else at = (q) => alongLimb(ring.path, Math.abs(q.p[0]), q.p[1], q.p[2]) + (1 - clamp01((q.r.leg + q.r.foot) * 2));
+  const out = [
+    { hem: true, edge: 'upper', f: (q) => ring.to - at(q) },
+    { hem: true, edge: 'lower', f: (q) => at(q) - ring.from },
+  ];
+  // one side alone (the wearer's left is +x): the middle of the body is far from any limb's band, so this cuts none
+  if (ring.path && ring.on !== 'neck' && v.side === 'left') out.push({ hem: false, f: (q) => q.p[0] });
+  if (ring.path && ring.on !== 'neck' && v.side === 'right') out.push({ hem: false, f: (q) => -q.p[0] });
+  return out;
+}
+
 // The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band, each as
 // the edge it names (families.js EDGES); a `trimOnly` field draws trim without cutting. An armhole's field is in
 // region weight, not metres.
-function outline(fam, st, v, L) {
+function outline(fam, st, v, L, J = null) {
+  if (isRing(fam, st)) return ringFields(fam, st, v, L, J || {});
   const out = [];
   const onArm = (q) => clamp01((q.r.arm + q.r.hand) * 2);
   if (isUpper(fam)) {
@@ -443,7 +561,7 @@ const skinSurface = (body) => {
 // reshaped, and its landmarks), the cut is still made on `body` (so the garment keeps its vertices, triangles, UVs,
 // weights and trim) and the growing (push out, relax, keep outside the skin) is done on the target's surface.
 function growShell(body, fam, st, v, L, target = null, bands = null) {
-  const fields = outline(fam, st, v, L);
+  const fields = outline(fam, st, v, L, body.joints);
   const verts = [], seen = new Map(), tris = [];
   const R = BODY_REGIONS.length, HEAD = BODY_REGIONS.indexOf('head');
   const take = (i) => {
@@ -1843,8 +1961,16 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
       shell.edges[band.edge].fill(1);
     }
   }
+  // a band round the neck, a limb or the waist is pushed out square to what it goes round, so its edges stay where
+  // they were cut: along its own normals a belt's lower edge over a loose shirt went up and down by 28 mm round the waist
+  const ring = isRing(fam, st);
+  const squared = inner.length && shell && ring ? squareToLimb(body, shell, fam, st) : null;
+  // and only by the cloth it is over; a choker is on the neck inside a collar, not out over it
+  if (fam === 'neckwear') inner = inner.map((g) => (g?.parts?.some((p) => p.name === 'collar') ? { ...g, parts: g.parts.filter((p) => p.name !== 'collar') } : g));
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
-  const cleared = inner.length ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body)) : { moved: 0, most: 0 };
+  const cleared = inner.length ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
+  // (nothing under it was in its way: its normals are its own again)
+  if (squared && !cleared.most) shell.normal.set(squared);
   if (made.length) {
     // the bands stay on the shell when it was pushed out over what is under it: a band past the edge meets the
     // shell's edge again, and a turned band is laid again on the cloth where it now is, as far off it as before

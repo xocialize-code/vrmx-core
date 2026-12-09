@@ -1,14 +1,14 @@
 // An outfit's layers (vrmx-studio Docs/plans/OUTFIT-PLAN.md step 3 slice 5): which garments each one is worn over, the
 // order to build them in, and the whole outfit built so that every outer garment clears the cloth under it.
 //
-// A garment is worn over another when its family's layer (families.js LAYER_OF) is higher, or the same with the
+// A garment is worn over another when its layer (families.js layerOf: its family's, or its style's own) is higher, or the same with the
 // garment later in the outfit's list. Families without a layer (footwear, gloves, headwear) are worn over nothing and
 // under nothing. The relation follows (layer, place in the list), so building in that order always has every inner
 // garment built first.
-import { LAYER_OF } from './families.js';
+import { layerOf as styleLayer } from './families.js';
 import { makeGarment, buildValues } from './build.js';
 
-const layerOf = (r) => LAYER_OF[r.family] ?? null;
+const layerOf = (r) => styleLayer(r.family, r.style);
 const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
 
 /**

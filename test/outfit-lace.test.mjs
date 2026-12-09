@@ -85,7 +85,8 @@ test('a recipe holds a lace edge in its look: a colour, a width and the edges; n
 });
 
 test('a look for each part: which part has the lace of an edge', () => {
-  const look = { colors: { base: '#2b2b3a' }, trimWidth: 0, lace: lace([...EDGES]) };
+  // (every edge a garment has; a band's own two are in ./outfit-accessories.test.mjs)
+  const look = { colors: { base: '#2b2b3a' }, trimWidth: 0, lace: lace(EDGES.filter((e) => e !== 'upper' && e !== 'lower')) };
   // (the edges each part's look keeps, as a sorted list; null for none)
   const at = (names) => partLooks(look, names.map((name) => ({ name }))).map((l) => (l.lace ? [...l.lace.at].sort().join(' ') : null));
   // a top: every edge named but a sole and an open front
@@ -308,6 +309,9 @@ test('the skin under lace stays drawn: no hole is over skin the garment hides', 
     assert.notEqual(hid, g.covered);
     let shown = 0;
     for (let i = 0; i < hid.length; i++) { assert.ok(hid[i] <= g.covered[i]); if (g.covered[i] && !hid[i]) shown++; }
+    // (a narrow band hides little skin or none: it leaves 2 cm drawn at each edge, as every garment does)
+    const hides = g.covered.reduce((n, c) => n + c, 0);
+    if (hides < 50 && ['neckwear', 'wrap'].includes(p.family)) continue;
     assert.ok(shown > 0, `${id}: ${shown} vertices shown again`);
     // every point of the cloth where a hole can be (the outer three quarters of the band): the skin nearest it
     const at = look.lace.at.filter((name) => shell.edges[name]), R = shell.restCloth, I = shell.index, B = body().index;

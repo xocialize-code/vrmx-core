@@ -21,7 +21,7 @@ const TRUTH = JSON.parse(readFileSync(new URL('./data/outfit-step2-truth.json', 
 const codes = (f) => f.map((x) => x.code).sort();
 
 test('every family has a default style, and every style uses only known values', () => {
-  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear']);
+  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear', 'neckwear', 'wrap']);
   for (const [name, f] of Object.entries(FAMILIES)) {
     assert.ok(f.styles[f.style], `${name}'s default style`);
     for (const s of Object.values(f.styles)) for (const k of s.fields) assert.ok(FIELDS[k], `${name}: ${k}`);
@@ -38,14 +38,16 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
   assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['legs', 'outer']);
 });
 
-test('all 21 presets make recipes that check clean, and the schema alone agrees', () => {
-  assert.equal(PRESET_IDS.length, 21);
+test('all the presets make recipes that check clean, and the schema alone agrees', () => {
+  // the first generator's 21, and the accessories since: a choker and four bands
+  assert.equal(PRESET_IDS.length, 26);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);
     assert.equal(r.preset, id);
     // a new recipe holds every value its style uses but the optional ones (a collar, cuffs), held once they are set
-    assert.deepEqual(Object.keys(r.values).sort(), fieldsOf(r.family, r.style).filter((k) => !FIELDS[k].optional).sort(), id);
+    // (and an optional one its preset sets: a garter's side)
+    assert.deepEqual(Object.keys(r.values).sort(), fieldsOf(r.family, r.style).filter((k) => !FIELDS[k].optional || k in PRESETS[id].values).sort(), id);
     assert.deepEqual(checkRecipe(r), [], id);
     assert.ok(v.validate(r).valid, id);
   }
@@ -98,10 +100,11 @@ test('newRecipe lays changes over a preset; restyle keeps the shared values', ()
 test('the first generator\'s 21 kinds go to recipes and back without loss, building by family and style', () => {
   // the kind each family and style builds as; kinds built the same way share it
   const builds = { tshirt: 'tshirt', longsleeve: 'tshirt', shirt: 'tshirt', crop: 'tshirt', tank: 'tank', hoodie: 'hoodie', jacket: 'jacket', robe: 'robe', dress: 'dress', apron: 'apron', pants: 'pants', shorts: 'pants', leggings: 'leggings', skirt: 'skirt', socks: 'socks', shoes: 'shoes', boots: 'boots', gloves: 'gloves', beanie: 'beanie', witchhat: 'witchhat', headband: 'headband' };
-  assert.deepEqual(Object.keys(builds).sort(), [...PRESET_IDS].sort());
+  assert.deepEqual(Object.keys(builds).sort(), Object.keys(LEGACY_KINDS).sort());
+  assert.equal(Object.keys(LEGACY_KINDS).length, 21);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (const kind of PRESET_IDS) {
+  for (const kind of Object.keys(LEGACY_KINDS)) {
     for (let n = 0; n < 5; n++) {
       // a garment as the first generator holds it: every value at the top level, its kind's own randomised
       const g = { ...toLegacy(newRecipe(kind)), kind };
@@ -120,6 +123,9 @@ test('the first generator\'s 21 kinds go to recipes and back without loss, build
     }
     assert.equal(toLegacy(newRecipe(kind)).kind, builds[kind]);
   }
+  // what came after the first generator is none of its kinds
+  for (const id of PRESET_IDS) if (!LEGACY_KINDS[id]) assert.equal(toLegacy(newRecipe(id)).kind, null, id);
+  assert.throws(() => fromLegacy({ kind: 'choker' }), /no kind/);
   assert.equal(toLegacy(newRecipe('legs')).kind, 'pants');
   assert.equal(toLegacy(restyle(newRecipe('shorts'), 'leggings')).kind, 'leggings');
   assert.equal(toLegacy(newRecipe('headwear', { style: 'witchHat' })).kind, 'witchhat');

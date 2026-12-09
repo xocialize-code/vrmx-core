@@ -29,6 +29,11 @@ export const PRESETS = Object.freeze({
   beanie: { label: 'Beanie', family: 'headwear', style: 'beanie', values: { length: 0.5, fit: 0.2, thickness: 0.6 }, look: look('#e07a5f', '#f4f1de', '#c4644b', { pattern: 'knit', trimWidth: 0.03 }) },
   witchhat: { label: 'Witch hat', family: 'headwear', style: 'witchHat', values: { length: 0.25, fit: 0.85, thickness: 0.3 }, look: look('#2f4858', '#4a6572', '#e0b23a', { lining: '#8a5a44', trimWidth: 0.05 }) },
   headband: { label: 'Frilled headband', family: 'headwear', style: 'headband', values: { ruffle: 0.8, thickness: 0.3 }, look: look('#f8f6f1', '#ffffff', '#1c1b24', { trimWidth: 0.004 }) },
+  choker: { label: 'Choker', family: 'neckwear', style: 'choker', values: { length: 0.3, rise: 0.4, fit: 0, thickness: 0.2 }, look: look('#1c1b24', '#444444', '#1c1b24', { trimWidth: 0 }) },
+  wristbands: { label: 'Wristbands', family: 'wrap', style: 'arm', values: { length: 0.3, rise: 0.06, fit: 0.1, thickness: 0.4 }, look: look('#f4f1ea', '#c8553d', '#c8553d', { trimWidth: 0.006 }) },
+  armcovers: { label: 'Arm covers', family: 'wrap', style: 'arm', values: { length: 1, rise: 0.78, fit: 0.15, thickness: 0.2 }, look: look('#1d1d24', '#444444', '#f4f1ea', { trimWidth: 0.008 }) },
+  garter: { label: 'Garter', family: 'wrap', style: 'leg', values: { length: 0.12, rise: 0.87, fit: 0, thickness: 0.2, side: 'left' }, look: look('#1c1b24', '#444444', '#1c1b24', { trimWidth: 0 }) },
+  belt: { label: 'Belt', family: 'wrap', style: 'waist', values: { length: 0.35, rise: 0.5, fit: 0.2, thickness: 0.7 }, look: look('#3b2a20', '#5a4030', '#20160f', { trimWidth: 0 }) },
 });
 
 export const PRESET_IDS = Object.freeze(Object.keys(PRESETS));

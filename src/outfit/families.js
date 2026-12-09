@@ -10,6 +10,8 @@
 
 /** The hoods a garment can have (./build.js hoodOf builds it): worn down, in a pouch on the back. */
 export const HOODS = Object.freeze(['none', 'down']);
+/** Which arms or legs a band goes round. */
+export const SIDES = Object.freeze(['both', 'left', 'right']);
 /** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
 export const COLLARS = Object.freeze(['none', 'stand', 'flat', 'round']);
 export const CUFFS = Object.freeze(['none', 'band', 'turned']);
@@ -25,7 +27,7 @@ export const FIELDS = Object.freeze({
   fit: { type: 'number', min: 0, max: 1, default: 0.35, means: 'how far the cloth stands off the body, close to loose. A witch hat: its crown\'s height, 0.30 to 0.46 m' },
   neckline: { type: 'enum', values: ['crew', 'v', 'scoop', 'boat', 'turtle'], default: 'crew', means: 'the shape of the neckline' },
   neckDepth: { type: 'number', min: 0, max: 1, default: 0.15, means: 'how deep the neckline goes' },
-  rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist' },
+  rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist. A band: where it sits, from the wrist to the top of the arm, from the ankle to the top of the thigh, from the high hip to the waist; a choker, from the base of the neck to under the jaw' },
   flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top' },
   pleats: { type: 'integer', min: 0, max: 24, step: 2, default: 0, means: 'the number of pleats around a skirt; 0 is none' },
   thickness: { type: 'number', min: 0, max: 1, default: 0.3, means: 'how thick the cloth is' },
@@ -41,6 +43,7 @@ export const FIELDS = Object.freeze({
   hoodSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how large the hood is: its pouch hangs 16 to 27 cm down the back, and its rim stands 5 to 8 cm above the neckline behind the neck' },
   frill: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'a gathered strip of cloth sewn along the hem, a part of its own: how deep it is (2 to 8 cm); 0 is none. The hem\'s own wave is `ruffle`' },
   petticoat: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'an under-skirt showing below the hem, or below the hem\'s frill: how far it shows (1.5 to 6 cm); 0 is none' },
+  side: { type: 'enum', values: SIDES, default: 'both', optional: true, means: 'which arms or legs a band goes round: both, or the wearer\'s left or right alone' },
 });
 
 const style = (builder, fields) => Object.freeze({ builder, fields: Object.freeze(fields) });
@@ -117,6 +120,25 @@ export const FAMILIES = Object.freeze({
       headband: style('lathe', ['ruffle', 'thickness']),
     },
   },
+  // worn at the neck. A choker is a band of cloth round the neck, the skin between two cuts across the neck's own
+  // line; its length is its width (8 to 40 mm)
+  neckwear: {
+    label: 'Neckwear',
+    style: 'choker',
+    styles: { choker: style('shell', ['length', 'rise', 'fit', 'thickness']) },
+  },
+  // a band of cloth round an arm, a leg or the waist (`wrap`, since a garment's own collar and cuffs are its bands):
+  // a wristband, an arm cover, a garter, a belt. Its length is its width, from 12 mm to the whole limb (15 to 90 mm
+  // at the waist); its rise is where its upper edge sits
+  wrap: {
+    label: 'Band',
+    style: 'arm',
+    styles: {
+      arm: style('shell', ['length', 'rise', 'fit', 'thickness', 'side']),
+      leg: style('shell', ['length', 'rise', 'fit', 'thickness', 'side']),
+      waist: style('shell', ['length', 'rise', 'fit', 'thickness']),
+    },
+  },
 });
 
 export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES));
@@ -138,8 +160,24 @@ export const ITEM_TYPE_OF = Object.freeze({
   socks: { type: 'socks', slot: 'socks' },
   footwear: { type: 'shoes', slot: 'shoes' },
   gloves: { type: 'gloves', slot: 'gloves' },
-  headwear: { type: 'hat', slot: 'accessory', kind: 'pin' },
+  headwear: { type: 'hat', slot: 'accessory', kind: 'pin', bone: 'head' },
+  // bands bend with the neck, the limb or the waist they go round: body accessories (VRMX-W §6), any number worn
+  neckwear: { type: 'bodyAccessory', slot: 'accessory' },
+  wrap: { type: 'bodyAccessory', slot: 'accessory' },
 });
+
+// what a style is written as, where it differs from its family ('family/style')
+const ITEM_TYPE_OF_STYLE = Object.freeze({});
+
+/**
+ * How one style of a family is written as an item: its family's row of ITEM_TYPE_OF, or the style's own where it has
+ * one. A `pin` names the humanoid bone it follows (`bone`); every other one is worn, skinned to the body's bones.
+ * → { type, slot, kind ('worn' | 'pin'), bone?, open? } or null for a family there is none of
+ */
+export function itemTypeOf(family, style) {
+  const row = ITEM_TYPE_OF_STYLE[`${family}/${style}`] || ITEM_TYPE_OF[family];
+  return row ? { kind: 'worn', ...row } : null;
+}
 
 /**
  * Which layer each family is worn in, from the skin out: what is worn in a higher layer is built to clear the cloth of
@@ -148,7 +186,19 @@ export const ITEM_TYPE_OF = Object.freeze({
  */
 export const LAYER_OF = Object.freeze({
   socks: 1, legs: 1, top: 1, skirt: 2, dress: 2, apron: 3, outer: 4, footwear: null, gloves: null, headwear: null,
+  // over a top, a skirt and a dress, under an apron and a jacket
+  neckwear: 2.5, wrap: 2.5,
 });
+
+// the layer of a style, where it differs from its family's ('family/style'): a band round a leg is worn over socks
+// and leggings and under a skirt
+const LAYER_OF_STYLE = Object.freeze({ 'wrap/leg': 1.5 });
+
+/** The layer one style of a family is worn in: its family's (LAYER_OF), or the style's own. → a number, or null */
+export function layerOf(family, style) {
+  const own = LAYER_OF_STYLE[`${family}/${style}`];
+  return own !== undefined ? own : LAYER_OF[family] ?? null;
+}
 
 /** The look's choices (the fabric, not the shape). */
 export const PATTERN_TYPES = Object.freeze(['none', 'stripes', 'plaid', 'dots', 'knit', 'denim', 'camo', 'image']);
@@ -161,9 +211,10 @@ export const SHADINGS = Object.freeze(['toon', 'soft']);
  * `cuff` (a sleeve's end, an armhole, the top of a sock, a glove or a shoe), `front` (a front opening), `waist` (the
  * top of a skirt or of trousers; a dress's waist seam), `side` (an apron's sides), `hem` (the bottom; a hat's band),
  * `sole`. Where a garment has a collar or cuffs, its `neck` or `cuff` edge is that band's free edge, and the seam
- * where the band meets the shell is no edge.
+ * where the band meets the shell is no edge. A band round the neck, a limb or the waist has two: `upper` (toward the
+ * head, the shoulder or the hip) and `lower`.
  */
-export const EDGES = Object.freeze(['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
+export const EDGES = Object.freeze(['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole', 'upper', 'lower']);
 
 /**
  * How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip, lacing through eyelets, or
@@ -262,6 +313,7 @@ export function edgesOf(family, style, values = {}) {
     case 'socks': case 'gloves': return ['cuff'];
     case 'footwear': return ['cuff', 'sole'];
     case 'headwear': return ['hem'];
+    case 'neckwear': case 'wrap': return ['upper', 'lower'];
     default: return [];
   }
 }

@@ -186,19 +186,49 @@ function recomputeNormals(part, smooth) {
   part.normal.set(out);
 }
 
+// Which sides of a surface's triangles are its open edge (used by one triangle): 3 flags a triangle, the side from
+// its corner k to the next.
+function openSides(surface) {
+  const t = surface.tris, uses = new Map(), key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
+  for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) { const e = key(t[i + k], t[i + (k + 1) % 3]); uses.set(e, (uses.get(e) || 0) + 1); }
+  const open = new Uint8Array(t.length);
+  for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) if (uses.get(key(t[i + k], t[i + (k + 1) % 3])) === 1) open[i + k] = 1;
+  return open;
+}
+// Is p past the cloth's edge: the nearest point of the cloth to it (hit) on the cloth's open edge, and p off to the
+// side of it (more than 2 mm along the cloth)? Such cloth is beside the vertex, not under it.
+function pastEdge(surface, open, hit, p) {
+  const t = hit.tri * 3, V = surface.verts, q = hit.q;
+  let on = false;
+  for (let k = 0; k < 3 && !on; k++) {
+    if (!open[t + k]) continue;
+    const a = surface.tris[t + k] * 3, b = surface.tris[t + (k + 1) % 3] * 3;
+    const ex = V[b] - V[a], ey = V[b + 1] - V[a + 1], ez = V[b + 2] - V[a + 2], l2 = ex * ex + ey * ey + ez * ez || 1;
+    const u = Math.min(1, Math.max(0, ((q[0] - V[a]) * ex + (q[1] - V[a + 1]) * ey + (q[2] - V[a + 2]) * ez) / l2));
+    on = Math.hypot(q[0] - V[a] - u * ex, q[1] - V[a + 1] - u * ey, q[2] - V[a + 2] - u * ez) < 3e-4;
+  }
+  if (!on) return false;
+  const ox = p[0] - q[0], oy = p[1] - q[1], oz = p[2] - q[2], d = ox * hit.n[0] + oy * hit.n[1] + oz * hit.n[2];
+  return Math.sqrt(Math.max(0, ox * ox + oy * oy + oz * oz - d * d)) > 0.002;
+}
+
 /**
  * Move `parts` (a garment's, as makeGarment builds them) out past the inner garments' cloth, in place.
  * inner: [{ parts, cloth }] (makeGarment's results; cloth is the inner cloth's thickness value), thickness: the outer
  * cloth's thickness value, skin: the body's surface (makeSurface over body.pos). → { moved (vertices pushed), most
  * (the largest push, metres) }
+ * under: count only the cloth a vertex is over, not cloth whose edge is beside it. A garment that covers what it is
+ * worn over is cleared without it (as every garment was until the bands: a jacket's vertex near a shirt's hem is
+ * over the shirt a little further up); a band is narrower than the gaps it is worn in, and with every cloth within
+ * 6 cm counted a shirt's neckline 38 mm below a choker pushed 23 of its 110 vertices out, by up to 32 mm.
  */
-export function clearInner(body, parts, inner, thickness, skin) {
+export function clearInner(body, parts, inner, thickness, skin, { under = false } = {}) {
   const layers = inner.filter((g) => g?.parts?.length);
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
   const space = bindSpace(body);
   // each inner garment its own surface: with one surface over all of them the nearest cloth can be a deeper layer
   // while a looser one sits outside it
-  const surfaces = layers.map((g) => ({ surface: innerSurface([g], skin, space, body), gap: layerGap(thickness, g.cloth ?? 0.3) }));
+  const surfaces = layers.map((g) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under ? openSides(surface) : null }; });
   const normals = outwardNormals(parts, skin, space, body);
   let moved = 0, most = 0;
   parts.forEach((part, k) => {
@@ -226,9 +256,10 @@ export function clearInner(body, parts, inner, thickness, skin) {
       const j = i * 3;
       if (place[i] !== i) { need[i] = need[place[i]]; continue; }
       P[0] = pos[j]; P[1] = pos[j + 1]; P[2] = pos[j + 2];
-      for (const { surface, gap } of surfaces) {
+      for (const { surface, gap, open } of surfaces) {
         const hit = nearest(surface, P, SEARCH);
         if (!hit) continue;
+        if (open && pastEdge(surface, open, hit, P)) continue;
         const facing = hit.n[0] * n[j] + hit.n[1] * n[j + 1] + hit.n[2] * n[j + 2];
         if (facing < FACING) continue; // inner cloth facing another way (an underarm, a hem's far side)
         const d = (P[0] - hit.q[0]) * hit.n[0] + (P[1] - hit.q[1]) * hit.n[1] + (P[2] - hit.q[2]) * hit.n[2];
