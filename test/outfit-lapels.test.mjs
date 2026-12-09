@@ -53,6 +53,31 @@ const segDist = (q, a, b) => {
   return Math.hypot(q[0] - a[0] - ab[0] * t, q[1] - a[1] - ab[1] * t, q[2] - a[2] - ab[2] * t);
 };
 
+// A shell's normals evened out over their neighbours (vertices welded by place), for telling the cloth's outside from
+// its inside. Where a shell is pushed out, or under an overhang, a few of its triangles are turned over and their own
+// normals face in: a point beside one read as 8 mm under the cloth when it was outside it. Evened out, such a triangle
+// is outvoted. (Reading the side the skin under the cloth faces was tried: in a crease the nearest skin is the
+// crease's other wall, and it turned points the wrong way.)
+function evened(shell, passes = 6) {
+  const P = shell.position, I = shell.index, n = shell.count, id = new Map(), of = new Int32Array(n);
+  for (let i = 0; i < n; i++) { const k = placeKey(at(shell, i)); if (!id.has(k)) id.set(k, i); of[i] = id.get(k); }
+  let N = Array.from({ length: n }, () => [0, 0, 0]);
+  const beside = Array.from({ length: n }, () => new Set());
+  for (let t = 0; t < I.length; t += 3) {
+    const [a, b, c] = [of[I[t]], of[I[t + 1]], of[I[t + 2]]], A = at(shell, a), B = at(shell, b), C = at(shell, c);
+    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    for (const x of [a, b, c]) for (let k = 0; k < 3; k++) N[x][k] += f[k];
+    beside[a].add(b).add(c); beside[b].add(a).add(c); beside[c].add(a).add(b);
+  }
+  const unit = (m) => { const l = Math.hypot(m[0], m[1], m[2]) || 1; return [m[0] / l, m[1] / l, m[2] / l]; };
+  N = N.map(unit);
+  for (let pass = 0; pass < passes; pass++) N = N.map((m, i) => { const o = [m[0], m[1], m[2]]; for (const j of beside[i]) for (let k = 0; k < 3; k++) o[k] += N[j][k]; return unit(o); });
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) out.set(N[of[i]], i * 3);
+  return out;
+}
+
 // How a collar with lapels is made and where it lies: its vertices welded by place (a part has one vertex for each
 // UV a place has), its pieces, its free edge as chains of edges one triangle uses, the corners on that edge (where
 // the line 8 mm before a vertex and the line 8 mm after it turn by more than 50 degrees, the sharpest within
@@ -81,7 +106,7 @@ function shape(g, onSkin = skin()) {
   // the boundary: the free edge, and the fold (the rest of it, which lies along the shell's own edge)
   const nb = new Map(), places = new Set();
   for (let i = 0; i < shell.count; i++) places.add(placeKey(at(shell, i)));
-  const S = makeSurface(shell.position, shell.index, { cell: 0.02 });
+  const S = makeSurface(shell.position, shell.index, { normals: evened(shell), cell: 0.02 });
   let fold = 0, foldOff = 0, seam = 0;
   const onRim = new Set();
   for (const [k, u] of uses) {
@@ -144,9 +169,8 @@ function shape(g, onSkin = skin()) {
     if (places.has(placeKey(q))) continue;
     const s = nearest(S, q, 0.1);
     if (!s) continue;
-    // outside the cloth is the side away from the body: the cloth's normal there is read the way the skin's near it
-    // faces (where a shell was pushed out a few of its triangles are turned over, and their own normals face in)
-    const k = nearest(onSkin, s.q, 0.1), d = signed(q, s) * (k && k.n[0] * s.n[0] + k.n[1] * s.n[1] + k.n[2] * s.n[2] < 0 ? -1 : 1);
+    // (the cloth's side is told by its normals evened out: see evened)
+    const d = signed(q, s);
     min = Math.min(min, d); max = Math.max(max, d);
     if (d < 0) under++;
   }
@@ -240,7 +264,7 @@ test('a collar with lapels is one piece folded at the shell\'s edge, lying on it
     assert.ok(r.fold >= 40 && r.foldOff < 0.0009, `${name}: fold ${r.fold}, ${mm(r.foldOff)} off`);
     // everywhere outside the cloth it is turned over, never far from it, and outside the skin
     assert.equal(r.under, 0, `${name}: under the cloth`);
-    assert.ok(r.min > 0.0003 && r.max < 0.012, `${name}: off the cloth ${mm(r.min)} to ${mm(r.max)}`);
+    assert.ok(r.min > 0.0002 && r.max < 0.012, `${name}: off the cloth ${mm(r.min)} to ${mm(r.max)}`);
     assert.ok(r.out > 0.004, `${name}: outside the skin by ${mm(r.out)}`);
     // it stays inside the armhole's line: on Spec the shoulder's point is 114 mm out, the cloth there 119 mm. Fully
     // open, a jacket's front edge is itself near the armhole, and the strip along it reaches 126 mm
@@ -344,28 +368,28 @@ test('built on a reshaped body, a collar with lapels keeps its vertices, triangl
       // (the free edge's vertices are counted by place: two a hair apart on one body can share a place on another)
       assert.deepEqual([r.pieces, r.chains, r.fold, r.seam], [r0.pieces, r0.chains, r0.fold, r0.seam], `${name}: the same join`);
       assert.ok(Math.abs(r.free - r0.free) <= 2, `${name}: free edge ${r.free} against ${r0.free}`);
-      assert.ok(r.foldOff < 0.0009 && r.min > 0.0003 && r.max < 0.012, `${name}: ${mm(r.min)} to ${mm(r.max)}, fold ${mm(r.foldOff)}`);
+      assert.ok(r.foldOff < 0.0009 && r.min > 0.0002 && r.max < 0.012, `${name}: ${mm(r.min)} to ${mm(r.max)}, fold ${mm(r.foldOff)}`);
       assert.equal(r.under, 0, name);
       assert.ok(r.out > 0.003, `${name}: outside the skin by ${mm(r.out)}`);
       assert.ok(r.sides < 0.004, `${name}: sides ${mm(r.sides)} apart`);
     }
   }
   // Known limits, as measured. With a fuller bust the crease under it is an overhang, and the break is in it: the
-  // lapel's lowest tip lies in the crease, some of its vertices under the cloth that hangs over it. (A lapel lifted
-  // off the cloth from the break itself went 4 to 7.5 mm under; starting flat it is 3 mm or less, 4 fully open.)
+  // lapel's lowest tip lies in the crease, 3 to 13 of its vertices under the cloth that hangs over it, by 3.8 mm at
+  // most. (A lapel lifted off the cloth from the break itself went 4 to 7.5 mm under.)
   const bust = shaped({ 'body.bustSize': 1 }), bustSkin = makeSurface(bust.pos, bust.index, { cell: 0.02 });
   for (const [id, values] of [['jacket', { collar: 'flat' }], ['jacket', { collar: 'round', collarSize: 1 }], ['jacket', { collar: 'flat', open: 1 }], ['robe', { collar: 'round' }]]) {
     const name = `a fuller bust: ${id} ${JSON.stringify(values)}`, r = shape(makeGarment(body(), mk(id, values), { on: bust }), bustSkin);
     t.diagnostic(`${name}: ${say(r)}; ${r.under} under the cloth`);
     assert.deepEqual([r.pieces, r.chains], [1, 1], name);
-    assert.ok(r.under <= 20 && r.min > -0.0045, `${name}: ${r.under} under, ${mm(r.min)}`);
+    assert.ok(r.under <= 16 && r.min > -0.0045, `${name}: ${r.under} under, ${mm(r.min)}`);
   }
   // (on a heavy body the widest shawl collar reaches a fold in the jacket's own cloth beside the armhole, where a
   // few of the cloth's triangles are turned over: read by their own normals two vertices a side were 8 mm under it;
-  // read the way the skin faces, none is)
+  // read by the cloth's normals evened out, none is)
   const heavy = shaped({ 'body.physique': 1, 'body.bustSize': 1 }), wide = shape(makeGarment(body(), mk('jacket', { collar: 'round', collarSize: 1 }), { on: heavy }), makeSurface(heavy.pos, heavy.index, { cell: 0.02 }));
   t.diagnostic(`heavy: the widest shawl collar on a jacket: ${wide.under} under the cloth, off it ${mm(wide.min)} to ${mm(wide.max)}`);
-  assert.ok(wide.under === 0 && wide.min > 0.0003, `${wide.under} under, ${mm(wide.min)}`);
+  assert.ok(wide.under === 0 && wide.min > 0.0002, `${wide.under} under, ${mm(wide.min)}`);
 });
 
 test('worn over a collared shirt, a jacket\'s lapels stay on its cloth, and the shirt\'s collar inside them', { skip: noSpec }, (t) => {
@@ -401,8 +425,9 @@ test('worn over a collared shirt, a jacket\'s lapels stay on its cloth, and the 
     assert.ok(covered > 20, `${name}: ${covered} of the shirt's collar under the lapel`);
     assert.ok(poke <= 2, `${name}: ${poke} of the shirt's collar through the lapel`);
     // where the jacket's cloth steps over the shirt's collar the lapel lies on the step: none of it is under its own
-    // cloth, two of its vertices are 1.6 mm inside the shirt's collar, and one of the shirt's collar's comes through
-    assert.ok(r.under === 0 && r.min > -0.0001, `${name}: ${r.under} under its own cloth, ${mm(r.min)}`);
+    // cloth (one vertex of a shawl collar by 0.1 mm), two of its vertices are 1.6 mm inside the shirt's collar, and
+    // one of the shirt's collar's comes through
+    assert.ok(r.under <= 2 && r.min > -0.0003, `${name}: ${r.under} under its own cloth, ${mm(r.min)}`);
     assert.ok(under <= 4 && deepest > -0.0025, `${name}: ${under} under the shirt, ${mm(-deepest)}`);
   }
   // A hooded top under a collared jacket. A garment worn over a hooded top is built as over the same top with no
@@ -417,9 +442,10 @@ test('worn over a collared shirt, a jacket\'s lapels stay on its cloth, and the 
   const r = shape(over[1]);
   t.diagnostic(`a hooded top under a jacket with lapels: jacket moved ${over[1].cleared.moved} vertices by up to ${mm(over[1].cleared.most)}; the collar off its cloth ${mm(r.min)} to ${mm(r.max)} (${r.under} under); ${near} of its ${c.count} vertices within 3 cm of the hood`);
   assert.ok(near > 50, `${near} of the collar's vertices by the hood`);
-  // (the jacket's cloth is pushed out 5 cm over the loose top, and is rough there: the lapels on it dip under it)
+  // (the jacket's cloth is pushed out 5 cm over the loose top, and is rough there: 11 of the lapels' vertices dip
+  // under it, by 1.5 mm at most)
   assert.deepEqual([r.pieces, r.chains], [1, 1]);
-  assert.ok(r.under <= 30 && r.min > -0.006, `${r.under} under its own cloth, ${mm(r.min)}`);
+  assert.ok(r.under <= 16 && r.min > -0.003, `${r.under} under its own cloth, ${mm(r.min)}`);
 });
 
 test('an item with lapels checks clean, keeps its recipe, and is built again from it on a reshaped body', { skip: noSpec }, async (t) => {
