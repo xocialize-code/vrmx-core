@@ -106,8 +106,10 @@ test('the vocabulary: collars and cuffs, the styles that take them, and that the
   assert.deepEqual(has('top', 'regular'), four);
   assert.deepEqual(has('top', 'loose'), four);
   assert.deepEqual(has('dress', 'basic'), four);
-  assert.deepEqual(has('outer', 'jacket'), ['cuff', 'cuffSize']);
-  assert.deepEqual(has('outer', 'robe'), ['cuff', 'cuffSize']);
+  // a jacket and a robe take a collar too: on an open front it goes on down the front as lapels
+  // (./outfit-lapels.test.mjs)
+  assert.deepEqual(has('outer', 'jacket'), four);
+  assert.deepEqual(has('outer', 'robe'), four);
   for (const [family, style] of [['top', 'straps'], ['apron', 'basic'], ['legs', 'trousers'], ['skirt', 'basic'], ['socks', 'basic'], ['footwear', 'boot'], ['gloves', 'basic'], ['headwear', 'beanie']]) {
     assert.deepEqual(has(family, style), [], `${family} ${style}`);
   }
@@ -131,9 +133,9 @@ test('a recipe holds a collar or cuffs only once they are set; without them it i
   const tank = newRecipe('tank');
   tank.values.collar = 'flat';
   assert.deepEqual(codes(checkRecipe(tank)), ['outfit.value-unused']);
-  const jacket = newRecipe('jacket');
-  jacket.values.collar = 'stand';
-  assert.deepEqual(codes(checkRecipe(jacket)), ['outfit.value-unused']);
+  const skirt = newRecipe('skirt');
+  skirt.values.collar = 'stand';
+  assert.deepEqual(codes(checkRecipe(skirt)), ['outfit.value-unused']);
   assert.deepEqual(codes(checkRecipe(mk('shirt', {}, { colors: { collar: 'white' } }))), ['outfit.schema']);
   // the values a build is made from: none of the four unless set, so an item written before them reads the same
   assert.deepEqual(Object.keys(buildValues(plain)).filter((k) => FIELDS[k].optional), []);
@@ -187,7 +189,7 @@ test('a look for each part: a band takes its own colour, the trim and lines of i
 
 test('with no collar and no cuffs asked for, a garment is built as it was', { skip: noSpec }, () => {
   for (const id of ['shirt', 'dress', 'jacket']) {
-    const a = makeGarment(body(), newRecipe(id)), b = makeGarment(body(), mk(id, { ...(id === 'jacket' ? {} : { collar: 'none', collarSize: 0.9 }), cuff: 'none', cuffSize: 0.1 }));
+    const a = makeGarment(body(), newRecipe(id)), b = makeGarment(body(), mk(id, { collar: 'none', collarSize: 0.9, cuff: 'none', cuffSize: 0.1 }));
     assert.deepEqual(b.parts.map((p) => p.name), a.parts.map((p) => p.name), id);
     a.parts.forEach((p, k) => {
       assert.deepEqual(b.parts[k].position, p.position, `${id} ${p.name}`);

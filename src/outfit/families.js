@@ -33,8 +33,8 @@ export const FIELDS = Object.freeze({
   puff: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve puffs out' },
   bell: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve widens toward its end' },
   ruffle: { type: 'number', min: 0, max: 1, default: 0, means: 'how strongly a hem ruffles' },
-  collar: { type: 'enum', values: COLLARS, default: 'none', optional: true, means: 'the collar on the neckline: a stand collar rises up the neck; a flat one lies back over the cloth with points at the front; a round one lies back with no points' },
-  collarSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how tall a stand collar is (2 to 5.5 cm), or how wide a flat or round one (2 to 6 cm at the back; a flat one\'s points reach 1.5 to 4 cm further)' },
+  collar: { type: 'enum', values: COLLARS, default: 'none', optional: true, means: 'the collar on the neckline: a stand collar rises up the neck; a flat one lies back over the cloth with points at the front; a round one lies back with no points. On a jacket or a robe with an open front a flat one is a collar with lapels down the front and a notch between them, a round one a shawl collar, one band from the neck down to where the front closes' },
+  collarSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how tall a stand collar is (2 to 5.5 cm), or how wide a flat or round one (2 to 6 cm at the back; a flat one\'s points reach 1.5 to 4 cm further). With lapels: the collar 2.5 to 5 cm at the back and the lapels up to 2.8 to 6.5 cm; a shawl collar 2 to 3.5 cm at the back and 3.5 to 7.5 cm at its fullest; never wider than the chest leaves room for' },
   cuff: { type: 'enum', values: CUFFS, default: 'none', optional: true, means: 'the cuff at a sleeve\'s end: a band takes the sleeve\'s last stretch and holds it close to the arm; a turned one folds back over the sleeve and stands off it' },
   cuffSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how long a band cuff is (1.5 to 7 cm, never more than six tenths of the sleeve), or how far a turned one folds back (3 to 9 cm)' },
   hood: { type: 'enum', values: HOODS, default: 'none', optional: true, means: 'a hood sewn to the neckline, a part of its own: worn down, it lies in a pouch on the back with its rim standing round the neck. A garment with a hood has no collar' },
@@ -63,8 +63,8 @@ export const FAMILIES = Object.freeze({
     label: 'Outer layer',
     style: 'jacket',
     styles: {
-      jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness', 'cuff', 'cuffSize']),
-      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness', 'cuff', 'cuffSize']),
+      jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
+      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
     },
   },
   dress: {

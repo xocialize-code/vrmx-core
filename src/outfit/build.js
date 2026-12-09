@@ -119,12 +119,61 @@ function bandsOf(fam, st, v, L, hooded = false) {
   const out = {};
   const size = (k) => clamp01(v[k] ?? 0.5);
   // a hood is sewn to the neckline, so a garment with one has no collar
-  if (!hooded && (fam === 'top' || fam === 'dress') && st !== 'straps' && v.collar && v.collar !== 'none') {
+  if (!hooded && (fam === 'top' || fam === 'dress' || fam === 'outer') && st !== 'straps' && v.collar && v.collar !== 'none') {
     const nk = necklineOf(v, L), s = size('collarSize');
     if (v.collar === 'stand') {
       // up the neck to a level, a little lower at the front, never into the chin
       const topY = Math.min(nk.cutY + lerp(0.02, 0.055, s), L.neckBaseY + 0.05);
       if (topY - nk.cutY > 0.008) out.collar = { name: 'collar', edge: 'neck', how: 'past', far: (q) => topY - 0.006 * ease(L.neckZ - 0.02, L.neckZ + 0.04, q.p[2]) - q.p[1], snug: 1 };
+    } else if (fam === 'outer' && v.open > 0.02) {
+      // on an open front the collar runs on down the front's edge as lapels, as far as where the opening starts to
+      // widen (detailFrame's lapelY, where a painted closure's buttons start)
+      const flat = v.collar === 'flat', breakY = L.underbustY;
+      // the armhole's line down the front: a collar and its lapels end inside it, off the sleeve. How far inside it
+      // a place of the cloth is (q.o, turnLapels), is its room; a width is held to the room there, as one rounded
+      // cut, not two.
+      // Over the top of the shoulder the line is the shoulder's own, on the skin, as a top's collar has it: the
+      // neckline's edge is nearly on it there.
+      const armX = L.shoulderX - 0.006;
+      const room = (q) => lerp(armX - Math.abs(q.o[0]), L.shoulderX - Math.abs(q.s[0]), ease(L.shoulderY - 0.03, L.shoulderY + 0.005, q.s[1]));
+      // where the front's edge is still the front's: to the neckline's lowest point, or, on a front open as wide as
+      // the neckline, to a little under the shoulder line
+      const topY = Math.min(nk.frontY, L.shoulderY - 0.012), span = Math.max(0.03, topY - breakY);
+      if (flat) {
+        // notched: a lapel is the front turned back, so it is as wide as the opening it leaves, and a little more
+        // where the two fronts would lap over (which is all a nearly closed front has): a straight line from nothing
+        // at the break to its point at the gorge. The collar above it stops short at a notch.
+        const wide = lerp(0.025, 0.05, s), most = lerp(0.028, 0.065, s), by = lerp(0.7, 1.15, s), over = lerp(0.012, 0.028, s);
+        const base = frontHalf(v, L, breakY);
+        const cut = (y) => Math.min(most, by * (frontHalf(v, L, y) - base) + over * clamp01((y - breakY) / span));
+        // the gorge: four fifths of the way up the front's edge, or lower, where the lapel has all the room there is
+        // (a lapel's point is where it is widest)
+        let gorgeY = breakY + 0.8 * span;
+        for (let y = breakY + 0.03; y < gorgeY; y += 0.002) if (cut(y) >= armX - frontHalf(v, L, y)) { gorgeY = y; break; }
+        out.collar = {
+          name: 'collar', edge: 'neck', how: 'turned', flare: 0.003, notch: null, room,
+          cap: (q) => L.shoulderX - Math.abs(q.s[0]),
+          width: () => wide,
+          lapel: {
+            edge: 'front', above: breakY, flare: 0.004, gorgeY,
+            width: (q) => cut(q.s[1]),
+            // the two are sewn together for the seam's length out from the fold, then the collar's end leans away
+            seam: Math.min(wide, cut(gorgeY)) * 0.5, lean: 1.2,
+          },
+        };
+      } else {
+        // a shawl: one band, narrow round the neck (the shoulders leave it little room), fullest over the chest
+        // and gone at the break
+        const round = lerp(0.02, 0.035, s), full = lerp(0.035, 0.075, s), up = Math.max(0.03, nk.cutY - breakY);
+        // (a parabola for the fullness, not a sine: every engine gives the same bits)
+        const width = (q) => { const t = clamp01((q.s[1] - breakY) / up); return round * t * t * (3 - 2 * t) + (full - round * 0.5) * 4 * t * (1 - t); };
+        out.collar = {
+          name: 'collar', edge: 'neck', how: 'turned', flare: 0.003, notch: null, room,
+          cap: (q) => L.shoulderX - Math.abs(q.s[0]),
+          width: () => round,
+          lapel: { edge: 'front', above: breakY, flare: 0.004, gorgeY: null, width },
+        };
+      }
     } else {
       const flat = v.collar === 'flat';
       const back = flat ? lerp(0.02, 0.045, s) : lerp(0.025, 0.06, s), point = flat ? lerp(0.015, 0.04, s) : 0;
@@ -157,6 +206,7 @@ function bandsOf(fam, st, v, L, hooded = false) {
 }
 
 const FAR = 1 << 24, NOTCH = 1 << 25; // a band's own cut lines: its free edge, a collar's front gap
+const SEAM = 1 << 26; // and where a collar and its lapel are sewn together
 
 /** The parts a collar and cuffs are built as, in the order a garment has them (after its shell and its skirt). */
 export const BAND_NAMES = Object.freeze(['collar', 'cuff']);
@@ -306,6 +356,7 @@ function between(A, B, t) {
     q.c = [lerp(A.c[0], B.c[0], t), lerp(A.c[1], B.c[1], t), lerp(A.c[2], B.c[2], t)];
     q.cn = [m[0] / k, m[1] / k, m[2] / k];
     q.e = lerp(A.e, B.e, t);
+    if (A.o) q.o = [lerp(A.o[0], B.o[0], t), lerp(A.o[1], B.o[1], t), lerp(A.o[2], B.o[2], t)];
     const w = new Map();
     for (const [i, x] of A.w) w.set(i, (w.get(i) ?? 0) + x * (1 - t));
     for (const [i, x] of B.w) w.set(i, (w.get(i) ?? 0) + x * t);
@@ -317,6 +368,7 @@ function between(A, B, t) {
 // Keep the part of the mesh where f >= 0. Triangles half in are split at the zero crossing; each new vertex is
 // made once per edge, and marked with `bit` (in its `on`): the cut line it lies on. `off`, when given, takes the
 // triangles of the other side, split along the same vertices (a band past the edge is made of them).
+// → the vertices it made ('a_b' → vertex, by the edge each is on)
 function cutAway(mesh, f, bit = 0, off = null) {
   const val = mesh.verts.map((q) => { const x = f(q); return Math.abs(x) < 1e-7 ? 1e-7 : x; });
   const made = new Map();
@@ -370,6 +422,7 @@ function cutAway(mesh, f, bit = 0, off = null) {
     }
   }
   mesh.tris = kept;
+  return made;
 }
 
 const surfaceOf = new WeakMap();
@@ -441,8 +494,8 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
     const q = fromBody(body, i);
     covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
   }
-  // where each vertex is on the body it was cut on (a turned band is measured there)
-  const specP = V.map((q) => q.p);
+  // where each vertex is on the body it was cut on (a turned band is measured there), and the skin's normal there
+  const specP = V.map((q) => q.p), specN = V.map((q) => q.n);
   if (target) {
     // from here on, the target: each vertex where the cut put it on the reshaped body
     for (const q of V) { q.p = q.tp; q.n = q.tn; delete q.tp; delete q.tn; }
@@ -544,7 +597,7 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
   }
 
   clothEdges(V, P, edges, fields, uses);
-  return { V, T, P, trim, edges, covered, fields, uses, specP, o, past };
+  return { V, T, P, trim, edges, covered, fields, uses, specP, specN, o, past };
 }
 
 // How far in from an edge the bake can draw (the widest trim band with stripes past it, a button column): within
@@ -757,6 +810,7 @@ function smoothFree(BV, BT, sh, passes) {
  * when the shell has no such edge.
  */
 function turnBand(sh, band) {
+  if (band.lapel) return turnLapels(sh, band) ?? turnBand(sh, { ...band, lapel: null });
   const { V, T, P, specP, fields, uses, o } = sh;
   const bit = 1 << fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === band.edge);
   const fold = [];
@@ -798,6 +852,200 @@ function turnBand(sh, band) {
   const BP = BV.map((q, i) => [q.c[0] + q.cn[0] * lift[i], q.c[1] + q.cn[1] * lift[i], q.c[2] + q.cn[2] * lift[i]]);
   const free = freeEdge(BV, BT, BP, FAR | NOTCH);
   return { V: BV, T: BT, P: BP, trim: free, edges: { [band.edge]: free }, follow: BV.map((q) => q.w), lift };
+}
+
+// Normals evened out over their neighbours (`beside[i]`: the vertices one edge from i), `passes` times. A lapel is
+// laid along them: at a crease in the cloth (under the bust) the cloth's own normals turn at once, and a band lifted
+// along them folds there.
+const CALM = 12;
+function calmed(N, beside, passes = CALM) {
+  for (let pass = 0; pass < passes; pass++) {
+    N = N.map((n, i) => {
+      const m = [n[0], n[1], n[2]];
+      for (const j of beside[i]) { m[0] += N[j][0]; m[1] += N[j][1]; m[2] += N[j][2]; }
+      const l = Math.hypot(m[0], m[1], m[2]) || 1;
+      return [m[0] / l, m[1] / l, m[2] / l];
+    });
+  }
+  return N;
+}
+// each vertex's neighbours, from the edges in use ('a_b' → how many triangles)
+function besideOf(count, uses) {
+  const beside = Array.from({ length: count }, () => []);
+  for (const key of uses.keys()) { const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1); beside[a].push(b); beside[b].push(a); }
+  return beside;
+}
+
+// the cloth's normal at each of a shell's building vertices, from its triangles
+function clothNormals(V, T, P) {
+  const N = V.map(() => [0, 0, 0]);
+  for (const tri of T) {
+    const [a, b, c] = tri.v;
+    const ux = P[b][0] - P[a][0], uy = P[b][1] - P[a][1], uz = P[b][2] - P[a][2];
+    const vx = P[c][0] - P[a][0], vy = P[c][1] - P[a][1], vz = P[c][2] - P[a][2];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
+  }
+  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  return N;
+}
+
+/**
+ * A collar with lapels (bandsOf, on an outer layer's open front): the band is turned back over the shell along the
+ * neckline and on down the front's edge to the break, as one fold. A shawl is cut at one width that changes along
+ * it. A notched collar is two pieces sewn together: across the fold at the gorge (a point part way up the front's
+ * edge) the cloth below is the lapel and the cloth above, with all that lies round the neck, the collar; each is cut
+ * at its own width; they are sewn for `seam` out from the fold, and from there the collar's end leans away from the
+ * lapel's top edge (by `lean`), which leaves the notch. Each cut is one straight cut after another, so the lapel's
+ * point, the collar's point and the notch's corner are corners. → a shell's shape with `follow` and `lift`, as
+ * turnBand's, or null when the shell has no such two edges.
+ */
+function turnLapels(sh, band) {
+  const { V, T, P, specP, fields, uses, o } = sh, lap = band.lapel;
+  const bitOf = (edge) => { const k = fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === edge); return k < 0 ? 0 : 1 << k; };
+  const nb = bitOf(band.edge), fb = bitOf(lap.edge);
+  const fold = [], front = [];
+  let neck = 0;
+  for (const [key, c] of uses) {
+    if (c !== 1) continue;
+    const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1);
+    const both = (V[a].on || 0) & (V[b].on || 0);
+    // (the front's edge from the break up, with the stretch of it the break is on: a lapel tapers to the break itself)
+    if (both & nb) { fold.push(a, b); neck++; } else if ((both & fb) && (specP[a][1] > lap.above || specP[b][1] > lap.above)) { fold.push(a, b); front.push(a, b); }
+  }
+  if (!neck || !front.length) return null;
+  // Its widths are measured on a stand-in for the cloth that is the same whatever body the shell is then laid on: the
+  // skin of the body it was cut on, pushed off by as much as the cloth stands off at its own edge, and relaxed as
+  // growShell relaxes the cloth. Three measures were tried. On the skin itself a width came out nearly twice as wide
+  // on the cloth, a coat standing centimetres off it. On the cloth as growShell first pushes it (further off the
+  // skin the further from an edge, so a loose coat's front is a slope up from its edge) a lapel 41 mm wide along
+  // that slope was 20 mm wide seen from the front.
+  const off = o.clear + o.thick + o.ease * ease(0, 0.05, 0.02);
+  const pushed = (d) => V.map((q, i) => { const s = specP[i], n = sh.specN[i], x = d(i); return [s[0] + n[0] * x, s[1] + n[1] * x, s[2] + n[2] * x]; });
+  const beside = besideOf(V.length, uses), rim = V.map(() => []);
+  for (const [key, c] of uses) if (c === 1) { const cut = key.indexOf('_'), a = +key.slice(0, cut), b = +key.slice(cut + 1); rim[a].push(b); rim[b].push(a); }
+  const relaxed = (R) => {
+    for (let pass = 0; pass < o.passes; pass++) for (const factor of [0.5, -0.53]) {
+      R = R.map((p, i) => {
+        const list = rim[i].length ? rim[i] : beside[i];
+        if (!list.length) return p;
+        let x = 0, y = 0, z = 0;
+        for (const j of list) { x += R[j][0]; y += R[j][1]; z += R[j][2]; }
+        const k = factor / list.length;
+        return [p[0] + (x * k - p[0] * factor), p[1] + (y * k - p[1] * factor), p[2] + (z * k - p[2] * factor)];
+      });
+    }
+    return R;
+  };
+  const R = relaxed(pushed(() => off));
+  // and where the cloth itself is, near enough, on that body: pushed as far as growShell pushes it (the sleeves' own
+  // fullness apart). The room a place has, inside the armhole's line, is read there.
+  const full = relaxed(pushed((i) => o.clear + o.thick + o.ease * ease(0, 0.05, sh.trim[i] + 0.02)));
+  const REACH = 0.16, from = nearSegments(R, fold, REACH);
+  const N = calmed(clothNormals(V, T, P), beside);
+  const verts = V.map((q, i) => ({ p: q.p, n: q.n, skin: q.skin, r: q.r, s: specP[i], o: full[i], c: P[i], cn: N[i], e: Math.sqrt(from[i]), w: [[i, 1]] }));
+  const all = { verts, tris: T.map((t) => ({ v: t.v.slice(), uv: t.uv.slice() })) };
+  // a width, held to the room a place has (band.room): one cut with a rounded corner where the two meet
+  // Where the fold itself has no room (a front open as wide as the neckline runs up beside the armhole) the band
+  // is still a strip along it, so it stays one piece.
+  const ROUND = 0.008, LEAST = 0.012;
+  const within = (width) => (q) => {
+    const w = width(q), a = w - q.e;
+    if (!band.room) return a;
+    const b = band.room(q), h = clamp01(0.5 + 0.5 * (b - a) / ROUND);
+    return Math.max(lerp(b, a, h) - ROUND * h * (1 - h), Math.min(w, LEAST) - q.e);
+  };
+  let pieces;
+  if (lap.gorgeY == null) {
+    cutAway(all, within(lap.width), FAR);
+    pieces = [[all, lap]];
+  } else {
+    // The gorge on each side: the place on the front's edge that far up it from the break, and the edge's line there.
+    // Both are taken where the cloth is (the stand-in for it), not on the skin: a coat's cloth lies centimetres off
+    // the skin over the chest and slides along it differently on the body's two sides (its triangles are not
+    // mirrored), so a line straight on the skin put one side's notch 5 mm higher than the other's.
+    const frame = [-1, 1].map((sx) => {
+      const pts = [];
+      for (const i of new Set(front)) if (Math.sign(specP[i][0] || 1) === sx) pts.push([specP[i][1], full[i]]);
+      if (pts.length < 2) return null;
+      pts.sort((a, b) => a[0] - b[0]);
+      const y0 = pts[0][0], y1 = pts[pts.length - 1][0], y = Math.min(Math.max(lap.gorgeY, y0), y1);
+      const at = (h) => { let k = 1; while (k < pts.length - 1 && pts[k][0] < h) k++; const a = pts[k - 1], b = pts[k], t = clamp01((h - a[0]) / (b[0] - a[0] || 1)); return [lerp(a[1][0], b[1][0], t), lerp(a[1][1], b[1][1], t), lerp(a[1][2], b[1][2], t)]; };
+      const G = at(y), lo = at(Math.max(y0, y - 0.025)), hi = at(Math.min(y1, y + 0.025));
+      const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], l = Math.hypot(d[0], d[1], d[2]) || 1;
+      return { G, t: [d[0] / l, d[1] / l, d[2] / l] };
+    });
+    if (!frame[0] || !frame[1]) return null;
+    // one frame for both sides, mirrored
+    {
+      const [l, r] = frame, G = [(r.G[0] - l.G[0]) / 2, (r.G[1] + l.G[1]) / 2, (r.G[2] + l.G[2]) / 2];
+      const t = [(r.t[0] - l.t[0]) / 2, (r.t[1] + l.t[1]) / 2, (r.t[2] + l.t[2]) / 2], n = Math.hypot(t[0], t[1], t[2]) || 1;
+      frame[1] = { G, t: [t[0] / n, t[1] / n, t[2] / n] };
+      frame[0] = { G: [-G[0], G[1], G[2]], t: [-t[0] / n, t[1] / n, t[2] / n] };
+    }
+    // how far up the fold's line from the gorge a place is, on its own side of the body
+    const up = (q) => { const f = frame[q.s[0] < 0 ? 0 : 1]; return (q.o[0] - f.G[0]) * f.t[0] + (q.o[1] - f.G[1]) * f.t[1] + (q.o[2] - f.G[2]) * f.t[2]; };
+    const lapel = { verts, tris: [] }, collar = all;
+    cutAway(collar, up, SEAM, lapel.tris);
+    cutAway(lapel, within(lap.width), FAR);
+    cutAway(collar, within(band.width), FAR);
+    cutAway(collar, (q) => up(q) - lap.lean * (q.e - lap.seam), NOTCH);
+    if (!lapel.tris.length || !collar.tris.length) return null;
+    // where one side was cut on the seam, the other side's edge there gets that vertex too, so the two still share
+    // every edge they both have
+    const onSeam = (i) => (verts[i].on || 0) & SEAM;
+    const splitAt = (mesh, x) => {
+      const X = verts[x].s;
+      for (let k = 0; k < mesh.tris.length; k++) {
+        const tri = mesh.tris[k];
+        for (let e = 0; e < 3; e++) {
+          const e1 = (e + 1) % 3, a = tri.v[e], b = tri.v[e1];
+          if (a === x || b === x || !onSeam(a) || !onSeam(b)) continue;
+          const A = verts[a].s, B = verts[b].s;
+          const ab = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), ax = Math.hypot(X[0] - A[0], X[1] - A[1], X[2] - A[2]), xb = Math.hypot(B[0] - X[0], B[1] - X[1], B[2] - X[2]);
+          if (ax < 1e-7 || xb < 1e-7 || ax + xb - ab > 1e-7) continue;
+          const t = ax / ab, uvX = [lerp(tri.uv[e][0], tri.uv[e1][0], t), lerp(tri.uv[e][1], tri.uv[e1][1], t)];
+          const one = { v: tri.v.slice(), uv: tri.uv.slice() }, two = { v: tri.v.slice(), uv: tri.uv.slice() };
+          one.v[e1] = x; one.uv[e1] = uvX;
+          two.v[e] = x; two.uv[e] = uvX;
+          mesh.tris.splice(k, 1, one, two);
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const [mine, other] of [[lapel, collar], [collar, lapel]]) {
+      const cutOn = new Set();
+      for (const tri of mine.tris) for (const i of tri.v) if (onSeam(i) && ((verts[i].on || 0) & (FAR | NOTCH))) cutOn.add(i);
+      for (const x of cutOn) splitAt(other, x);
+    }
+    pieces = [[collar, band], [lapel, lap]];
+  }
+  // one mesh; the piece a vertex is in says how wide it is cut there (on the seam, the lapel's)
+  const widthOf = new Map();
+  for (const [piece, by] of pieces) for (const tri of piece.tris) for (const i of tri.v) widthOf.set(verts[i], by);
+  const mesh = { verts, tris: pieces.flatMap(([piece]) => piece.tris) };
+  if (!mesh.tris.length) return null;
+  const { V: BV, T: BT } = compact(mesh);
+  // the seam past where the two are sewn is each one's own free edge
+  const top = topology(BV.length, BT);
+  for (let k = 0; k < top.open.length; k += 2) {
+    const a = top.open[k], b = top.open[k + 1];
+    if ((BV[a].on || 0) & (BV[b].on || 0) & SEAM) { BV[a].on |= NOTCH; BV[b].on |= NOTCH; }
+  }
+  smoothFree(BV, BT, { V, P, N, specP, from }, 8);
+  // off the cloth as any turned band is, but a coat's cloth is thick and a lapel lies flat on it
+  const gap = Math.min(o.thick, 0.004) + 0.0015, hair = 0.0008;
+  // A lapel starts flat on the cloth at the break and rises off it over its first centimetres: the break is at the
+  // crease under the bust, where a band lifted along the cloth's normals crosses itself (a tooth in its edge on
+  // Spec; on a body with a fuller bust its edge went 4 to 7 mm under the cloth).
+  const lift = BV.map((q) => {
+    const by = widthOf.get(q), w = Math.max(1e-4, by.width(q)), rise = ease(0.005, 0.04, q.s[1] - lap.above);
+    return hair + rise * ((gap - hair) * ease(0, 0.012, q.e) + by.flare * clamp01(w / 0.02) * clamp01(q.e / w) ** 1.5);
+  });
+  const BP = BV.map((q, i) => [q.c[0] + q.cn[0] * lift[i], q.c[1] + q.cn[1] * lift[i], q.c[2] + q.cn[2] * lift[i]]);
+  const free = freeEdge(BV, BT, BP, FAR | NOTCH);
+  return { V: BV, T: BT, P: BP, trim: free, edges: { [band.edge]: free }, follow: BV.map((q) => q.w), lift, calm: true };
 }
 
 // ---- the lathe --------------------------------------------------------------------------------------------------
@@ -1599,9 +1847,16 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
         }
       } else if (N) {
         const q = [0, 0, 0], n = [0, 0, 0];
+        // a collar with lapels was lifted along normals evened out (turnLapels), and is again
+        let M = N;
+        if (grown.calm) {
+          const even = calmed(Array.from({ length: sh.V.length }, (_, k) => { const l = Math.hypot(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]) || 1; return [N[k * 3] / l, N[k * 3 + 1] / l, N[k * 3 + 2] / l]; }), besideOf(sh.V.length, sh.uses));
+          M = new Float64Array(sh.V.length * 3);
+          for (let k = 0; k < even.length; k++) { M[k * 3] = even[k][0]; M[k * 3 + 1] = even[k][1]; M[k * 3 + 2] = even[k][2]; }
+        }
         for (let i = 0; i < part.count; i++) {
           q[0] = q[1] = q[2] = n[0] = n[1] = n[2] = 0;
-          for (const [k, share] of grown.follow[from[i]]) for (let c = 0; c < 3; c++) { q[c] += S[first[k] * 3 + c] * share; n[c] += N[k * 3 + c] * share; }
+          for (const [k, share] of grown.follow[from[i]]) for (let c = 0; c < 3; c++) { q[c] += S[first[k] * 3 + c] * share; n[c] += M[k * 3 + c] * share; }
           const l = grown.lift[from[i]] / (Math.hypot(n[0], n[1], n[2]) || 1);
           for (let c = 0; c < 3; c++) P[i * 3 + c] = q[c] + n[c] * l;
         }
