@@ -236,8 +236,14 @@ test('a face reshaped afterwards is not followed: most edits leave the lenses cl
     ['a larger nose', [['face.shapes.noseSize', 1], ['face.shapes.noseTipZ', 1]], false], ['surprised eyes', [['face.morphs.EYE_Surprised', 1]], false],
     ['a deeper head', [['face.shapes.headDepth', 1]], true], ['the blank egg', [['face.headShape', 'egg']], true],
   ];
+  const base = face().points;
   for (const [name, sets, through] of CASES) {
     const F = edited(sets), a = inFront(near, F.points), b = inFront(far, F.points), c = clear(near, F.skin);
+    // (the edit was made: the face is not the one it was)
+    let moved = 0;
+    assert.equal(F.points.length, base.length, name);
+    for (let i = 0; i < base.length; i += 3) moved = Math.max(moved, Math.hypot(F.points[i] - base[i], F.points[i + 1] - base[i + 1], F.points[i + 2] - base[i + 2]));
+    assert.ok(moved > 0.002, `${name}: the face moved ${mm(moved)} mm`);
     assert.equal(a > 0, through, `${name}: the face is ${mm(-a)} mm behind the lenses`);
     // 15 mm off the face clears every one of them
     assert.ok(b < -0.002, `${name}, far off: ${mm(-b)} mm`);
