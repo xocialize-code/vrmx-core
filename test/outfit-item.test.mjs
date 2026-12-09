@@ -13,7 +13,7 @@ import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
 import { ITEM_TYPE_OF } from '../src/outfit/families.js';
 import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, liningColours, hasLining, OUTFIT_EXTENSION, BAKED_SHADE } from '../src/outfit/item.js';
-import { needsBake, bakePart, encodePng } from '../src/outfit/bake.js';
+import { needsBake, partLooks, bakePart, encodePng } from '../src/outfit/bake.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
@@ -60,7 +60,8 @@ test('every preset is an item that checks clean, with a model that is the garmen
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
     assert.equal(m.type, ITEM_TYPE_OF[p.family].type, id);
-    assert.equal(m.kind, p.family === 'headwear' || p.family === 'tail' ? 'pin' : 'worn', id);
+    assert.equal(m.kind, ITEM_TYPE_OF[p.family].kind === 'pin' ? 'pin' : 'worn', id);
+    assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((f) => ITEM_TYPE_OF[f].kind === 'pin'), ['headwear', 'eyewear', 'tail']);
     if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');
     const glb = item.entries.get('model.glb');
     const { json } = parseGlb(glb);
@@ -88,7 +89,9 @@ test('every preset is an item that checks clean, with a model that is the garmen
     } else {
       assert.ok(json.materials.every((m) => m.doubleSided), id);
     }
-    if (!needsBake(recipe.look)) {
+    // (each part by its own look, as the item is made: glasses with lenses are painted whatever the trim's width)
+    const looks = partLooks(recipe.look, built.parts);
+    if (!looks.some((l) => needsBake(l))) {
       // a flat look: one material in lookColours' colours (what a designer's preview draws with), no texture
       const mat = json.materials[cloth[0].material];
       assert.ok(!(json.images || []).length && json.materials.length === 1 + (lined ? 1 : 0), id);
@@ -106,7 +109,7 @@ test('every preset is an item that checks clean, with a model that is the garmen
         assert.equal(mt.shadeMultiplyTexture.index, ti, id);
         assert.deepEqual([mat.pbrMetallicRoughness.baseColorFactor, mt.shadeColorFactor, mt.shadingToonyFactor], [[1, 1, 1, 1], [...BAKED_SHADE], c.toony], id);
         const img = json.images[json.textures[ti].source], bv = json.bufferViews[img.bufferView];
-        const b = bakePart(built.parts[k], recipe.look);
+        const b = bakePart(built.parts[k], looks[k]);
         assert.deepEqual(glbBin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), encodePng(b.width, b.height, b.rgb), `${id} part ${k}`);
       });
     }

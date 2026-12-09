@@ -265,8 +265,11 @@ export function partLooks(look, parts) {
   if (parts.some((p) => p.name === 'shell' && p.edges?.front)) off.push('neck');
   const under = has('petticoat') ? [...off, 'hem'] : off;
   return parts.map((p) => {
-    const pin = p.name === 'hat' || p.name === 'tail';
+    const pin = p.name === 'hat' || p.name === 'tail' || p.name === 'glasses';
     let own = partLook(look, p.name, taken, p.frame, pin ? EDGES : p.name === 'petticoat' ? off : under, pin ? EDGES : off);
+    // glasses: the lenses are the painted place, in the trim colour, when they have lenses and whatever the trim's
+    // width; frames alone have none
+    if (own && p.name === 'glasses') own = { ...own, trimWidth: p.lens ? Math.max(own.trimWidth ?? 0, 0.001) : 0 };
     if (!own || !p.edges) return own;
     if (own.lace?.at?.length) {
       const at = own.lace.at.filter((name) => p.edges[name]);

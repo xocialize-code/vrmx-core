@@ -21,7 +21,7 @@ import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
-import { earsOf, tailOf } from './pins.js';
+import { earsOf, tailOf, glassesOf } from './pins.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -2001,6 +2001,11 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     const ears = st === 'catEars' ? 'cat' : st === 'rabbitEars' ? 'rabbit' : null;
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
     parts.push(lathePart(body, ears ? earsOf(body, v, ears) : make(body, v), 'hat'));
+  } else if (fam === 'eyewear') {
+    const part = lathePart(body, glassesOf(body, v, st), 'glasses');
+    // (its lenses are painted whatever the trim's width: ./bake.js partLooks)
+    if (v.lens === 'solid') part.lens = true;
+    parts.push(part);
   } else if (fam === 'tail') {
     // from the skin of the back where the spine ends: the top of the seat's cleft, most of the way up from the hips'
     // joint to the spine's first (a tail goes on from the spine); and the spine's own line there, read off the back

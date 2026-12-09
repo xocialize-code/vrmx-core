@@ -21,7 +21,7 @@ const TRUTH = JSON.parse(readFileSync(new URL('./data/outfit-step2-truth.json', 
 const codes = (f) => f.map((x) => x.code).sort();
 
 test('every family has a default style, and every style uses only known values', () => {
-  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear', 'neckwear', 'tail', 'wrap']);
+  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear', 'neckwear', 'eyewear', 'tail', 'wrap']);
   for (const [name, f] of Object.entries(FAMILIES)) {
     assert.ok(f.styles[f.style], `${name}'s default style`);
     for (const s of Object.values(f.styles)) for (const k of s.fields) assert.ok(FIELDS[k], `${name}: ${k}`);
@@ -41,7 +41,7 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
 test('all the presets make recipes that check clean, and the schema alone agrees', () => {
   // the first generator's 21, and the accessories since: a choker and four bands, a tie and two bows, two pairs of
   // ears and three tails
-  assert.equal(PRESET_IDS.length, 34);
+  assert.equal(PRESET_IDS.length, 37);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);

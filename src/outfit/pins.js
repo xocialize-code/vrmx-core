@@ -2,8 +2,8 @@
 // glasses on the head. Our own shapes. Each moves as one with its bone: every vertex has that bone's weight alone,
 // and the item is written under the bone's node (./item.js).
 //
-// What comes back is what build.js lathePart takes (./sheets.js). Ears and tails have one painted place each, in the
-// trim colour when a trim width is asked: an ear's inside, a fox tail's tip.
+// What comes back is what build.js lathePart takes (./sheets.js). Each has one painted place, in the trim colour:
+// an ear's inside and a fox tail's tip when a trim width is asked, the lenses of glasses that have them always.
 
 import { sheets } from './sheets.js';
 
@@ -148,5 +148,87 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null 
     mesh.tube(path.slice(0, cut + 1), (s) => radius((s * cut) / n), { around: 10, skin });
     mesh.tube(path.slice(cut), (s) => radius((cut + s * (n - cut)) / n), { around: 10, skin, trim: () => 0 });
   }
+  return mesh.done();
+}
+
+/**
+ * Glasses on the head: two rims round the eyes, a bridge over the nose between them, and an arm from each rim's
+ * outer side back along the head to the ear, where it ends in the ear's root. Sized by the face they are made on:
+ * the eyes of this body are wide, half the face's half width from its middle, so each lens is too.
+ * kind: 'round' (an ellipse) or 'square' (a rectangle with round corners).
+ * v.length: how wide a lens is (0.54 to 0.72 of the face's half width at the temples: 4.8 to 6.5 cm on Spec);
+ * v.flare: how tall it is for its width (0.6 to 1); v.thickness: how thick the rims are (2 to 4.8 mm across);
+ * v.rise: how high they sit (8 mm under the eyes' middle to 8 mm over it);
+ * v.fit: how far they stand off the face (3 to 15 mm between the rims and whatever is furthest forward behind them);
+ * v.lens: 'none' (frames alone) or 'solid' (a flat lens in each rim, in the trim colour whatever the trim's width
+ * (./bake.js partLooks): not see-through, since an item's material is not).
+ * The two lenses lie in planes turned back at their outer sides as the face is, and stand clear of whatever of the
+ * face, the lashes and the brows is behind them: of the face they are made on (a pin follows its bone alone, so a
+ * face reshaped afterwards is not followed).
+ */
+export function glassesOf(body, v, kind) {
+  const head = headOf(body), H = body.headPoints, skin = [[head.bone, 1]];
+  const mesh = sheets({ named: false, weld: true });
+  const W = head.reach([1, 0], head.hi[2] - 0.05, 0.012);
+  const cx = 0.5 * W, cy = head.eyeY - 0.005 + lerp(-0.008, 0.008, v.rise ?? 0.5);
+  const hw = W * lerp(0.27, 0.36, v.length), hh = hw * lerp(0.6, 1, v.flare);
+  const r = lerp(0.001, 0.0024, v.thickness), n = kind === 'square' ? 4.5 : 2;
+  // the outline, round the lens from its outer side up over its top: [across, up] from its middle
+  const outline = (t, scale = 1) => {
+    const a = 2 * Math.PI * t, c = Math.cos(a), s = Math.sin(a);
+    return [scale * hw * Math.sign(c) * Math.abs(c) ** (2 / n), scale * hh * Math.sign(s) * Math.abs(s) ** (2 / n)];
+  };
+  // how far across the outline is at a height (a share of its half height): where the bridge and the arms leave it
+  const acrossAt = (up) => hw * (1 - Math.abs(up) ** n) ** (1 / n);
+
+  // the lens's plane: turned back at its outer side by eight tenths of the face's own slope there (22° at most),
+  // and its stand-off, and the rim's half thickness, in front of everything behind the lens and 4 mm round it
+  let zin = -Infinity, zout = -Infinity;
+  const behind = [];
+  for (let i = 0; i < H.length; i += 3) {
+    const u = Math.abs(H[i]) - cx, w = H[i + 1] - cy;
+    if (Math.abs(u) > hw + 0.004 || Math.abs(w) > hh + 0.004 || H[i + 2] < head.c[2]) continue;
+    behind.push(u, H[i + 2]);
+    if (u < 0) zin = Math.max(zin, H[i + 2]); else zout = Math.max(zout, H[i + 2]);
+  }
+  if (!behind.length) { zin = zout = head.hi[2]; behind.push(0, head.hi[2]); }
+  const tilt = Math.min(22 * DEG, Math.max(0, Math.atan2(zin - zout, hw) * 0.8)), tan = Math.tan(tilt);
+  let z0 = -Infinity;
+  for (let i = 0; i < behind.length; i += 2) z0 = Math.max(z0, behind[i + 1] + tan * behind[i]);
+  z0 += lerp(0.003, 0.015, v.fit ?? 1 / 6) + r;
+  // a point of one lens's plane: `across` from its middle toward its outer side, `up`, on side s (1: the wearer's left)
+  const at = (s, across, up) => [s * (cx + across * Math.cos(tilt)), cy + up, z0 - across * Math.sin(tilt)];
+
+  const N = 28;
+  for (const s of [1, -1]) {
+    const face = [s * Math.sin(tilt), 0, Math.cos(tilt)];
+    const rim = [];
+    for (let k = 0; k <= N; k++) { const [a, b] = outline(k / N); rim.push(at(s, a, b)); }
+    mesh.tube(rim, r, { around: 6, side: face, skin, closed: true });
+    if (v.lens === 'solid') {
+      const rows = [1, 0.5, 0.01].map((scale) => Array.from({ length: N + 1 }, (_, k) => { const [a, b] = outline(k / N, scale); return { p: at(s, a, b), skin, trim: 0, st: [hw + a, hh + b] }; }));
+      mesh.grid(rows, 2 * hw, 2 * hh, face);
+    }
+    // the arm: from the rim's outer side, out to the head's side at its widest between there and the ear, and
+    // straight back to the ear's root; a blade, taller than it is thick
+    const yh = 0.45 * hh, from = at(s, acrossAt(0.45) + r, yh);
+    const sideAt = (z) => { let m = 0; for (let i = 0; i < H.length; i += 3) if (Math.abs(H[i + 1] - (cy + yh)) < 0.01 && Math.abs(H[i + 2] - z) < 0.008 && Math.abs(H[i]) > m) m = Math.abs(H[i]); return m; };
+    // the ear: the head's widest place at this height in its back half, and going forward from there, where its
+    // side has come 12 mm back in: the ear's root (no ear found: over the head's joint)
+    let ear = body.joints.head?.[2] ?? head.c[2], most = 0, mostAt = null;
+    for (let z = head.lo[2] + 0.03; z <= head.c[2] + 0.03; z += 0.0025) { const w = sideAt(z); if (w > most) { most = w; mostAt = z; } }
+    if (mostAt != null) for (let z = mostAt; z <= head.c[2] + 0.05; z += 0.0025) if (sideAt(z) < most - 0.012) { ear = z - 0.0025; break; }
+    let widest = 0;
+    for (let z = ear + 0.012; z < from[2]; z += 0.006) widest = Math.max(widest, sideAt(z));
+    const out = Math.max(widest, Math.abs(from[0])) + 0.004;
+    const hinge = [s * out, cy + yh, from[2] - Math.max(0.006, (out - Math.abs(from[0])) * 0.9)];
+    const end = [s * (sideAt(ear + 0.015) + 0.002), cy + yh - 0.004, ear - 0.006];
+    const arm = [from, hinge, [lerp(hinge[0], end[0], 0.5), lerp(hinge[1], end[1], 0.5), lerp(hinge[2], end[2], 0.5)], end];
+    mesh.tube(arm, r * 0.9, { around: 6, side: [0, 1, 0], skin, squash: [1.6, 0.7] });
+  }
+  // the bridge: from one rim's inner side to the other's, a little above their middles, arched up and forward
+  const yb = 0.3 * hh, inner = acrossAt(0.3) + r * 0.5, a = at(1, -inner, yb), b = at(-1, -inner, yb), bridge = [];
+  for (let k = 0; k <= 6; k++) { const t = k / 6, arch = Math.sin(Math.PI * t); bridge.push([lerp(a[0], b[0], t), a[1] + 0.003 * arch, a[2] + 0.002 * arch]); }
+  mesh.tube(bridge, r, { around: 6, side: [0, 1, 0], skin });
   return mesh.done();
 }
