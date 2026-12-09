@@ -16,7 +16,7 @@
 
 import { makeSurface, nearest } from '../fit/geom.js';
 import { invert } from '../math.js';
-import { FAMILIES, FIELDS } from './families.js';
+import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner } from './clear.js';
@@ -125,7 +125,7 @@ function bandsOf(fam, st, v, L, hooded = false) {
       // up the neck to a level, a little lower at the front, never into the chin
       const topY = Math.min(nk.cutY + lerp(0.02, 0.055, s), L.neckBaseY + 0.05);
       if (topY - nk.cutY > 0.008) out.collar = { name: 'collar', edge: 'neck', how: 'past', far: (q) => topY - 0.006 * ease(L.neckZ - 0.02, L.neckZ + 0.04, q.p[2]) - q.p[1], snug: 1 };
-    } else if (fam === 'outer' && v.open > 0.02) {
+    } else if (opensFront(fam, v)) {
       // on an open front the collar runs on down the front's edge as lapels, as far as where the opening starts to
       // widen (detailFrame's lapelY, where a painted closure's buttons start)
       const flat = v.collar === 'flat', breakY = L.underbustY;
@@ -244,7 +244,7 @@ function outline(fam, st, v, L) {
       const endX = sleeveEndX(fam, st, v, L);
       out.push({ hem: true, edge: 'cuff', f: (q) => endX - Math.abs(q.p[0]) * onArm(q) });
     }
-    if (fam === 'outer' && v.open > 0.02) {
+    if (opensFront(fam, v)) {
       out.push({
         hem: true, edge: 'front',
         // on the body's front. Over the top of the shoulders that reaches back to the neck's own middle, so the cut

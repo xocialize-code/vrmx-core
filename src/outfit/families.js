@@ -189,6 +189,20 @@ export const DETAILS_OF = Object.freeze({
 /** The painted details a family takes, [] for none. */
 export const detailsOf = (family) => DETAILS_OF[family] ?? [];
 
+/** Whether a garment's front is open: a jacket or a robe whose `open` value is over 0.02 (under it the front is shut). */
+export const opensFront = (family, values = {}) => family === 'outer' && (values.open ?? 0) > 0.02;
+
+/**
+ * What a jacket's or a robe's collar is on an open front, where it runs on down the front's edge: 'notched' (a flat
+ * one: a collar and two lapels with a notch between them) or 'shawl' (a round one: one band from the neck down to
+ * where the front closes). null for any other collar: none, a stand collar, or one on a shut front or on another
+ * garment, which is a top's collar.
+ */
+export function lapelsOf(family, values = {}) {
+  if (!opensFront(family, values)) return null;
+  return values.collar === 'flat' ? 'notched' : values.collar === 'round' ? 'shawl' : null;
+}
+
 /**
  * The edges a garment has, in EDGES' order: where its trim and its stripes can go. A jacket has a `front` edge only
  * when it is open (its `open` value over 0.02); an armhole counts as a `cuff`.
@@ -198,7 +212,7 @@ export function edgesOf(family, style, values = {}) {
     case 'top': return ['neck', 'cuff', 'hem'];
     case 'outer':
       if (style === 'robe') return ['neck', 'cuff', 'front', 'waist', 'hem'];
-      return (values.open ?? 0) > 0.02 ? ['neck', 'cuff', 'front', 'hem'] : ['neck', 'cuff', 'hem'];
+      return opensFront(family, values) ? ['neck', 'cuff', 'front', 'hem'] : ['neck', 'cuff', 'hem'];
     case 'dress': return ['neck', 'cuff', 'waist', 'hem'];
     case 'apron': return ['neck', 'waist', 'side', 'hem'];
     case 'skirt': case 'legs': return ['waist', 'hem'];

@@ -12,7 +12,7 @@ import { Validator } from '@cfworker/json-schema';
 import {
   FIELDS, fieldsOf, RECIPE_SCHEMA, newRecipe, checkRecipe, outfitBody, makeGarment, buildValues, buildOutfit,
   partLooks, needsBake, bakePart, encodePng, outfitItem, outfitItems, recipeOfItem, rebuildFromDocument,
-  OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION,
+  OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION, opensFront, lapelsOf,
 } from '../src/outfit/index.js';
 import { parseGlb, readAccessor } from '../src/index.js';
 import { addItem, putOn, wornPieces, mergeWorn } from '../src/closet/index.js';
@@ -304,6 +304,15 @@ test('a closed front has no lapels: the collar is a shirt\'s; a stand collar on 
     // stand up to 16 mm off the cloth)
     assert.ok(shut.reach < 0.15 && shut.max < 0.017, `${collar}: closed, to the side ${mm(shut.reach)}, off the cloth ${mm(shut.max)}`);
     assert.ok(open.low < L.underbustY + 0.01, `${collar}: open, to ${mm(open.low)} (the break is at ${mm(L.underbustY)})`);
+  }
+  // lapelsOf says which a collar is, by the rule the builder goes by: lapels come down to the break, a top's collar
+  // stays up round the neck
+  assert.deepEqual([opensFront('outer', { open: 0.02 }), opensFront('outer', { open: 0.03 }), opensFront('top', { open: 0.5 }), opensFront('outer')], [false, true, false, false]);
+  assert.deepEqual([lapelsOf('outer', { open: 0.6, collar: 'flat' }), lapelsOf('outer', { open: 0.6, collar: 'round' }), lapelsOf('outer', { open: 0.6, collar: 'stand' }), lapelsOf('outer', { open: 0.6 }), lapelsOf('outer', { open: 0, collar: 'flat' }), lapelsOf('top', { collar: 'flat' })],
+    ['notched', 'shawl', null, null, null, null]);
+  for (const id of ['jacket', 'robe']) for (const collar of ['flat', 'round']) for (const open of [0, 0.02, 0.03, 0.3]) {
+    const g = built(id, { collar, open }), low = shape(g).low;
+    assert.equal(low < L.underbustY + 0.02, !!lapelsOf(g.recipe?.family ?? 'outer', { collar, open }), `${id} ${collar} open ${open}: down to ${mm(low)}`);
   }
   // a stand collar is the strip of skin above the neckline. On a front open wide the neckline is the back of the
   // neck only, and so is the collar: a known limit
