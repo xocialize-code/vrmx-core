@@ -494,6 +494,12 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
     const q = fromBody(body, i);
     covered[i] = fields.every((f) => f.trimOnly || f.f(q) > 0.02) ? 1 : 0;
   }
+  // which of the shell's vertices each of the body's became (-1: cut away), for the skin that shows through lace
+  const of = new Int32Array(body.count).fill(-1);
+  for (let i = 0; i < body.count; i++) {
+    const id = seen.get(body.weldOf[i]), k = id === undefined ? undefined : used.get(id);
+    if (k !== undefined) of[i] = k;
+  }
   // where each vertex is on the body it was cut on (a turned band is measured there), and the skin's normal there
   const specP = V.map((q) => q.p), specN = V.map((q) => q.n);
   if (target) {
@@ -597,7 +603,7 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
   }
 
   clothEdges(V, P, edges, fields, uses);
-  return { V, T, P, trim, edges, covered, fields, uses, specP, specN, o, past };
+  return { V, T, P, trim, edges, covered, of, fields, uses, specP, specN, o, past };
 }
 
 // How far in from an edge the bake can draw (the widest trim band with stripes past it, a button column): within
@@ -1732,8 +1738,9 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * Float32Array }: the same distance from each edge the part has, families.js EDGES), frame (where its painted details
  * go, detailFrame), restPosition, restNormal (the skin a shell vertex was grown from; a lathe's own place), restCloth
  * (the cloth's own place at rest, in the body's space, before it is cleared over what is under it), index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
- * lathe-only garments), landmarks, cloth (its thickness value), cleared ({ moved, most }: how it was pushed out over
- * `inner`) }
+ * lathe-only garments), skinOf (Int32Array over the body's vertices: the shell's vertex each one became, -1 where it
+ * became none; null with covered), landmarks, cloth (its thickness value), cleared ({ moved, most }: how it was pushed
+ * out over `inner`) }
  * opts.inner: the garments worn under it, as built ([makeGarment's results], ./layers.js wornOver says which): it is
  * pushed out to clear their cloth (./clear.js).
  * opts.on: another body to build it on, the same mesh reshaped (./body.js shapedOutfitBody): the garment is cut where
@@ -1798,8 +1805,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     const strips = {
       // a frill leans out from the hem and is gathered from just under it; the hem's edge is then the frill's
       frill: frill && { depth: frill, folds, kick: 0.3, wave: lerp(0.007, 0.011, v.frill), from: 0, to: 0.3, inset: 0.001, edge: 'hem' },
-      // a petticoat hangs straight on, behind the cloth and behind a frill, its folds between the frill's
-      petticoat: show && { depth: frill + show, folds, kick: 0.04, wave: 0.004, from: 0.3, to: 1, inset: 0.003, stay: true, turn: -1 },
+      // a petticoat hangs straight on, behind the cloth and behind a frill, its folds between the frill's. It knows
+      // its distance from its own lower edge, for a lace edge there (./bake.js); trim and stripes never go on it
+      petticoat: show && { depth: frill + show, folds, kick: 0.04, wave: 0.004, from: 0.3, to: 1, inset: 0.003, stay: true, turn: -1, edge: 'hem' },
     };
     for (const name of HANG_NAMES) {
       if (!strips[name]) continue;
@@ -1922,5 +1930,14 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   for (const h of hung) bandFrame.set(h.part, BAND_FRAME);
   if (hood) bandFrame.set(hood.part, BAND_FRAME);
   for (const p of parts) p.frame = bandFrame.get(p) ?? frame;
-  return { parts, covered, landmarks: L, cloth: v.thickness, cleared };
+  // the shell's vertex each of the body's became (-1: none), for the skin that shows through a lace edge
+  // (./bake.js coveredWith)
+  let skinOf = null;
+  if (shell && sh.covered) {
+    const first = new Int32Array(sh.V.length).fill(-1), from = madeFrom.get(shell);
+    for (let j = 0; j < from.length; j++) if (first[from[j]] < 0) first[from[j]] = j;
+    skinOf = new Int32Array(body.count);
+    for (let i = 0; i < body.count; i++) skinOf[i] = sh.of[i] < 0 ? -1 : first[sh.of[i]];
+  }
+  return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared };
 }

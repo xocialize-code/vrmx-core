@@ -171,6 +171,13 @@ export const CLOSURES = Object.freeze(['buttons', 'double', 'zip', 'lacing']);
 /** How many stripes can run along an edge. */
 export const STRIPES_MAX = 3;
 
+/**
+ * A lace edge's width, in metres: the outer band of the cloth along an edge, painted as lace with its holes cut out
+ * (./bake.js). Its eyelets are 0.28 of the width across: at the narrowest that is 3.4 mm, under three texels of a
+ * part's texture, and narrower they close up.
+ */
+export const LACE_WIDTH = Object.freeze({ min: 0.012, max: 0.03, default: 0.02 });
+
 /** A belt's width, in metres. */
 export const BELT_WIDTH = Object.freeze({ min: 0.01, max: 0.08, default: 0.03 });
 
@@ -221,6 +228,25 @@ export function edgesOf(family, style, values = {}) {
     case 'headwear': return ['hem'];
     default: return [];
   }
+}
+
+/**
+ * The edges a lace edge can follow (`look.lace.at`): a garment's edges (edgesOf) but
+ *   - a sole;
+ *   - an open front, and the neckline that runs into it (the cloth's, or a collar's with its lapels): the cloth
+ *     there is pulled open from the middle, and its texture is too coarse across the edge for lace's holes (a tenth
+ *     of that band has texels over 5 mm, measured);
+ *   - the neckline under a hood: it is the hood's rim, which is no place for lace;
+ *   - the waist where two parts are sewn together (a dress's or a robe's bodice and its skirt, an apron's bib and
+ *     its panel). On a skirt or on trousers the waist is the cloth's own top edge, and takes lace as a hem does.
+ * Headwear takes none: a hat's rim is a solid's edge, not a cloth's.
+ */
+export function laceEdgesOf(family, style, values = {}) {
+  if (family === 'headwear') return [];
+  const has = edgesOf(family, style, values);
+  const seam = family === 'dress' || family === 'apron' || (family === 'outer' && style === 'robe');
+  const noNeck = opensFront(family, values) || (!!values.hood && values.hood !== 'none');
+  return has.filter((e) => e !== 'sole' && e !== 'front' && !(seam && e === 'waist') && !(noNeck && e === 'neck'));
 }
 
 /** The values a family and style use, or null when either is unknown. */

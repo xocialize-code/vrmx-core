@@ -3,7 +3,7 @@
 // read. An item keeps the recipe it was made from (VRMXW W14).
 
 import { Validator } from '@cfworker/json-schema';
-import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, EDGES, STRIPES_MAX, fieldsOf } from './families.js';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, fieldsOf } from './families.js';
 import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
 
@@ -28,6 +28,7 @@ function defaultLook() {
     belt: null,
     bow: null,
     stripes: null,
+    lace: null,
   };
 }
 
@@ -122,6 +123,11 @@ const lookSchema = {
       type: ['object', 'null'], required: ['color', 'count', 'at'], additionalProperties: false,
       description: 'painted lines along edges: their colour, how many (1 to 3), and the edges they follow',
       properties: { color: { type: 'string', pattern: HEX }, count: { type: 'integer', minimum: 1, maximum: STRIPES_MAX }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
+    },
+    lace: {
+      type: ['object', 'null'], required: ['color', 'width', 'at'], additionalProperties: false,
+      description: 'a lace edge, painted with its holes cut out: its colour, its width in metres, and the edges it runs along. The outer band of the cloth there is the lace; trim and stripes on the same edge start where it ends',
+      properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: LACE_WIDTH.min, maximum: LACE_WIDTH.max }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
     },
     placket: { type: 'boolean', description: 'kept from before closures had kinds: a button strip in the trim colour, read when `closure` is absent' },
   },

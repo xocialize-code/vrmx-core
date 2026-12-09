@@ -9,7 +9,8 @@
 // A look with a pattern, or trim of another colour, is baked into a texture for each part (./bake.js) and drawn as
 // MToon's base colour and shade multiply textures; a flat look is one MToon colour, with no texture. A look with a
 // lining colour draws the cloth one-sided and adds its inside as a second primitive of each part, the same vertices
-// with normals turned and triangles wound the other way, in the lining colour (`liningOf`).
+// with normals turned and triangles wound the other way, in the lining colour (`liningOf`). A part whose cloth is
+// cut out (a lace edge) has a lining with the same holes: a texture of its own (./bake.js liningLook).
 
 import { clone } from '../bytes.js';
 import { parseGlb } from '../glb.js';
@@ -22,7 +23,7 @@ import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
 import { makeGarment, buildValues, BAND_NAMES, HANG_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
-import { needsBake, partLooks, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
+import { needsBake, partLooks, liningLook, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 
 export { underOf };
 
@@ -95,11 +96,13 @@ function lookMaterial(recipe, name, { lining = false } = {}) {
 export const BAKED_SHADE = Object.freeze([0.62, 0.6, 0.68]);
 
 // an MToon material drawn from a baked texture: white factors, the texture as base colour and as shade multiply
-function bakedMaterial(recipe, name, texture) {
+function bakedMaterial(recipe, name, texture, cutOut = false) {
   const { toony } = lookColours(recipe);
   return {
     name: `${name}_MToon`,
     doubleSided: !hasLining(recipe.look),
+    // paint with holes in it (a lace edge, ./bake.js): the texture's alpha cuts them out
+    ...(cutOut ? { alphaMode: 'MASK', alphaCutoff: 0.5 } : {}),
     pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: texture }, metallicFactor: 0, roughnessFactor: 1 },
     extensions: {
       VRMC_materials_mtoon: { specVersion: '1.0', shadeColorFactor: [...BAKED_SHADE], shadeMultiplyTexture: { index: texture }, shadingToonyFactor: toony, shadingShiftFactor: 0 },
@@ -165,18 +168,28 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
     flats.set(colour, json.materials.length - 1);
   });
   if (hasLining(recipe.look)) { json.materials.push(lookMaterial(recipe, `${name}_lining`, { lining: true })); liningMat = json.materials.length - 1; }
+  // a baked picture as the item's next texture → the texture's index
+  const picture = (b, imageName) => {
+    json.images ||= []; json.textures ||= []; json.samplers ||= [];
+    json.images.push({ name: imageName, mimeType: 'image/png', bufferView: view(encodePng(b.width, b.height, b.rgb, b.alpha)) });
+    json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
+    json.textures.push({ source: json.images.length - 1, sampler: json.samplers.length - 1 });
+    return json.textures.length - 1;
+  };
   const primitives = built.parts.flatMap((p, k) => {
-    let material = flats.get((looks[k]?.colors?.base || '').toLowerCase()), uv = p.uv;
+    let material = flats.get((looks[k]?.colors?.base || '').toLowerCase()), uv = p.uv, inside = liningMat;
     if (needsBake(looks[k])) {
       // the part's look as a texture of its own, on its own UVs (./bake.js)
-      const b = bakePart(p, looks[k]);
-      json.images ||= []; json.textures ||= []; json.samplers ||= [];
-      json.images.push({ name: `${name}_${p.name}`, mimeType: 'image/png', bufferView: view(encodePng(b.width, b.height, b.rgb)) });
-      json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
-      json.textures.push({ source: json.images.length - 1, sampler: json.samplers.length - 1 });
-      json.materials.push(bakedMaterial(recipe, built.parts.length > 1 ? `${name}_${p.name}` : name, json.textures.length - 1));
+      const b = bakePart(p, looks[k]), own = built.parts.length > 1 ? `${name}_${p.name}` : name;
+      json.materials.push(bakedMaterial(recipe, own, picture(b, `${name}_${p.name}`), !!b.alpha));
       material = json.materials.length - 1;
       uv = b.uv;
+      // cut out, and lined: the lining with the same holes, on the same UVs
+      const lined = liningMat != null && b.alpha ? liningLook(looks[k]) : null;
+      if (lined) {
+        json.materials.push(bakedMaterial(recipe, `${own}_lining`, picture(bakePart(p, lined), `${name}_${p.name}_lining`), true));
+        inside = json.materials.length - 1;
+      }
     }
     const attributes = { POSITION: acc(p.position, 5126, 'VEC3', true), NORMAL: acc(p.normal, 5126, 'VEC3'), TEXCOORD_0: acc(uv, 5126, 'VEC2') };
     if (!pin) { attributes.JOINTS_0 = acc(p.joints, 5123, 'VEC4'); attributes.WEIGHTS_0 = acc(p.weights, 5126, 'VEC4'); }
@@ -184,7 +197,7 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
     const cloth = { attributes, indices: acc(p.index, big ? 5125 : 5123, 'SCALAR'), material, mode: 4 };
     if (liningMat == null) return [cloth];
     const l = liningOf(p);
-    return [cloth, { attributes: { ...attributes, NORMAL: acc(l.normal, 5126, 'VEC3') }, indices: acc(l.index, big ? 5125 : 5123, 'SCALAR'), material: liningMat, mode: 4 }];
+    return [cloth, { attributes: { ...attributes, NORMAL: acc(l.normal, 5126, 'VEC3') }, indices: acc(l.index, big ? 5125 : 5123, 'SCALAR'), material: inside, mode: 4 }];
   });
   json.meshes.push({ name, primitives });
   const mesh = json.meshes.length - 1;

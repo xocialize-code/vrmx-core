@@ -14,17 +14,26 @@
 // belt level on the cloth as it hangs. A part that carries one is baked at half the texel, so a button is about ten
 // texels across.
 //
+// A lace edge (`look.lace`) is the outer band of the cloth along the edges it names, painted as lace: a scalloped
+// outline with an eyelet in each scallop and a smaller one between two. Outside the outline and in the holes the
+// texture's alpha is 0, and the item's material cuts it out (alphaMode MASK, ./item.js): a part with no hole has no
+// alpha at all. Scallops need a measure along the edge, which no part carries (a shell's UVs are the body's), so the
+// edge's own line is found on the part and measured (laceLines).
+//
 // Same input, same bytes, in every engine: the bake uses only + − × ÷, sqrt, floor, min, max and integer hashes
 // (Math.sin, Math.pow and Math.hypot may differ in their last bit between JavaScript engines). The PNG is deflated
 // by fflate at a fixed level, as the zip writer is.
 //
 //   needsBake(look) → whether the look has anything a flat colour can't show
+//   coveredWith(built, look) → the skin a garment hides, less what shows through its lace
+//   liningLook(partLook) → the look a part's lining is painted with when its cloth has lace, else null
 //   closureOf(look) → how the look closes its front ({ type, color }), or null
-//   bakePart(part, look, opts) → { width, height, rgb, uv, crop, texel, ms }
-//   encodePng(width, height, rgb) → PNG bytes
+//   bakePart(part, look, opts) → { width, height, rgb, alpha (null when nothing is cut out), uv, crop, texel, ms,
+//     lace? (the edges lace follows on the part, and their lines) }
+//   encodePng(width, height, rgb, alpha?) → PNG bytes
 
 import { zlibSync } from 'fflate';
-import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
+import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, EDGES } from './families.js';
 
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
@@ -35,7 +44,8 @@ import { CLOSURES, BELT_WIDTH, STRIPES_MAX } from './families.js';
  *    square; a strap top's armhole is its cuff edge all round (the strap's outer line was named neck).
  * Since 3, with nothing painted before it changed: a gathered part (a frill, a petticoat; ./build.js hangStrip) has
  * the shade of its folds painted; a hood (./build.js hoodOf) of a lined garment has its inside painted in the lining's
- * colour.
+ * colour; a lace edge is painted and cut out, and on an edge with lace the trim band and the stripes start where the
+ * lace ends.
  */
 export const OUTFIT_BAKE_VERSION = 3;
 
@@ -147,6 +157,8 @@ export function needsBake(look) {
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
   if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
+  // a lace edge is painted, and its holes cut out
+  if (look.lace?.at?.length) return true;
   // a gathered part's folds are painted (partLook marks its look): toon shading alone leaves them flat
   if (look.gathers) return true;
   // a hood's inside is painted in the lining's colour (partLook marks its look)
@@ -168,6 +180,12 @@ const OWN_EDGES = Object.freeze({ collar: ['neck'], cuff: ['cuff'], hood: ['neck
 const GATHERED = Object.freeze(['frill', 'petticoat']);
 /** The edge each of those parts takes from the rest of the garment, where it takes one: the hem is the frill's. */
 const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, hood: 'neck', frill: 'hem' });
+/**
+ * The edges of each such part that a lace edge can follow: its own, and a petticoat's lower edge, which is the hem
+ * for lace alone; a hood's rim takes none. The hem's lace goes on what hangs lowest: the petticoat where there is
+ * one, and then neither the frill nor the cloth has it.
+ */
+const LACE_EDGES = Object.freeze({ ...OWN_EDGES, hood: [], petticoat: ['hem'] });
 
 /**
  * The look one part is painted with. A collar, a cuff, a hood, a frill or a petticoat (./build.js bandsOf, hoodOf,
@@ -178,18 +196,20 @@ const TAKES_EDGE = Object.freeze({ ...BAND_EDGE, hood: 'neck', frill: 'hem' });
  * painted across a collar that is turned over the cloth where the bow is (its `frame` holds the bow's place,
  * ./build.js), so the bow lies on the collar and not under it; no other such part takes one.
  * Every other part takes the look as it is, but for the edges those parts have taken (`taken`, edge names):
- * a shell under a collar has no neck edge to trim, and a skirt with a frill no hem.
+ * a shell under a collar has no neck edge to trim, and a skirt with a frill no hem. `laceOff`: the edges no lace
+ * follows on this part (partLooks).
  */
-export function partLook(look, name, taken = [], frame = null) {
+export function partLook(look, name, taken = [], frame = null, laceOff = []) {
   const edges = OWN_EDGES[name];
   if (!look) return look;
   if (!edges) {
     // an edge a band has taken is no edge of this part: no trim there and no lines
-    if (!taken.length) return look;
+    if (!taken.length && !(laceOff.length && look.lace?.at?.length)) return look;
     const trimAt = Array.isArray(look.trimAt) ? look.trimAt.filter((e) => !taken.includes(e)) : null;
     const at = look.stripes?.at ? look.stripes.at.filter((e) => !taken.includes(e)) : null;
-    if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length)) return look;
-    return { ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}) };
+    const laceAt = look.lace?.at ? look.lace.at.filter((e) => !taken.includes(e) && !laceOff.includes(e)) : null;
+    if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length) && (!laceAt || laceAt.length === look.lace.at.length)) return look;
+    return { ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}), ...(laceAt ? { lace: laceAt.length ? { ...look.lace, at: laceAt } : null } : {}) };
   }
   const out = { ...look, closure: null, belt: null, bow: (frame?.bowY != null && look.bow) || null };
   delete out.placket;
@@ -201,6 +221,8 @@ export function partLook(look, name, taken = [], frame = null) {
   else if (!edges.length) out.trimAt = [];
   const at = look.stripes?.at?.filter((e) => edges.includes(e)) ?? [];
   out.stripes = at.length ? { ...look.stripes, at } : null;
+  const laceAt = look.lace?.at?.filter((e) => LACE_EDGES[name].includes(e) && !laceOff.includes(e)) ?? [];
+  out.lace = laceAt.length ? { ...look.lace, at: laceAt } : null;
   const own = look.colors?.[name];
   if (own) {
     out.colors = { ...look.colors, base: own };
@@ -210,10 +232,67 @@ export function partLook(look, name, taken = [], frame = null) {
   return out;
 }
 
-/** The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name, frame? }] */
+/**
+ * The look each part of a garment is painted with (partLook), in the parts' order. parts: [{ name, frame?, edges? }]
+ *
+ * Lace follows the edges ./families.js laceEdgesOf names, told here from the parts: never a sole or an open front,
+ * nor the neckline that runs into one (a shell built with a `front` edge: the cloth's neckline, or its collar and
+ * lapels); no edge of a hat (its rim is a solid's, not a cloth's edge) and no hood's rim; not the waist where a
+ * bodice and its skirt, or an apron's bib and its panel, are sewn together (a `shell` with a `skirt` or a `panel`);
+ * and at a hem with a petticoat, the petticoat's lower edge alone. A part as built (with its `edges`) keeps the lace
+ * of the edges it has and no other, so a part with none of them is not painted for lace it cannot show.
+ */
 export function partLooks(look, parts) {
   const taken = parts.map((p) => TAKES_EDGE[p.name]).filter(Boolean);
-  return parts.map((p) => partLook(look, p.name, taken, p.frame));
+  const has = (name) => parts.some((p) => p.name === name);
+  const off = ['sole', 'front'];
+  if (has('shell') && (has('skirt') || has('panel'))) off.push('waist');
+  if (parts.some((p) => p.name === 'shell' && p.edges?.front)) off.push('neck');
+  const under = has('petticoat') ? [...off, 'hem'] : off;
+  return parts.map((p) => {
+    const own = partLook(look, p.name, taken, p.frame, p.name === 'hat' ? EDGES : p.name === 'petticoat' ? off : under);
+    if (!own?.lace?.at?.length || !p.edges) return own;
+    const at = own.lace.at.filter((name) => p.edges[name]);
+    return at.length === own.lace.at.length ? own : { ...own, lace: at.length ? { ...own.lace, at } : null };
+  });
+}
+
+/**
+ * The look the lining of a part is painted with when the part's cloth has lace (`own`: the part's look, partLook):
+ * the lining's colour, plain, with the cloth's lace. Lace is one layer, the same from both sides, and the lining ends
+ * where it starts, so the lining has the cloth's holes: what is behind shows from inside as from outside, and no
+ * skin is hidden behind a hole (../closet/hide.js reads each primitive's picture). Baked for the same part it has
+ * the cloth's size and UVs. null when the part has no lace or the look no lining: the lining is one flat colour.
+ */
+export function liningLook(own) {
+  if (!own?.lace?.at?.length || !own.colors?.lining) return null;
+  return { shading: own.shading, colors: { base: own.colors.lining }, lace: own.lace };
+}
+
+/** A lace edge's width as it is painted: the look's, kept inside LACE_WIDTH. */
+const laceWidth = (lace) => Math.min(LACE_WIDTH.max, Math.max(LACE_WIDTH.min, lace?.width ?? LACE_WIDTH.default));
+
+/**
+ * The skin a garment hides when it is painted with `look`. Without lace on its shell that is `built.covered` itself
+ * (./build.js makeGarment). With it, a copy in which the skin under the lace shows again: every vertex of the body
+ * whose own place on the shell (`built.skinOf`) is within the lace's width, and 5 mm more, of an edge with lace. The
+ * holes reach three quarters of the width in, so the skin under each of them is drawn.
+ */
+export function coveredWith(built, look) {
+  const covered = built?.covered ?? null;
+  if (!covered || !look?.lace?.at?.length || !built.skinOf) return covered;
+  const k = built.parts.findIndex((p) => p.name === 'shell');
+  if (k < 0) return covered;
+  const shell = built.parts[k], own = partLooks(look, built.parts)[k].lace;
+  const edges = (own?.at || []).filter((name) => shell.edges?.[name]).map((name) => shell.edges[name]);
+  if (!edges.length) return covered;
+  const reach = laceWidth(look.lace) + 0.005, out = covered.slice();
+  for (let i = 0; i < out.length; i++) {
+    const j = built.skinOf[i];
+    if (!out[i] || j < 0) continue;
+    for (const e of edges) if (e[j] < reach) { out[i] = 0; break; }
+  }
+  return out;
 }
 
 // ---- painted details --------------------------------------------------------------------------------------------
@@ -223,12 +302,16 @@ export const DETAIL_TEXEL = 0.00125;
 
 // how much of a texel a shape covers, from its signed distance inside the shape's edge (d) and the texel's size
 const cover = (d, tri) => clamp01(d / tri + 0.5);
-const mixInto = (col, c, sh, k) => { col[0] += (c[0] * sh - col[0]) * k; col[1] += (c[1] * sh - col[1]) * k; col[2] += (c[2] * sh - col[2]) * k; };
+// (INK gathers how much of the texel the details painted since it was set to 0 have covered: a bow or a belt
+// painted across a lace edge closes the lace's holes under it)
+let INK = 0;
+const mixInto = (col, c, sh, k) => { col[0] += (c[0] * sh - col[0]) * k; col[1] += (c[1] * sh - col[1]) * k; col[2] += (c[2] * sh - col[2]) * k; INK += (1 - INK) * clamp01(k); };
 const darken = (col, f, k) => { const m = 1 + (f - 1) * k; col[0] *= m; col[1] *= m; col[2] *= m; };
 
 // The details of a look that a part takes, with where they go on it (the part's frame, ./build.js detailFrame);
-// null when it takes none. trimW: the look's trim width, which the first and the last button keep clear of.
-function detailsOn(part, look, trimW) {
+// null when it takes none. trimW: the look's trim width, which the first and the last button keep clear of; laceW:
+// the width of the lace on each of the part's edges that has it ({ name: metres }), which they keep clear of too.
+function detailsOn(part, look, trimW, laceW = {}) {
   const f = part.frame;
   if (!f) return null;
   const P = part.restCloth || part.restPosition;
@@ -242,11 +325,12 @@ function detailsOn(part, look, trimW) {
     // a button, or an eyelet: its radius, and how far apart they are down the front
     const r = lace ? 0.003 : two ? 0.0065 : 0.006, pitch = lace ? 0.028 : two ? 0.08 : 0.075;
     // the first one's middle: under the neckline's trim; on an open front, under where the lapels start
-    const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(lace ? 0.018 : 0.028, trimW + r + 0.008);
+    const above = laceW.neck || 0, below = laceW.hem || (part.edges?.hem ? 0 : laceW.waist) || 0, along = laceW.front || 0;
+    const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(lace ? 0.018 : 0.028, above + trimW + r + 0.008);
     const bottom = lace && f.laceBottom != null ? Math.max(f.frontBottom, f.laceBottom) : f.frontBottom;
-    const last = Math.floor((top - (bottom + trimW + r + 0.008)) / pitch);
+    const last = Math.floor((top - (bottom + below + trimW + r + 0.008)) / pitch);
     // on an open front they stand in from its edge, clear of the trim along it
-    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(lace ? 0.012 : 0.022, trimW + r + 0.006) };
+    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(lace ? 0.012 : 0.022, along + trimW + r + 0.006) };
     d.fine = true;
   }
   const b = look?.belt;
@@ -270,7 +354,8 @@ function detailsOn(part, look, trimW) {
     const banded = trimW > 0 ? (look.trimAt ?? Object.keys(part.edges)) : [];
     const at = st.at.filter((name) => part.edges[name]).map((name) => {
       const band = banded.includes(name) ? trimW : 0;
-      return { e: part.edges[name], start: band >= group + 0.006 ? (band - group) / 2 : band + 0.006 };
+      // (on an edge with lace the lines are measured from where the lace ends)
+      return { e: part.edges[name], off: laceW[name] || 0, start: band >= group + 0.006 ? (band - group) / 2 : band + 0.006 };
     });
     if (at.length) { d.stripes = { color: hex(st.color), count, at }; d.fine = true; }
   }
@@ -385,6 +470,171 @@ function paintBow(col, w, x, y, nz, tri) {
 
 const nextPow2 = (x) => { let p = 1; while (p < x) p *= 2; return p; };
 
+// ---- a lace edge ------------------------------------------------------------------------------------------------
+
+// The lace's shapes, as shares of its width: a scallop's pitch along the edge, its arc's radius (a share of its own
+// pitch: a circle resting on the edge, so two meet in a notch), the eyelet in each scallop and the smaller one between
+// two (how far in from the edge, and the radius), the worked rim round each hole and along the outline, and how dark
+// that rim and the line where the lace is sewn on are painted.
+const LACE = Object.freeze({ pitch: 0.85, round: 0.56, eye: Object.freeze([0.4, 0.14]), dot: Object.freeze([0.64, 0.08]), rim: 0.07, shade: 0.8 });
+
+// Where each vertex of a part is along one of its edges (e: its distance from that edge, per vertex), in scallops.
+//
+// The edge's own line is made of the triangle sides one triangle uses (vertices that share a place counted as one)
+// whose two ends are on the edge. Joined up, they are closed loops (a hem, a cuff) and open lines (an open front, an
+// apron's side). Each is measured along the cloth at rest and cut into a whole number of scallops about `pitch`
+// wide, placed so that left and right are alike:
+//   - a line that crosses the body's middle (x = 0) has a scallop's middle where it crosses in front;
+//   - any other loop has one at its front, where it crosses the plane through its own middle that is across its
+//     wider side (a cuff's ring is cut level, a trouser hem's from front to back);
+//   - any other open line starts with one at its upper end (the end nearer the middle when it runs level).
+// A place found by a crossing moves evenly with the cloth, where a "foremost vertex" would jump between two.
+// A vertex within `reach` of the edge is where the nearest point of the line is.
+// → { phase (per vertex, in scallops), turns (the scallops in its loop; 0 on an open line), pitch (its scallop's
+//   width, metres), lines: [{ closed, length, scallops }] }, or null when the part has no such line
+function laceLines(part, e, pitch, reach) {
+  const P = part.restCloth || part.restPosition, I = part.index, n = P.length / 3;
+  const of = new Int32Array(n), first = new Map();
+  for (let i = 0; i < n; i++) {
+    const key = `${P[3 * i]}_${P[3 * i + 1]}_${P[3 * i + 2]}`;
+    let id = first.get(key);
+    if (id === undefined) { id = i; first.set(key, i); }
+    of[i] = id;
+  }
+  const ON = 1e-4, uses = new Map();
+  for (let t = 0; t < I.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = of[I[t + k]], b = of[I[t + (k + 1) % 3]];
+    if (a === b || e[a] > ON || e[b] > ON) continue;
+    const key = a < b ? a * n + b : b * n + a;
+    uses.set(key, (uses.get(key) || 0) + 1);
+  }
+  const next = new Map();
+  const link = (a, b) => { let l = next.get(a); if (!l) next.set(a, l = []); l.push(b); };
+  for (const [key, c] of uses) {
+    if (c !== 1) continue;
+    const b = key % n, a = (key - b) / n;
+    link(a, b); link(b, a);
+  }
+  if (!next.size) return null;
+  // the lines: open ones from their ends first, then the loops, each from its lowest-numbered vertex
+  const order = [...next.keys()].sort((a, b) => a - b), seen = new Set(), lines = [];
+  const walk = (start) => {
+    const v = [start];
+    seen.add(start);
+    for (let at = start; ;) {
+      const to = next.get(at).find((x) => !seen.has(x));
+      if (to === undefined) break;
+      seen.add(to); v.push(to); at = to;
+    }
+    return v;
+  };
+  for (const a of order) if (!seen.has(a) && next.get(a).length === 1) lines.push({ v: walk(a), closed: false });
+  for (const a of order) if (!seen.has(a)) lines.push({ v: walk(a), closed: true });
+
+  const X = (i) => P[3 * i], Y = (i) => P[3 * i + 1], Z = (i) => P[3 * i + 2];
+  const dist = (a, b) => { const dx = X(a) - X(b), dy = Y(a) - Y(b), dz = Z(a) - Z(b); return Math.sqrt(dx * dx + dy * dy + dz * dz); };
+  for (const line of lines) {
+    const v = line.v, m = v.length, segs = line.closed ? m : m - 1;
+    const S = new Float64Array(segs + 1);
+    for (let k = 0; k < segs; k++) S[k + 1] = S[k] + dist(v[k], v[(k + 1) % m]);
+    const L = S[segs];
+    line.S = S; line.L = L; line.segs = segs;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, cx = 0, cy = 0;
+    for (let k = 0; k < segs; k++) {
+      const a = v[k], b = v[(k + 1) % m], w = S[k + 1] - S[k];
+      cx += w * (X(a) + X(b)) / 2; cy += w * (Y(a) + Y(b)) / 2;
+    }
+    for (const i of v) { if (X(i) < x0) x0 = X(i); if (X(i) > x1) x1 = X(i); if (Y(i) < y0) y0 = Y(i); if (Y(i) > y1) y1 = Y(i); }
+    cx /= L || 1; cy /= L || 1;
+    line.middle = x0 < -0.005 && x1 > 0.005; line.cx = cx; line.cy = cy; line.wide = x1 - x0 >= y1 - y0;
+  }
+  // Two lines that are each other's across the body (two cuffs, an apron's two sides) are cut into the same number
+  // of scallops, by the mean of their lengths: Spec's two sides are not quite alike, and a count taken from each
+  // one's own length can differ by one.
+  for (const line of lines) {
+    line.ref = line.L;
+    if (line.middle) continue;
+    const pair = lines.find((o) => o !== line && !o.middle && o.closed === line.closed && Math.abs(o.cx + line.cx) < 0.02 && Math.abs(o.cy - line.cy) < 0.02
+      && Math.abs(o.L - line.L) < 0.06 * Math.max(o.L, line.L));
+    if (pair) line.ref = (line.L + pair.L) / 2;
+  }
+  for (const line of lines) {
+    const { v, S, L, segs, middle, cx, cy } = line, m = v.length;
+    // where the line crosses a plane, in front: `side` is a point's signed distance from the plane
+    const crossing = (side) => {
+      let best = null, bz = -Infinity;
+      for (let k = 0; k < segs; k++) {
+        const a = v[k], b = v[(k + 1) % m], fa = side(a), fb = side(b);
+        if ((fa <= 0) === (fb <= 0)) continue;
+        const t = fa / (fa - fb), z = Z(a) + (Z(b) - Z(a)) * t;
+        if (z > bz) { bz = z; best = S[k] + (S[k + 1] - S[k]) * t; }
+      }
+      return best;
+    };
+    if (line.closed) {
+      const count = Math.max(3, Math.floor(line.ref / pitch + 0.5));
+      line.turns = count; line.count = count; line.pitch = L / count;
+      line.from = (middle ? crossing((i) => X(i)) : line.wide ? crossing((i) => X(i) - cx) : crossing((i) => Y(i) - cy)) ?? 0;
+      line.back = false;
+    } else {
+      const at = middle ? crossing((i) => X(i)) : null;
+      line.turns = 0;
+      if (at != null) {
+        // a scallop's middle on the body's middle, and whole scallops from there to the line's ends
+        const half = L / 2, count = Math.max(1, Math.floor(half / pitch + 0.5));
+        line.count = 2 * count; line.pitch = half / count; line.from = at; line.back = false;
+      } else {
+        const a = v[0], b = v[m - 1];
+        line.back = Math.abs(Y(a) - Y(b)) > 0.001 ? Y(b) > Y(a) : Math.abs(X(b)) < Math.abs(X(a));
+        line.count = Math.max(1, Math.floor(line.ref / pitch + 0.5));
+        line.pitch = L / line.count; line.from = line.back ? L : 0;
+      }
+    }
+  }
+  const phase = new Float64Array(n), turns = new Float64Array(n), width = new Float64Array(n).fill(pitch);
+  const r2 = reach * reach;
+  for (let i = 0; i < n; i++) {
+    if (of[i] !== i) continue;
+    if (!(e[i] < reach)) continue;
+    let best = r2, bs = 0, bl = null;
+    const px = X(i), py = Y(i), pz = Z(i);
+    for (const line of lines) {
+      const v = line.v, m = v.length;
+      for (let k = 0; k < line.segs; k++) {
+        const a = v[k], b = v[(k + 1) % m];
+        const abx = X(b) - X(a), aby = Y(b) - Y(a), abz = Z(b) - Z(a), apx = px - X(a), apy = py - Y(a), apz = pz - Z(a);
+        const l2 = abx * abx + aby * aby + abz * abz;
+        const t = l2 > 0 ? clamp01((apx * abx + apy * aby + apz * abz) / l2) : 0;
+        const dx = apx - abx * t, dy = apy - aby * t, dz = apz - abz * t, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best) { best = d2; bl = line; bs = line.S[k] + (line.S[k + 1] - line.S[k]) * t; }
+      }
+    }
+    if (!bl) continue;
+    let f = (bl.back ? bl.from - bs : bs - bl.from) / bl.pitch;
+    if (bl.turns) f -= Math.floor(f / bl.turns) * bl.turns;
+    phase[i] = f; turns[i] = bl.turns; width[i] = bl.pitch;
+  }
+  for (let i = 0; i < n; i++) if (of[i] !== i) { phase[i] = phase[of[i]]; turns[i] = turns[of[i]]; width[i] = width[of[i]]; }
+  return { phase, turns, pitch: width, lines: lines.map((l) => ({ closed: l.closed, length: l.L, scallops: l.count })) };
+}
+
+// One texel of lace: f, its place along the edge in scallops; d, how far in from the edge it is; w, the lace's width;
+// pitch, a scallop's; tri, the texel's size on the cloth; dots, whether the small holes are made (they are left out
+// when one would be under two of the part's texels across). → out[0]: how much of the texel is lace (the rest is cut
+// out), out[1]: how dark its thread is there (1 for none)
+function laceAt(out, f, d, w, pitch, tri, dots) {
+  const x = Math.abs(f - Math.floor(f + 0.5)) * pitch, R = LACE.round * pitch, rim = LACE.rim * w;
+  // inside the scallop's arc: a circle of radius R resting on the edge, and all of the band above its middle
+  const up = R - d, arc = d < R ? R - Math.sqrt(x * x + up * up) : R - x;
+  const ey = d - LACE.eye[0] * w, eye = Math.sqrt(x * x + ey * ey) - LACE.eye[1] * w;
+  const hx = pitch / 2 - x, hy = d - LACE.dot[0] * w, dot = dots ? Math.sqrt(hx * hx + hy * hy) - LACE.dot[1] * w : w;
+  out[0] = cover(arc, tri) * cover(eye, tri) * cover(dot, tri);
+  // the thread worked round the holes and along the outline, and the line where the lace is sewn on
+  const near = Math.min(arc, eye, dot, Math.abs(w - d) * 2);
+  out[1] = 1 + (LACE.shade - 1) * (1 - step(0, rim, near));
+}
+
+
 // How many metres one unit of u and one unit of v cover on the cloth, averaged over the part by area.
 function uvScale(part) {
   const { index: I, uv, restPosition: P } = part;
@@ -417,12 +667,26 @@ function uvScale(part) {
  * → { width, height, rgb (Uint8Array, rows from v = 0), uv (Float32Array: the part's UVs in the texture), crop
  * ([u0, v0, u1, v1] of the part's own UVs), ms }
  */
-export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 } = {}) {
+export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = {}) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const { index: I, uv, restPosition: RP, restNormal: RN, trim } = part;
   const trimW = look?.trimWidth ?? 0;
-  const details = detailsOn(part, look, trimW);
-  texel ||= details?.fine ? DETAIL_TEXEL : 0.0025;
+  // a lace edge: the outer band of the edges it names that this part has, each with its line measured (laceLines)
+  let lace = null;
+  const laceW = {};
+  if (look?.lace?.at?.length && part.edges) {
+    const w = laceWidth(look.lace), edges = [];
+    for (const name of look.lace.at) {
+      const e = part.edges[name], line = e ? laceLines(part, e, LACE.pitch * w, w + 0.08) : null;
+      if (line) { edges.push({ name, e, ...line }); laceW[name] = w; }
+    }
+    if (edges.length) lace = { width: w, colour: hex(look.lace.color), edges, dots: true };
+  }
+  const details = detailsOn(part, look, trimW, laceW);
+  texel ||= details?.fine || lace ? DETAIL_TEXEL : 0.0025;
+  if (lace) lace.dots = LACE.dot[1] * lace.width >= texel;
+  // (lace's holes are a few millimetres across: a part with lace is baked up to twice as wide and as high)
+  maxSize ||= lace ? 2048 : 1024;
   const front = details?.closure && details.open ? part.edges.front : null;
   const RC = part.restCloth || RP;
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
@@ -432,7 +696,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const folds = look?.gathers && part.folds ? part.folds : null;
   // a hood's inside (./build.js hoodOf): its UVs above the top of its rim, in the lining's colour
   const inside = look?.inside && part.inside && look.colors?.lining ? { to: part.inside.to, colour: hex(look.colors.lining) } : null;
-  const col = [0, 0, 0];
+  const col = [0, 0, 0], lc = [0, 0];
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
   for (let i = 0; i < uv.length; i += 2) {
     if (uv[i] < u0) u0 = uv[i]; if (uv[i] > u1) u1 = uv[i];
@@ -453,13 +717,16 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
   const scale = look?.pattern?.scale || 1;
   // the trim keeps to the edges the look names (every edge when it names none): of those, the ones this part has.
   // A part's edges are measured on its cloth (build.js clothEdges); one that has none is banded by its trim
-  const trimEdges = part.edges ? (Array.isArray(look?.trimAt) ? look.trimAt.filter((name) => part.edges[name]) : Object.keys(part.edges)).map((name) => part.edges[name]) : null;
+  // (on an edge with lace the band starts where the lace ends)
+  const trimNames = part.edges ? (Array.isArray(look?.trimAt) ? look.trimAt.filter((name) => part.edges[name]) : Object.keys(part.edges)) : null;
+  const trimEdges = trimNames ? trimNames.map((name) => part.edges[name]) : null, trimOff = trimNames ? trimNames.map((name) => laceW[name] || 0) : null;
   const trimOn = trimW > 0 && look?.colors?.trim && (!trimEdges || trimEdges.length > 0);
   // the texel's size on the cloth, for soft edges: the larger of its two sides
   const tex = Math.max(su / (W * cu), sv / (H * cv));
   const camoMid = [0.5 * (base[0] + pat[0]) * 0.72, 0.5 * (base[1] + pat[1]) * 0.72, 0.5 * (base[2] + pat[2]) * 0.72];
 
   const rgb = new Uint8Array(W * H * 3);
+  const alpha = lace ? new Uint8Array(W * H).fill(255) : null;
   const painted = new Uint8Array(W * H);
   const p = [0, 0, 0], n = [0, 0, 0];
   for (let t = 0; t < I.length; t += 3) {
@@ -530,24 +797,50 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
         let tr;
         if (trimEdges) {
           tr = 1;
-          for (const e of trimEdges) { const v = w0 * e[a] + w1 * e[b] + w2 * e[c]; if (v < tr) tr = v; }
+          for (let k = 0; k < trimEdges.length; k++) { const e = trimEdges[k], v = w0 * e[a] + w1 * e[b] + w2 * e[c] - trimOff[k]; if (v < tr) tr = v; }
         } else tr = w0 * trim[a] + w1 * trim[b] + w2 * trim[c];
         const k = clamp01((trimW - tr) / tri + 0.5);
         col0 += (trm[0] - col0) * k; col1 += (trm[1] - col1) * k; col2 += (trm[2] - col2) * k;
       }
       if (stripes) {
         col[0] = col0; col[1] = col1; col[2] = col2;
-        for (const s of stripes.at) paintStripes(col, stripes, w0 * s.e[a] + w1 * s.e[b] + w2 * s.e[c], s.start, tri);
+        for (const s of stripes.at) paintStripes(col, stripes, w0 * s.e[a] + w1 * s.e[b] + w2 * s.e[c] - s.off, s.start, tri);
         col0 = col[0]; col1 = col[1]; col2 = col[2];
+      }
+      let al = 1;
+      if (lace) {
+        // the nearest of the part's lace edges: within the lace's width of it the cloth is lace
+        let dl = 1, le = null;
+        for (const x of lace.edges) { const v = w0 * x.e[a] + w1 * x.e[b] + w2 * x.e[c]; if (v < dl) { dl = v; le = x; } }
+        const k = le ? clamp01((lace.width - dl) / tri + 0.5) : 0;
+        if (k > 0) {
+          // its place along the edge: across a loop's join a triangle's corners are a whole turn apart
+          let fa = le.phase[a], fb = le.phase[b], fc = le.phase[c];
+          const turns = le.turns[a];
+          if (turns > 0) {
+            const hi = Math.max(fa, fb, fc), half = turns / 2;
+            if (hi - fa > half) fa += turns;
+            if (hi - fb > half) fb += turns;
+            if (hi - fc > half) fc += turns;
+          }
+          laceAt(lc, w0 * fa + w1 * fb + w2 * fc, dl, lace.width, le.pitch[a], tri, lace.dots);
+          const sh = lc[1];
+          col0 += (lace.colour[0] * sh - col0) * k; col1 += (lace.colour[1] * sh - col1) * k; col2 += (lace.colour[2] * sh - col2) * k;
+          // (above the lace's top the cloth is whole)
+          al = 1 - k * (1 - lc[0]);
+        }
       }
       if (details && (details.belt || details.bow || zipOnEdge)) {
         // over the trim: a zip's teeth along an open front's edge, a belt across a waistband, a bow on the neckline's band
+        // (and over the lace: what they cover has no holes)
+        INK = 0;
         col[0] = col0; col[1] = col1; col[2] = col2;
         cx0 = w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c]; cy0 = w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1];
         if (zipOnEdge) paintClosure(col, closure, true, cx0, cy0, n[2], w0 * front[a] + w1 * front[b] + w2 * front[c], eg, tri);
         if (details.belt) paintBelt(col, details.belt, details.open, cx0, cy0, n[2], tri);
         if (details.bow) paintBow(col, details.bow, cx0, cy0, n[2], tri);
         col0 = col[0]; col1 = col[1]; col2 = col[2];
+        al += (1 - al) * INK;
       }
       if (folds) {
         // the shade in each fold's valley, faint at the seam and full where the folds are deepest
@@ -559,16 +852,26 @@ export function bakePart(part, look, { texel = 0, maxSize = 1024, minSize = 32 }
       }
       const o = (y * W + x) * 3;
       rgb[o] = Math.round(clamp01(col0) * 255); rgb[o + 1] = Math.round(clamp01(col1) * 255); rgb[o + 2] = Math.round(clamp01(col2) * 255);
+      if (alpha) alpha[y * W + x] = Math.round(clamp01(al) * 255);
       painted[y * W + x] = 1;
     }
   }
-  fillEmpty(rgb, painted, W, H);
+  fillEmpty(rgb, painted, W, H, alpha);
+  // a part is cut out only where its paint has a hole: with none, it has no alpha at all
+  let holes = false;
+  if (alpha) for (let i = 0; i < alpha.length; i++) if (alpha[i] < 255) { holes = true; break; }
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  return { width: W, height: H, rgb, uv: out, crop: [u0, v0, u1, v1], texel, ms: t1 - t0 };
+  // (lace: the edges it follows on this part; each one's lines, their lengths in metres and in scallops; and where
+  // each vertex is along it, in scallops, a whole number being a scallop's middle)
+  return {
+    width: W, height: H, rgb, alpha: holes ? alpha : null, uv: out, crop: [u0, v0, u1, v1], texel, ms: t1 - t0,
+    ...(lace ? { lace: lace.edges.map((x) => ({ edge: x.name, width: lace.width, lines: x.lines, phase: x.phase })) } : {}),
+  };
 }
 
-// every unpainted texel takes the colour of the nearest painted one (breadth first, four neighbours)
-function fillEmpty(rgb, painted, W, H) {
+// every unpainted texel takes the colour of the nearest painted one, and its alpha where the part has any (breadth
+// first, four neighbours)
+function fillEmpty(rgb, painted, W, H, alpha = null) {
   const queue = new Int32Array(W * H);
   let head = 0, tail = 0;
   for (let i = 0; i < W * H; i++) if (painted[i]) queue[tail++] = i;
@@ -579,6 +882,7 @@ function fillEmpty(rgb, painted, W, H) {
       if (painted[j]) return;
       painted[j] = 1;
       rgb[3 * j] = rgb[3 * i]; rgb[3 * j + 1] = rgb[3 * i + 1]; rgb[3 * j + 2] = rgb[3 * i + 2];
+      if (alpha) alpha[j] = alpha[i];
       queue[tail++] = j;
     };
     if (x > 0) visit(i - 1);
@@ -605,18 +909,26 @@ function crc32(bytes, start, end) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** An 8-bit RGB PNG of `rgb` (rows top to bottom), each row filtered by its left neighbour, deflated at level 9. */
-export function encodePng(width, height, rgb) {
-  const row = width * 3;
+/**
+ * An 8-bit PNG of `rgb` (rows top to bottom), each row filtered by its left neighbour, deflated at level 9: RGB, or
+ * RGBA when `alpha` is given (one byte a texel).
+ */
+export function encodePng(width, height, rgb, alpha = null) {
+  const n = alpha ? 4 : 3, row = width * n;
   const raw = new Uint8Array((row + 1) * height);
   for (let y = 0; y < height; y++) {
-    const o = y * (row + 1), s = y * row;
+    const o = y * (row + 1), s = y * width;
     raw[o] = 1; // Sub
-    for (let i = 0; i < row; i++) raw[o + 1 + i] = (rgb[s + i] - (i >= 3 ? rgb[s + i - 3] : 0)) & 0xff;
+    if (!alpha) { for (let i = 0; i < row; i++) raw[o + 1 + i] = (rgb[s * 3 + i] - (i >= 3 ? rgb[s * 3 + i - 3] : 0)) & 0xff; continue; }
+    for (let x = 0; x < width; x++) {
+      const t = s + x, q = o + 1 + x * 4;
+      for (let k = 0; k < 3; k++) raw[q + k] = (rgb[t * 3 + k] - (x ? rgb[t * 3 + k - 3] : 0)) & 0xff;
+      raw[q + 3] = (alpha[t] - (x ? alpha[t - 1] : 0)) & 0xff;
+    }
   }
   const idat = zlibSync(raw, { level: 9 });
   const chunks = [
-    ['IHDR', Uint8Array.of(width >>> 24, width >>> 16 & 255, width >>> 8 & 255, width & 255, height >>> 24, height >>> 16 & 255, height >>> 8 & 255, height & 255, 8, 2, 0, 0, 0)],
+    ['IHDR', Uint8Array.of(width >>> 24, width >>> 16 & 255, width >>> 8 & 255, width & 255, height >>> 24, height >>> 16 & 255, height >>> 8 & 255, height & 255, 8, alpha ? 6 : 2, 0, 0, 0)],
     ['IDAT', idat],
     ['IEND', new Uint8Array(0)],
   ];

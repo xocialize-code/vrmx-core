@@ -233,8 +233,9 @@ test('a frill hangs from the hem as a part of its own, gathered, and the hem is 
       // as deep as asked, a little less where the cloth leans out
       assert.ok(h.depth > want * 0.8 && h.depth <= want + 0.0005, `${name} ${k}: ${mm(h.depth)} deep, asked ${mm(want)}`);
       assert.ok(h.scallop > 0.0001 && h.scallop < 0.012, `${name} ${k}: its edge goes up and down by ${mm(h.scallop)}`);
-      // its edge is the hem (and an apron's frill ends at the sides); a petticoat has no edge to trim
-      assert.deepEqual(Object.keys(p.edges), k === 'petticoat' ? [] : id === 'apron' ? ['hem', 'side'] : ['hem'], `${name} ${k}`);
+      // its edge is the hem (and an apron's frill ends at the sides). A petticoat knows its lower edge too, for a lace
+      // edge alone: its look takes no trim and no lines there (the look test above, and outfit-lace.test.mjs)
+      assert.deepEqual(Object.keys(p.edges), id === 'apron' ? ['hem', 'side'] : ['hem'], `${name} ${k}`);
       if (k === 'frill') {
         const E = p.edges.hem, last = (h.rows - 1) * h.row;
         for (let j = 0; j < h.row; j++) { assert.ok(E[last + j] === 0, `${name}: the lower edge`); assert.ok(E[j] > full.frill * 0.9, `${name}: the seam is ${mm(E[j])} from it`); }
