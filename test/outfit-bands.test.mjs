@@ -481,8 +481,8 @@ test('a bow lies on a collar turned over the cloth: it is painted across the col
     assert.equal(x.collar.frame.bowY, x.shell.frame.bowY, name);
     assert.deepEqual(Object.keys(x.collar.frame), ['bowY'], name);
     assert.ok(x.shell.bow > 500 && x.shell.bow < 20000 && x.collar.bow > 500, `${name}: ${x.shell.bow}, ${x.collar.bow}`);
-    // the cuffs take none, and stay a flat colour
-    assert.deepEqual([x.cuff.look.bow, x.cuff.bow, Object.keys(x.cuff.frame).length], [null, 0, 0], name);
+    // the cuffs take none, and stay a flat colour (a cuff's frame says only that it is a sleeve's end)
+    assert.deepEqual([x.cuff.look.bow, x.cuff.bow, Object.keys(x.cuff.frame)], [null, 0, ['sleeve']], name);
   }
   // pinned: the dress's cloth, skirt and collar are the same pictures in Node, a browser and the Mac app
   const dress = of('dress', { sleeve: 0.3, puff: 0.8, collar: 'round', cuff: 'band', cuffSize: 0.3 });

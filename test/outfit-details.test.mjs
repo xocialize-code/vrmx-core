@@ -57,12 +57,12 @@ function count(part, b, where, colour, { shade = 1, tol = 6 } = {}) {
 }
 
 test('the vocabulary: closures, the details each family takes, the edges', () => {
-  assert.deepEqual([...CLOSURES], ['buttons', 'double', 'zip', 'lacing']);
+  assert.deepEqual([...CLOSURES], ['buttons', 'double', 'zip', 'lacing', 'braid']);
   assert.equal(STRIPES_MAX, 3);
   assert.deepEqual([...EDGES], ['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
   assert.deepEqual(Object.keys(DETAILS_OF), ['top', 'outer', 'dress', 'skirt', 'legs']);
-  assert.deepEqual([...detailsOf('dress')], ['closure', 'belt', 'bow']);
-  assert.deepEqual([...detailsOf('outer')], ['closure', 'belt']);
+  assert.deepEqual([...detailsOf('dress')], ['closure', 'belt', 'bow', 'cuffButtons']);
+  assert.deepEqual([...detailsOf('outer')], ['closure', 'belt', 'cuffButtons']);
   assert.deepEqual([...detailsOf('socks')], []);
   assert.equal(OUTFIT_BAKE_VERSION, 3);
 });

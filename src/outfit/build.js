@@ -211,6 +211,8 @@ const SEAM = 1 << 26; // and where a collar and its lapel are sewn together
 /** The parts a collar and cuffs are built as, in the order a garment has them (after its shell and its skirt). */
 export const BAND_NAMES = Object.freeze(['collar', 'cuff']);
 const BAND_FRAME = Object.freeze({});
+// a cuff is a sleeve's end: buttons can be painted on it (./bake.js)
+const CUFF_FRAME = Object.freeze({ sleeve: 1 });
 
 // The outline: each field keeps the skin where f(vertex) >= 0. `hem` fields also measure the trim band, each as
 // the edge it names (families.js EDGES); a `trimOnly` field draws trim without cutting. An armhole's field is in
@@ -283,8 +285,9 @@ function outline(fam, st, v, L) {
  * Where a garment's painted details go (./bake.js), on the body its rest shape is on: `frontTop` and `frontBottom`
  * (a front closure's run, from the neckline's lowest point to the hem), `laceBottom` (where lacing stops), `bowY`
  * (a bow's knot, just under the neckline), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
- * under, for a skirt or trousers), `lapelY` (where an outer layer's open front starts to widen). Only what the
- * family takes is given.
+ * under, for a skirt or trousers), `lapelY` (where an outer layer's open front starts to widen), `sleeve` (how long
+ * its sleeves are, in metres, where it has them: buttons go at their ends), `bootTop` and `bootBottom` (a boot's
+ * shaft, from its top down to where the foot starts: lacing runs up its front). Only what the family takes is given.
  */
 export function detailFrame(recipe, L) {
   const fam = recipe.family, st = recipe.style, v = buildValues(recipe);
@@ -299,8 +302,12 @@ export function detailFrame(recipe, L) {
     // an open front widens above the underbust, as lapels do: buttons along it start there
     if (fam === 'outer') frame.lapelY = L.underbustY;
     else frame.bowY = frontY - 0.018;
+    if (hasSleeve(fam, st, v)) frame.sleeve = (L.wristX - 0.012 - (L.shoulderX + 0.035)) * v.sleeve;
   } else if (isLegs(fam) || fam === 'skirt') {
     frame.beltTop = waistTopY(v, L);
+  } else if (fam === 'footwear' && st === 'boot') {
+    frame.bootTop = lerp(0.2, 0.46, v.length);
+    frame.bootBottom = L.ankleY + 0.015;
   }
   return frame;
 }
@@ -1925,7 +1932,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   // a band has an edge and nothing else for a detail to stand on: no front and no waist. A collar turned over the
   // cloth lies where a bow is painted, so it keeps the bow's place and the bow is painted across it too
   const bowOn = frame.bowY != null ? Object.freeze({ bowY: frame.bowY }) : BAND_FRAME;
-  const bandFrame = new Map(made.map((b) => [b.part, b.rides && b.part.name === 'collar' ? bowOn : BAND_FRAME]));
+  const bandFrame = new Map(made.map((b) => [b.part, b.part.name === 'cuff' ? CUFF_FRAME : b.rides && b.part.name === 'collar' ? bowOn : BAND_FRAME]));
   // and so has what hangs from a hem
   for (const h of hung) bandFrame.set(h.part, BAND_FRAME);
   if (hood) bandFrame.set(hood.part, BAND_FRAME);

@@ -3,7 +3,7 @@
 // read. An item keeps the recipe it was made from (VRMXW W14).
 
 import { Validator } from '@cfworker/json-schema';
-import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, fieldsOf } from './families.js';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, fieldsOf } from './families.js';
 import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
 
@@ -29,6 +29,8 @@ function defaultLook() {
     bow: null,
     stripes: null,
     lace: null,
+    cuffButtons: null,
+    border: null,
   };
 }
 
@@ -110,7 +112,7 @@ const lookSchema = {
     shading: { enum: [...SHADINGS] },
     closure: {
       type: ['object', 'null'], required: ['type', 'color'], additionalProperties: false,
-      description: 'how the front closes, painted: a button strip, two rows of buttons, a zip or lacing, in this colour',
+      description: 'how the front closes, painted: a button strip, two rows of buttons, a zip, lacing or braid (bars of cord with a button at each end), in this colour. On a boot: lacing up the front of its shaft, the only kind it takes',
       properties: { type: { enum: [...CLOSURES] }, color: { type: 'string', pattern: HEX } },
     },
     belt: {
@@ -128,6 +130,16 @@ const lookSchema = {
       type: ['object', 'null'], required: ['color', 'width', 'at'], additionalProperties: false,
       description: 'a lace edge, painted with its holes cut out: its colour, its width in metres, and the edges it runs along. The outer band of the cloth there is the lace; trim and stripes on the same edge start where it ends',
       properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: LACE_WIDTH.min, maximum: LACE_WIDTH.max }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
+    },
+    cuffButtons: {
+      type: ['object', 'null'], required: ['color', 'count'], additionalProperties: false,
+      description: 'painted buttons at each sleeve\'s end, in a row up the arm on its outer side: their colour and how many (1 to 3). On a cuff they sit in the middle of it',
+      properties: { color: { type: 'string', pattern: HEX }, count: { type: 'integer', minimum: 1, maximum: CUFF_BUTTONS_MAX } },
+    },
+    border: {
+      type: ['object', 'null'], required: ['color', 'width', 'motif', 'at'], additionalProperties: false,
+      description: 'an ornamental border, painted: a motif repeated along edges, in from any lace, trim and stripes there. Its colour, its width in metres (the motif\'s height), the motif, and the edges it follows',
+      properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: BORDER_WIDTH.min, maximum: BORDER_WIDTH.max }, motif: { enum: [...BORDERS] }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
     },
     placket: { type: 'boolean', description: 'kept from before closures had kinds: a button strip in the trim colour, read when `closure` is absent' },
   },

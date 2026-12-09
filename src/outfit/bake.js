@@ -33,7 +33,7 @@
 //   encodePng(width, height, rgb, alpha?) → PNG bytes
 
 import { zlibSync } from 'fflate';
-import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, EDGES } from './families.js';
+import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, EDGES } from './families.js';
 
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
@@ -157,6 +157,8 @@ export function needsBake(look) {
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
   if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
+  // buttons at the sleeves' ends, and an ornamental border
+  if (look.cuffButtons || look.border?.at?.length) return true;
   // a lace edge is painted, and its holes cut out
   if (look.lace?.at?.length) return true;
   // a gathered part's folds are painted (partLook marks its look): toon shading alone leaves them flat
@@ -197,21 +199,31 @@ const LACE_EDGES = Object.freeze({ ...OWN_EDGES, hood: [], petticoat: ['hem'] })
  * ./build.js), so the bow lies on the collar and not under it; no other such part takes one.
  * Every other part takes the look as it is, but for the edges those parts have taken (`taken`, edge names):
  * a shell under a collar has no neck edge to trim, and a skirt with a frill no hem. `laceOff`: the edges no lace
- * follows on this part (partLooks).
+ * follows on this part (partLooks); `borderOff`: the ones no border does.
+ * A border goes as stripes do: along a part's own edges, a collar's, a cuff's or a frill's being that part's. Buttons
+ * at the sleeves' ends are painted on the cuffs where the garment has them, and on the cloth where it has none.
  */
-export function partLook(look, name, taken = [], frame = null, laceOff = []) {
+export function partLook(look, name, taken = [], frame = null, laceOff = [], borderOff = laceOff) {
   const edges = OWN_EDGES[name];
   if (!look) return look;
   if (!edges) {
     // an edge a band has taken is no edge of this part: no trim there and no lines
-    if (!taken.length && !(laceOff.length && look.lace?.at?.length)) return look;
+    const noButtons = !!look.cuffButtons && taken.includes('cuff');
+    if (!taken.length && !(laceOff.length && look.lace?.at?.length) && !(borderOff.length && look.border?.at?.length)) return look;
     const trimAt = Array.isArray(look.trimAt) ? look.trimAt.filter((e) => !taken.includes(e)) : null;
     const at = look.stripes?.at ? look.stripes.at.filter((e) => !taken.includes(e)) : null;
     const laceAt = look.lace?.at ? look.lace.at.filter((e) => !taken.includes(e) && !laceOff.includes(e)) : null;
-    if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length) && (!laceAt || laceAt.length === look.lace.at.length)) return look;
-    return { ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}), ...(laceAt ? { lace: laceAt.length ? { ...look.lace, at: laceAt } : null } : {}) };
+    const borderAt = look.border?.at ? look.border.at.filter((e) => !taken.includes(e) && !borderOff.includes(e)) : null;
+    if ((!trimAt || trimAt.length === look.trimAt.length) && (!at || at.length === look.stripes.at.length) && (!laceAt || laceAt.length === look.lace.at.length)
+      && (!borderAt || borderAt.length === look.border.at.length) && !noButtons) return look;
+    return {
+      ...look, ...(trimAt ? { trimAt } : {}), ...(at ? { stripes: at.length ? { ...look.stripes, at } : null } : {}),
+      ...(laceAt ? { lace: laceAt.length ? { ...look.lace, at: laceAt } : null } : {}),
+      ...(borderAt ? { border: borderAt.length ? { ...look.border, at: borderAt } : null } : {}),
+      ...(noButtons ? { cuffButtons: null } : {}),
+    };
   }
-  const out = { ...look, closure: null, belt: null, bow: (frame?.bowY != null && look.bow) || null };
+  const out = { ...look, closure: null, belt: null, bow: (frame?.bowY != null && look.bow) || null, cuffButtons: (name === 'cuff' && look.cuffButtons) || null };
   delete out.placket;
   // what hangs from a hem is gathered: its folds are painted into its texture (bakePart), so it always has one
   if (GATHERED.includes(name)) out.gathers = true;
@@ -223,6 +235,9 @@ export function partLook(look, name, taken = [], frame = null, laceOff = []) {
   out.stripes = at.length ? { ...look.stripes, at } : null;
   const laceAt = look.lace?.at?.filter((e) => LACE_EDGES[name].includes(e) && !laceOff.includes(e)) ?? [];
   out.lace = laceAt.length ? { ...look.lace, at: laceAt } : null;
+  // (a border needs the edge's own line, as lace does: a hood's rim has none)
+  const borderAt = look.border?.at?.filter((e) => edges.includes(e) && LACE_EDGES[name].includes(e) && !borderOff.includes(e)) ?? [];
+  out.border = borderAt.length ? { ...look.border, at: borderAt } : null;
   const own = look.colors?.[name];
   if (own) {
     out.colors = { ...look.colors, base: own };
@@ -250,10 +265,19 @@ export function partLooks(look, parts) {
   if (parts.some((p) => p.name === 'shell' && p.edges?.front)) off.push('neck');
   const under = has('petticoat') ? [...off, 'hem'] : off;
   return parts.map((p) => {
-    const own = partLook(look, p.name, taken, p.frame, p.name === 'hat' ? EDGES : p.name === 'petticoat' ? off : under);
-    if (!own?.lace?.at?.length || !p.edges) return own;
-    const at = own.lace.at.filter((name) => p.edges[name]);
-    return at.length === own.lace.at.length ? own : { ...own, lace: at.length ? { ...own.lace, at } : null };
+    let own = partLook(look, p.name, taken, p.frame, p.name === 'hat' ? EDGES : p.name === 'petticoat' ? off : under, p.name === 'hat' ? EDGES : off);
+    if (!own || !p.edges) return own;
+    if (own.lace?.at?.length) {
+      const at = own.lace.at.filter((name) => p.edges[name]);
+      if (at.length !== own.lace.at.length) own = { ...own, lace: at.length ? { ...own.lace, at } : null };
+    }
+    // (and so with a border, and with buttons at the sleeves' ends: a part with no sleeve has none)
+    if (own.border?.at?.length) {
+      const at = own.border.at.filter((name) => p.edges[name]);
+      if (at.length !== own.border.at.length) own = { ...own, border: at.length ? { ...own.border, at } : null };
+    }
+    if (own.cuffButtons && !(p.frame?.sleeve && p.edges.cuff)) own = { ...own, cuffButtons: null };
+    return own;
   });
 }
 
@@ -318,19 +342,41 @@ function detailsOn(part, look, trimW, laceW = {}) {
   let lo = Infinity, hi = -Infinity;
   for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
   const open = !!part.edges?.front;
-  const d = { open, fine: false };
+  const d = { open, fine: false, finer: false };
   const cl = closureOf(look);
-  if (cl && f.frontTop != null && f.frontBottom != null && hi > f.frontBottom && lo < f.frontTop) {
-    const two = cl.type === 'double', lace = cl.type === 'lacing';
+  if (cl && cl.type === 'lacing' && f.bootTop != null && f.bootBottom != null && hi > f.bootBottom) {
+    // a boot: lacing up the front of each shaft, from where the foot starts to under the top's trim. The shaft's
+    // front line is fitted to the cloth that faces forward, each side (x = c0 + c1 y, least squares)
+    const N = part.restNormal, legs = [];
+    for (const sx of [-1, 1]) {
+      let n = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+      for (let i = 0; i < P.length; i += 3) {
+        if (P[i] * sx <= 0 || P[i + 1] < f.bootBottom || N[i + 2] < 0.5) continue;
+        n++; sy += P[i + 1]; sxx += P[i]; syy += P[i + 1] * P[i + 1]; sxy += P[i] * P[i + 1];
+      }
+      const den = n * syy - sy * sy, c1 = n > 2 && den > 1e-9 ? (n * sxy - sy * sxx) / den : 0;
+      legs.push(n ? [(sxx - c1 * sy) / n, c1] : null);
+    }
+    const r = BOOT_LACING.eyelet, pitch = BOOT_LACING.pitch;
+    const top = Math.min(f.bootTop, hi) - Math.max(0.016, (laceW.cuff || 0) + trimW + r + 0.006);
+    const last = Math.floor((top - (f.bootBottom + r)) / pitch);
+    if (legs[0] && legs[1] && last >= 1) {
+      d.closure = { type: 'lacing', color: hex(cl.color), r, pitch, top, last, y0: f.bootBottom - 0.004, y1: f.bootTop, inset: 0, half: BOOT_LACING.half, gap: BOOT_LACING.gap, cord: BOOT_LACING.cord, legs };
+      d.fine = true;
+    }
+  } else if (cl && f.frontTop != null && f.frontBottom != null && hi > f.frontBottom && lo < f.frontTop) {
+    const two = cl.type === 'double', lace = cl.type === 'lacing', braid = cl.type === 'braid';
     // a button, or an eyelet: its radius, and how far apart they are down the front
-    const r = lace ? 0.003 : two ? 0.0065 : 0.006, pitch = lace ? 0.028 : two ? 0.08 : 0.075;
+    const r = lace ? 0.003 : braid ? BRAID.button : two ? 0.0065 : 0.006, pitch = lace ? 0.028 : braid ? BRAID.pitch : two ? 0.08 : 0.075;
     // the first one's middle: under the neckline's trim; on an open front, under where the lapels start
     const above = laceW.neck || 0, below = laceW.hem || (part.edges?.hem ? 0 : laceW.waist) || 0, along = laceW.front || 0;
     const top = (open && f.lapelY != null ? Math.min(f.frontTop, f.lapelY) : f.frontTop) - Math.max(lace ? 0.018 : 0.028, above + trimW + r + 0.008);
-    const bottom = lace && f.laceBottom != null ? Math.max(f.frontBottom, f.laceBottom) : f.frontBottom;
+    // (lacing and braid close the bodice: they stop a little under the waist)
+    const bottom = (lace || braid) && f.laceBottom != null ? Math.max(f.frontBottom, f.laceBottom) : f.frontBottom;
     const last = Math.floor((top - (bottom + below + trimW + r + 0.008)) / pitch);
     // on an open front they stand in from its edge, clear of the trim along it
-    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, inset: Math.max(lace ? 0.012 : 0.022, along + trimW + r + 0.006) };
+    // (on an open front a braid's bar runs from the edge to its button, the same length past any trim or lace)
+    d.closure = { type: cl.type, color: hex(cl.color), r, pitch, top, last, y0: f.frontBottom, y1: f.frontTop, half: LACING.half, gap: LACING.gap, cord: LACING.cord, inset: braid ? BRAID.open + along + trimW : Math.max(lace ? 0.012 : 0.022, along + trimW + r + 0.006) };
     d.fine = true;
   }
   const b = look?.belt;
@@ -359,8 +405,51 @@ function detailsOn(part, look, trimW, laceW = {}) {
     });
     if (at.length) { d.stripes = { color: hex(st.color), count, at }; d.fine = true; }
   }
-  return d.closure || d.belt || d.bow || d.stripes ? d : null;
+  const cb = look?.cuffButtons, E = part.edges?.cuff;
+  if (cb && f.sleeve && E) {
+    // Buttons at each sleeve's end, in a row up the arm on its outer side, a little toward the front. On a cuff
+    // (a part of its own) the row is in the middle of the cuff's depth, and a short cuff has smaller buttons; on
+    // the cloth it starts past the edge's lace, trim and lines.
+    const cuff = part.name === 'cuff';
+    const banded = trimW > 0 && (look.trimAt ?? ['cuff']).includes('cuff') ? trimW : 0;
+    const lines = d.stripes?.at.find((s) => s.e === E);
+    const past = (laceW.cuff || 0) + Math.max(banded, lines ? lines.start + d.stripes.count * (STRIPE.width + STRIPE.gap) - STRIPE.gap : 0);
+    let depth = 0;
+    for (let i = 0; i < E.length; i++) if (E[i] > depth) depth = E[i];
+    const room = cuff ? depth - past : f.sleeve - past - 0.012;
+    const r = Math.min(CUFF_BUTTON.r, room * 0.3);
+    const pitch = 2 * r + CUFF_BUTTON.gap;
+    const count = Math.min(CUFF_BUTTONS_MAX, Math.max(1, Math.round(cb.count ?? 1)), Math.floor((room - 2 * r - 0.004) / pitch) + 1);
+    // the arm's middle at the sleeve's end, each side: the middle of the cloth there, up and down and front to back
+    const mid = [-1, 1].map((sx) => {
+      let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < E.length; i++) {
+        if (P[3 * i] * sx <= 0 || !(E[i] < 0.05)) continue;
+        const y = P[3 * i + 1], z = P[3 * i + 2];
+        if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      return y1 >= y0 ? [(y0 + y1) / 2, (z0 + z1) / 2] : null;
+    });
+    if (r >= 0.0025 && count >= 1 && mid[0] && mid[1]) {
+      const first = cuff ? past + (room - (count - 1) * pitch) / 2 : past + r + 0.008;
+      d.cuff = { color: hex(cb.color), e: E, r, pitch, count, first, mid };
+      d.fine = true;
+      // (a cuff's own texture covers both arms and the gap between them: it is small, and baked finer still)
+      d.finer = cuff;
+    }
+  }
+  return d.closure || d.belt || d.bow || d.stripes || d.cuff ? d : null;
 }
+
+// Lacing's measures, in metres: how far each row of eyelets is from the middle, the half width of the gap they
+// close and of the lace across it; and a boot's, which is narrower, with its eyelet's radius and its rows' pitch
+const LACING = Object.freeze({ half: 0.02, gap: 0.006, cord: 0.003 });
+const BOOT_LACING = Object.freeze({ half: 0.013, gap: 0.0045, cord: 0.0024, eyelet: 0.0028, pitch: 0.021 });
+
+// A sleeve's button: its radius, the gap between two in a row, and where round the arm the row is: the way from
+// the arm's middle to it, in the rest pose (arms out level), as (up, forward). It is 55° forward of the top: with
+// the arms down that is between the front and the outer side, so the row shows from the front and from the side.
+const CUFF_BUTTON = Object.freeze({ r: 0.0055, gap: 0.005, up: 0.5736, forward: 0.8192 });
 
 // The shade painted in a gathered part's folds: the colour it goes toward (the flat look's shade over its base,
 // ./item.js BAKED_SHADE), how far at a valley's deepest (`most`), and how much of that already at the seam
@@ -378,16 +467,47 @@ function paintStripes(col, s, e, start, tri) {
   if (k > 0) mixInto(col, s.color, 1, k);
 }
 
+// Braid: a bar's half length across a shut front at the top row and at the last one, its length from the edge of an
+// open front, the cord's half thickness, its button's radius, and how far apart the bars are down the front (metres)
+const BRAID = Object.freeze({ half: Object.freeze([0.066, 0.044]), open: 0.045, cord: 0.003, button: 0.0055, pitch: 0.044 });
+
+// one bar of braid at a texel `along` it from its start (its length `length`) and `y` up the front
+function paintBraid(col, c, along, length, y, tri) {
+  const k = Math.floor((c.top - y) / c.pitch + 0.5);
+  if (k < 0 || k > c.last) return;
+  const dy = Math.abs(y - (c.top - k * c.pitch));
+  const on = cover(Math.min(BRAID.cord - dy, along, length - along), tri);
+  // (two cords side by side: darker along its edges and along the line between the two)
+  if (on > 0) mixInto(col, c.color, 1 - 0.24 * Math.max(cover(dy - BRAID.cord * 0.72, tri), cover(BRAID.cord * 0.16 - dy, tri)), on);
+}
+
 // one button of a column, its middle `dx` across from the texel; the buttons run down from c.top, c.pitch apart
 function paintButton(col, c, dx, y, tri) {
   const k = Math.floor((c.top - y) / c.pitch + 0.5);
   if (k < 0 || k > c.last) return;
   const dy = y - (c.top - k * c.pitch);
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  // the cloth a little darker round it, then the button, darker toward its rim
-  darken(col, 0.8, cover(c.r + 0.0014 - dist, tri));
-  const k1 = cover(c.r - dist, tri);
-  if (k1 > 0) mixInto(col, c.color, 1 - 0.4 * step(c.r * 0.5, c.r, dist), k1);
+  inkButton(col, c.color, c.r, Math.sqrt(dx * dx + dy * dy), tri);
+}
+
+// a button of radius r, the texel `dist` from its middle: the cloth a little darker round it, then the button,
+// darker toward its rim
+function inkButton(col, color, r, dist, tri) {
+  darken(col, 0.8, cover(r + 0.0014 - dist, tri));
+  const k1 = cover(r - dist, tri);
+  if (k1 > 0) mixInto(col, color, 1 - 0.4 * step(r * 0.5, r, dist), k1);
+}
+
+// The buttons at a sleeve's end (detailsOn), on a texel at (y, z) of the rest shape, on the side `side` (0: x < 0),
+// e in from the sleeve's edge.
+function paintCuffButtons(col, b, side, y, z, e, tri) {
+  const m = b.mid[side], ry = y - m[0], rz = z - m[1];
+  // on the row's side of the arm only
+  if (ry * CUFF_BUTTON.up + rz * CUFF_BUTTON.forward <= 0) return;
+  const across = ry * CUFF_BUTTON.forward - rz * CUFF_BUTTON.up;
+  const k = Math.min(b.count - 1, Math.max(0, Math.floor((e - b.first) / b.pitch + 0.5)));
+  const along = e - b.first - k * b.pitch;
+  const dist = Math.sqrt(across * across + along * along);
+  if (dist < b.r + 0.0014 + tri) inkButton(col, b.color, b.r, dist, tri);
 }
 
 // A closure on a texel at (x, y) of the rest shape, facing nz toward the front. On an open part, e is its distance in
@@ -399,6 +519,12 @@ function paintClosure(col, c, open, x, y, nz, e, eg, tri) {
   if (open) {
     // along the edge of the opening: buttons on the wearer's left (both sides for two rows), a zip's teeth on both
     if (e > c.inset + 0.02 || eg < 0.2) return;
+    if (c.type === 'braid') {
+      // a bar from the opening's edge to its button, on both sides
+      paintBraid(col, c, e / eg, c.inset, y, tri);
+      paintButton(col, c, (e - c.inset) / eg, y, tri);
+      return;
+    }
     if (c.type === 'zip') {
       const k = cover((0.0034 - e) / eg, tri);
       if (k > 0) mixInto(col, c.color, 0.78 + 0.22 * band((c.y1 - y) / 0.005, 0.5, tri / 0.005), k);
@@ -416,18 +542,27 @@ function paintClosure(col, c, open, x, y, nz, e, eg, tri) {
     // the edge of the side that laps over, on the wearer's left, and a row of buttons on each side
     darken(col, 0.74, cover(0.0012 - Math.abs(x - 0.058), tri));
     if (ax < 0.032 + c.r + tri) paintButton(col, c, ax - 0.032, y, tri);
+  } else if (c.type === 'braid') {
+    // bars across the chest, shorter toward the waist, a button at each end; the line the two sides meet on
+    const k = Math.floor((c.top - y) / c.pitch + 0.5);
+    if (k < 0 || k > c.last) return;
+    const half = BRAID.half[0] + (BRAID.half[1] - BRAID.half[0]) * (c.last > 0 ? k / c.last : 0);
+    if (ax > half + c.r + 0.002 + tri) return;
+    darken(col, 0.8, cover(0.0009 - ax, tri) * cover(BRAID.cord + 0.004 - Math.abs(y - (c.top - k * c.pitch)), tri));
+    paintBraid(col, c, half - ax, 2 * half, y, tri);
+    paintButton(col, c, ax - half, y, tri);
   } else if (c.type === 'lacing') {
     // the gap the lacing closes, a lace crossing it from each eyelet to the next one down on the other side, and
     // the eyelets
     const top = c.top, bottom = top - c.last * c.pitch;
     if (c.last < 1 || y > top + c.r + tri || y < bottom - c.r - tri) return;
-    darken(col, 0.72, cover(0.006 - ax, tri) * cover(Math.min(top - y, y - bottom) + 0.004, tri));
+    darken(col, 0.72, cover(c.gap - ax, tri) * cover(Math.min(top - y, y - bottom) + 0.004, tri));
     const t = frac((top - y) / c.pitch);
     if (y <= top && y >= bottom) {
-      const lace = cover(0.003 - Math.min(Math.abs(x - 0.02 * (1 - 2 * t)), Math.abs(x + 0.02 * (1 - 2 * t))), tri);
+      const lace = cover(c.cord - Math.min(Math.abs(x - c.half * (1 - 2 * t)), Math.abs(x + c.half * (1 - 2 * t))), tri);
       if (lace > 0) mixInto(col, c.color, 1, lace);
     }
-    paintButton(col, c, ax - 0.02, y, tri);
+    paintButton(col, c, ax - c.half, y, tri);
   } else {
     // a zip: its tape, its teeth in two tones, and the pull under the neckline
     darken(col, 0.86, cover(0.0085 - ax, tri));
@@ -491,8 +626,11 @@ const LACE = Object.freeze({ pitch: 0.85, round: 0.56, eye: Object.freeze([0.4, 
 // A place found by a crossing moves evenly with the cloth, where a "foremost vertex" would jump between two.
 // A vertex within `reach` of the edge is where the nearest point of the line is.
 // → { phase (per vertex, in scallops), turns (the scallops in its loop; 0 on an open line), pitch (its scallop's
-//   width, metres), lines: [{ closed, length, scallops }] }, or null when the part has no such line
-function laceLines(part, e, pitch, reach) {
+//   width, metres), lines: [{ closed, length, scallops }], place, nearTo }, or null when the part has no such line.
+// `place` and `nearTo` find the same for any point on the cloth (below): a border asks them for each texel.
+// With `corners` (a border), a line that turns a corner is cut from corner to corner instead, and `place` goes by
+// the line eased (below).
+function laceLines(part, e, pitch, reach, corners = false) {
   const P = part.restCloth || part.restPosition, I = part.index, n = P.length / 3;
   const of = new Int32Array(n), first = new Map();
   for (let i = 0; i < n; i++) {
@@ -615,7 +753,217 @@ function laceLines(part, e, pitch, reach) {
     phase[i] = f; turns[i] = bl.turns; width[i] = bl.pitch;
   }
   for (let i = 0; i < n; i++) if (of[i] !== i) { phase[i] = phase[of[i]]; turns[i] = turns[of[i]]; width[i] = width[of[i]]; }
-  return { phase, turns, pitch: width, lines: lines.map((l) => ({ closed: l.closed, length: l.L, scallops: l.count })) };
+
+  // Every piece of every line, for a point on the cloth to find its own place along the edge: where the line turns a
+  // corner (a V neckline at the shoulder) the nearest point jumps from one arm to the other, and a place taken from a
+  // triangle's three corners would run through everything between within that one triangle.
+  let pieces = 0;
+  for (const line of lines) pieces += line.segs;
+  const SA = new Float64Array(8 * pieces), SL = new Array(pieces), SK = new Int32Array(pieces);
+  for (let li = 0, q = 0; li < lines.length; li++) {
+    const line = lines[li], v = line.v, m = v.length;
+    line.q0 = q;
+    for (let k = 0; k < line.segs; k++, q++) {
+      const a = v[k], b = v[(k + 1) % m], o = 8 * q;
+      SA[o] = X(a); SA[o + 1] = Y(a); SA[o + 2] = Z(a); SA[o + 3] = X(b) - X(a); SA[o + 4] = Y(b) - Y(a); SA[o + 5] = Z(b) - Z(a);
+      SA[o + 6] = line.S[k]; SA[o + 7] = line.S[k + 1] - line.S[k];
+      SL[q] = line; SK[q] = k;
+    }
+  }
+
+  // A border's corners. A line with a corner (the point of a V neckline, in front and at the back) is cut
+  // into spans from corner to corner (and from an open line's ends), each in whole repeats with a motif's middle on
+  // the corner: so two arms' motifs meet on the line between them alike, as a mitred border's do, where one cut
+  // evenly round the whole line would meet anyhow. Two spans that are each other's across the body take the same
+  // number of repeats. A corner is where the line turns sharply at once (over CORNER.turn within CORNER.near either
+  // way: a small ring turns as far, but not at once) and goes on in another direction (its arms, from CORNER.from
+  // to CORNER.to away, over CORNER.arms apart and no less than its turn by 25°: a nick a few millimetres deep turns
+  // sharply and goes on as it came), without doubling back on itself (CORNER.fold: cloth folded over at a seam does),
+  // its arms meeting at it (below).
+  // Only a line across the body's middle has them (a neckline, a hem, a waist): a ring round one limb is cut evenly,
+  // alike with its pair. And a corner off the middle counts only with its like across the body, so the two sides
+  // are cut alike.
+  if (corners) for (const line of lines) {
+    const { v, S, L, segs } = line, m = v.length;
+    if (!line.middle || L < 3 * CORNER.to) continue;
+    // the line's point at s (a loop's taken round, an open line's kept to its ends)
+    const point = (out, s0) => {
+      const s = line.closed ? s0 - Math.floor(s0 / L) * L : Math.min(L, Math.max(0, s0));
+      let k = 0;
+      while (k < segs - 1 && S[k + 1] < s) k++;
+      const a = v[k], b = v[(k + 1) % m], w = S[k + 1] - S[k], t = w > 0 ? (s - S[k]) / w : 0;
+      out[0] = X(a) + (X(b) - X(a)) * t; out[1] = Y(a) + (Y(b) - Y(a)) * t; out[2] = Z(a) + (Z(b) - Z(a)) * t;
+    };
+    const pa = [0, 0, 0], pb = [0, 0, 0], qa = [0, 0, 0], qb = [0, 0, 0], sharp = [];
+    for (let j = line.closed ? 0 : 1; j <= (line.closed ? m - 1 : m - 2); j++) {
+      if (!line.closed && (S[j] < CORNER.to || L - S[j] < CORNER.to)) continue;
+      point(pa, S[j] - CORNER.near); point(pb, S[j] + CORNER.near);
+      const c = v[j], ux = X(c) - pa[0], uy = Y(c) - pa[1], uz = Z(c) - pa[2], vx = pb[0] - X(c), vy = pb[1] - Y(c), vz = pb[2] - Z(c);
+      const lu = Math.sqrt(ux * ux + uy * uy + uz * uz), lv = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      if (!(lu > 0 && lv > 0)) continue;
+      const cos = (ux * vx + uy * vy + uz * vz) / (lu * lv);
+      if (!(cos < CORNER.turn)) continue;
+      point(pa, S[j] - CORNER.to); point(qa, S[j] - CORNER.from); point(qb, S[j] + CORNER.from); point(pb, S[j] + CORNER.to);
+      const ax = qa[0] - pa[0], ay = qa[1] - pa[1], az = qa[2] - pa[2], bx = pb[0] - qb[0], by = pb[1] - qb[1], bz = pb[2] - qb[2];
+      const la = Math.sqrt(ax * ax + ay * ay + az * az), lb = Math.sqrt(bx * bx + by * by + bz * bz);
+      if (!(la > 0 && lb > 0)) continue;
+      const arms = (ax * bx + ay * by + az * bz) / (la * lb);
+      // (its arms as far apart as its turn, to within 25°: cos(turn − 25°), with no angle taken)
+      if (!(arms < CORNER.arms && arms > CORNER.fold && arms <= cos * CORNER.keep[0] + Math.sqrt(Math.max(0, 1 - cos * cos)) * CORNER.keep[1])) continue;
+      // (and its arms, carried on straight, meet at it: where the line steps aside, a neckline's front from its
+      // back over the shoulder, an arm's line passes the turn by the step. A point is rounded off over a few
+      // millimetres, so it lies inside where its arms meet by more the sharper it is: as a point rounded to
+      // CORNER.round would, and CORNER.meet at the least)
+      const lim = Math.max(CORNER.meet, CORNER.round * (1 - Math.sqrt(Math.max(0, (1 + arms) / 2))));
+      const cax = X(c) - qa[0], cay = Y(c) - qa[1], caz = Z(c) - qa[2], cbx = X(c) - qb[0], cby = Y(c) - qb[1], cbz = Z(c) - qb[2];
+      const ta = (cax * ax + cay * ay + caz * az) / la, tb = (cbx * bx + cby * by + cbz * bz) / lb;
+      if (!(cax * cax + cay * cay + caz * caz - ta * ta < lim * lim && cbx * cbx + cby * cby + cbz * cbz - tb * tb < lim * lim)) continue;
+      sharp.push({ j, s: S[j], cos, u: [ux / lu, uy / lu, uz / lu], v: [vx / lv, vy / lv, vz / lv], x: X(c), y: Y(c), z: Z(c) });
+    }
+    // (of the turns within CORNER.apart of each other, the sharpest)
+    sharp.sort((a, b) => a.cos - b.cos || a.j - b.j);
+    const found = [];
+    for (const c of sharp) {
+      if (found.some((o) => { const d = Math.abs(o.s - c.s); return (line.closed ? Math.min(d, L - d) : d) < CORNER.apart; })) continue;
+      found.push(c);
+    }
+    for (let i = found.length - 1; i >= 0; i--) {
+      const c = found[i];
+      if (Math.abs(c.x) < 0.005 || found.some((o) => o !== c && Math.abs(o.x + c.x) < 0.015 && Math.abs(o.y - c.y) < 0.015 && Math.abs(o.z - c.z) < 0.015)) continue;
+      found.splice(i, 1);
+    }
+    if (!found.length) continue;
+    found.sort((a, b) => a.s - b.s);
+    // the spans: from each corner to the next (a loop's last to its first, an open line's from and to its ends)
+    const start = line.closed ? found.map((c) => c.s) : [0, ...found.map((c) => c.s)];
+    const spans = start.map((s0, i) => {
+      const len = (i + 1 < start.length ? start[i + 1] : line.closed ? start[0] + L : L) - s0, mid = [0, 0, 0];
+      point(mid, s0 + len / 2);
+      return { start: s0, len, ref: len, mid, count: 0, pitch: 0, from: 0 };
+    });
+    for (const a of spans) {
+      const pair = spans.find((b) => b !== a && Math.abs(b.mid[0] + a.mid[0]) < 0.02 && Math.abs(b.mid[1] - a.mid[1]) < 0.02 && Math.abs(b.mid[2] - a.mid[2]) < 0.02
+        && Math.abs(b.len - a.len) < 0.06 * Math.max(b.len, a.len));
+      if (pair) a.ref = (a.len + pair.len) / 2;
+    }
+    let total = 0;
+    for (const a of spans) { a.count = Math.max(1, Math.floor(a.ref / pitch + 0.5)); a.pitch = a.len / a.count; a.from = total; total += a.count; }
+    line.spans = spans; line.total = total; line.count = total;
+    if (line.closed) line.turns = total;
+    // each piece's span, and each corner's two (the one that ends on it and the one that starts there)
+    line.spanOf = new Int32Array(segs);
+    for (let k = 0; k < segs; k++) {
+      const at = (S[k] + S[k + 1]) / 2;
+      let i = spans.length - 1;
+      while (i > 0 && at < spans[i].start) i--;
+      // (a loop's pieces before its first corner are the last span's, come round)
+      line.spanOf[k] = at < spans[0].start ? spans.length - 1 : i;
+    }
+    line.corners = found.map((c, i) => ({ s: c.s, u: c.u, v: c.v, x: c.x, y: c.y, z: c.z, after: line.closed ? i : i + 1, before: line.closed ? (i + spans.length - 1) % spans.length : i }));
+  }
+  // The line a border is placed along is the edge's own, eased: each vertex at the mean of the line CORNER.ease
+  // either way of it (weighted to itself), no further than to the nearest corner or open end, which stay where they
+  // are. Where a neckline's front and back meet over the shoulder a step out of line, or a hem nicks at a seam, the
+  // nearest point of the edge itself jumps or stalls and the motif with it; along the eased line it runs on through.
+  if (corners) for (const line of lines) {
+    const { v, S, L, segs } = line, m = v.length, eased = new Float64Array(3 * m), p = [0, 0, 0];
+    const point = (out, s0) => {
+      const s = line.closed ? s0 - Math.floor(s0 / L) * L : Math.min(L, Math.max(0, s0));
+      let k = 0;
+      while (k < segs - 1 && S[k + 1] < s) k++;
+      const a = v[k], b = v[(k + 1) % m], w = S[k + 1] - S[k], t = w > 0 ? (s - S[k]) / w : 0;
+      out[0] = X(a) + (X(b) - X(a)) * t; out[1] = Y(a) + (Y(b) - Y(a)) * t; out[2] = Z(a) + (Z(b) - Z(a)) * t;
+    };
+    for (let j = 0; j < m; j++) {
+      let h = Math.min(CORNER.ease, L / 8);
+      if (!line.closed) h = Math.min(h, S[j], L - S[j]);
+      if (line.corners) for (const c of line.corners) { const d = Math.abs(c.s - S[j]); h = Math.min(h, line.closed ? Math.min(d, L - d) : d); }
+      let x = 0, y = 0, z = 0;
+      for (let i = -4; i <= 4; i++) {
+        const w = 5 - (i < 0 ? -i : i);
+        point(p, S[j] + h * i / 4);
+        x += w * p[0]; y += w * p[1]; z += w * p[2];
+      }
+      eased[3 * j] = x / 25; eased[3 * j + 1] = y / 25; eased[3 * j + 2] = z / 25;
+    }
+    for (let k = 0; k < segs; k++) {
+      const a = 3 * k, b = 3 * ((k + 1) % m), o = 8 * (line.q0 + k);
+      SA[o] = eased[a]; SA[o + 1] = eased[a + 1]; SA[o + 2] = eased[a + 2];
+      SA[o + 3] = eased[b] - eased[a]; SA[o + 4] = eased[b + 1] - eased[a + 1]; SA[o + 5] = eased[b + 2] - eased[a + 2];
+    }
+  }
+  // how far a point is from piece q, squared; `along[0]`: how far along the piece its nearest point is (0 to 1)
+  const along = [0];
+  const far2 = (q, px, py, pz) => {
+    const o = 8 * q, abx = SA[o + 3], aby = SA[o + 4], abz = SA[o + 5], apx = px - SA[o], apy = py - SA[o + 1], apz = pz - SA[o + 2];
+    const l2 = abx * abx + aby * aby + abz * abz;
+    const t = l2 > 0 ? clamp01((apx * abx + apy * aby + apz * abz) / l2) : 0;
+    const dx = apx - abx * t, dy = apy - aby * t, dz = apz - abz * t;
+    along[0] = t;
+    return dx * dx + dy * dy + dz * dz;
+  };
+  /**
+   * The pieces one of which is nearest to any point within `r` of (cx, cy, cz): all that are no further from it
+   * than the nearest is, by 2r. → their numbers, for `place`
+   */
+  const nearTo = (cx, cy, cz, r) => {
+    const far = new Float64Array(pieces);
+    let lo = Infinity;
+    for (let q = 0; q < pieces; q++) { far[q] = Math.sqrt(far2(q, cx, cy, cz)); if (far[q] < lo) lo = far[q]; }
+    const out = [], lim = lo + 2 * r + 1e-9;
+    for (let q = 0; q < pieces; q++) if (far[q] <= lim) out.push(q);
+    return out;
+  };
+  /**
+   * A point's place along the edge: where the nearest point of the line is, of the pieces `among` (all of them
+   * when left out). → out[0]: the place in scallops, as `phase`; out[1]: that line's scallop width
+   */
+  const place = (out, px, py, pz, among = null) => {
+    let best = Infinity, bq = -1, bt = 0;
+    const count = among ? among.length : pieces;
+    for (let j = 0; j < count; j++) {
+      const q = among ? among[j] : j, d2 = far2(q, px, py, pz);
+      if (d2 < best) { best = d2; bq = q; bt = along[0]; }
+    }
+    if (bq < 0) return false;
+    const bl = SL[bq], bs = SA[8 * bq + 6] + SA[8 * bq + 7] * bt;
+    if (bl.spans) {
+      // A line with corners: the span's own repeats. A point whose nearest point of the line is at a corner (within
+      // CORNER.near of it) is placed against the corner's two arms taken straight: inside the corner the nearer
+      // arm's, round the outside of it each arm's carried on straight to the line between the two.
+      const k = SK[bq], sp = bl.spans;
+      let c = null;
+      for (const o of bl.corners) {
+        const d = Math.abs(bs - o.s);
+        if ((bl.closed ? Math.min(d, bl.L - d) : d) < CORNER.near) { c = o; break; }
+      }
+      let f, w;
+      if (c) {
+        const rx = px - c.x, ry = py - c.y, rz = pz - c.z, r2 = rx * rx + ry * ry + rz * rz;
+        const ta = rx * c.u[0] + ry * c.u[1] + rz * c.u[2], tb = rx * c.v[0] + ry * c.v[1] + rz * c.v[2];
+        const onA = ta > 0 && tb < 0 ? ta <= -tb : ta <= 0 && tb >= 0 ? r2 - ta * ta <= r2 - tb * tb : ta <= 0;
+        if (onA) { const a = sp[c.before]; w = a.pitch; f = a.from + a.count + ta / w; }
+        else { const a = sp[c.after]; w = a.pitch; f = a.from + tb / w; }
+      } else {
+        const a = sp[bl.spanOf[k]];
+        let along = bs - a.start;
+        if (along < 0) along += bl.L;
+        w = a.pitch; f = a.from + along / w;
+      }
+      if (bl.closed) f -= Math.floor(f / bl.total) * bl.total;
+      else if (bl.back) f = bl.total - f;
+      out[0] = f; out[1] = w;
+      return true;
+    }
+    let f = (bl.back ? bl.from - bs : bs - bl.from) / bl.pitch;
+    if (bl.turns) f -= Math.floor(f / bl.turns) * bl.turns;
+    out[0] = f; out[1] = bl.pitch;
+    return true;
+  };
+  return {
+    phase, turns, pitch: width, place, nearTo,
+    lines: lines.map((l) => ({ closed: l.closed, length: l.L, scallops: l.count, ...(l.spans ? { spans: l.spans.map((a) => ({ length: a.len, repeats: a.count })) } : {}) })),
+  };
 }
 
 // One texel of lace: f, its place along the edge in scallops; d, how far in from the edge it is; w, the lace's width;
@@ -634,6 +982,67 @@ function laceAt(out, f, d, w, pitch, tri, dots) {
   out[1] = 1 + (LACE.shade - 1) * (1 - step(0, rim, near));
 }
 
+
+// ---- an ornamental border ---------------------------------------------------------------------------------------
+
+/** A border's width as it is painted: the look's, kept inside BORDER_WIDTH. */
+const borderWidth = (border) => Math.min(BORDER_WIDTH.max, Math.max(BORDER_WIDTH.min, border?.width ?? BORDER_WIDTH.default));
+
+// Each motif's pitch along the edge, as a share of the border's width
+const BORDER_PITCH = Object.freeze({ diamonds: 1, zigzag: 0.8, waves: 1.2, key: 1.2 });
+// the gap between a border and what is nearer the edge (lace, a trim band, lines), or the edge itself
+const BORDER_GAP = 0.006;
+// a corner of an edge's line, for a border (laceLines): it turns over 40° within `near` either way, and its arms,
+// from `from` to `to` away, are between 45° and 150° apart, no less than the turn by 25° (`keep`: that angle's
+// cosine and sine), and pass by it when carried on straight no further than a point rounded off to `round` lies
+// inside its arms (`meet` at the least); of the corners within `apart`, the sharpest (turn, arms and fold:
+// cosines). `ease`: how far either way the line a border is placed along is eased
+const CORNER = Object.freeze({ near: 0.008, from: 0.015, to: 0.04, apart: 0.03, turn: 0.766, arms: 0.707, fold: -0.866, keep: Object.freeze([0.9063, 0.4226]), meet: 0.0025, round: 0.025, ease: 0.015 });
+
+// One texel of a border: f, its place along the edge in repeats (a whole number is a motif's middle); d, how far
+// into the border's band it is (0 at the side nearer the edge); w, the band's width; pitch, a repeat's length; tri,
+// the texel's size on the cloth. → how much of the texel the motif covers. Sums, products and square roots alone.
+function borderAt(motif, f, d, w, pitch, tri) {
+  if (d < -tri || d > w + tri) return 0;
+  const g = f - Math.floor(f + 0.5), s = g * pitch, t = d - w / 2, as = Math.abs(s), at = Math.abs(t);
+  // nothing of it outside its band
+  const inside = cover(Math.min(d, w - d), tri);
+  let k = 0;
+  if (motif === 'zigzag') {
+    // a line from one side of the band to the other and back, and a dot in each turn
+    const rise = 0.3 * w, slope = 4 * rise / pitch, line = (4 * Math.abs(g) - 1) * rise;
+    k = cover(0.07 * w - Math.abs(t - line) / Math.sqrt(1 + slope * slope), tri);
+    const hx = pitch / 2 - as, ty = t - 0.2 * w, by = t + 0.2 * w, dot = 0.07 * w;
+    k = Math.max(k, cover(dot - Math.sqrt(s * s + ty * ty), tri), cover(dot - Math.sqrt(hx * hx + by * by), tri));
+  } else if (motif === 'waves') {
+    // one wave to a repeat, each half an arch (4q(1 − q)), and a dot in each hollow
+    const h = g + 0.5, up = h < 0.5, q = up ? 2 * h : 2 * h - 1, sign = up ? 1 : -1, rise = 0.28 * w;
+    const slope = 8 * rise * (1 - 2 * q) / pitch;
+    k = cover(0.07 * w - Math.abs(t - sign * 4 * q * (1 - q) * rise) / Math.sqrt(1 + slope * slope), tri);
+    const hx = (q - 0.5) * pitch / 2, hy = t + sign * 0.14 * w;
+    k = Math.max(k, cover(0.08 * w - Math.sqrt(hx * hx + hy * hy), tri));
+  } else if (motif === 'key') {
+    // a line along the side nearer the edge, and a square hook rising from it in each repeat: up, across, down half
+    // way and back in. The band is five strokes tall and a repeat six long
+    const u = w / 5, hw = u / 2, x = (g + 0.5) * 6 * u;
+    const box = (x0, x1, t0, t1) => cover(Math.min(x - x0, x1 - x, t - t0, t1 - t), tri);
+    k = Math.max(
+      cover(hw - Math.abs(t + 2 * u), tri),
+      box(u - hw, u + hw, -2 * u - hw, 2 * u + hw),
+      box(u - hw, 5 * u + hw, 2 * u - hw, 2 * u + hw),
+      box(5 * u - hw, 5 * u + hw, -hw, 2 * u + hw),
+      box(3 * u - hw, 5 * u + hw, -hw, hw),
+    );
+  } else {
+    // diamonds: each an outline with a smaller one inside it, and a dot between two
+    const a = 0.4 * w, b = 0.44 * w, flat = a * b / Math.sqrt(a * a + b * b);
+    const in1 = (1 - as / a - at / b) * flat, ring = Math.min(in1, 0.085 * w - in1);
+    const a2 = 0.16 * w, b2 = 0.18 * w, in2 = (1 - as / a2 - at / b2) * (a2 * b2 / Math.sqrt(a2 * a2 + b2 * b2));
+    const hx = pitch / 2 - as;
+    k = Math.max(cover(ring, tri), cover(in2, tri), cover(0.06 * w - Math.sqrt(hx * hx + t * t), tri));
+  }
+  return k * inside;
+}
 
 // How many metres one unit of u and one unit of v cover on the cloth, averaged over the part by area.
 function uvScale(part) {
@@ -683,7 +1092,30 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
     if (edges.length) lace = { width: w, colour: hex(look.lace.color), edges, dots: true };
   }
   const details = detailsOn(part, look, trimW, laceW);
-  texel ||= details?.fine || lace ? DETAIL_TEXEL : 0.0025;
+  // an ornamental border: a motif along the edges it names that this part has, each with its line measured as
+  // lace's is. It starts past what the edge already has (lace, the trim's band, lines), and is as wide as the look
+  // asks or as the part has room for (a cuff or a collar is narrower than a hem's border). Each texel finds its own
+  // place along the edge (the nearest point of the edge's line), so the motif keeps its shape where the line turns
+  // a corner: there the two arms' motifs meet along the line between them, as a mitred border's do
+  let border = null;
+  if (look?.border?.at?.length && part.edges) {
+    const want = borderWidth(look.border), motif = BORDERS.includes(look.border.motif) ? look.border.motif : BORDERS[0], edges = [];
+    const banded = trimW > 0 && look.colors?.trim ? (Array.isArray(look.trimAt) ? look.trimAt : Object.keys(part.edges)) : [];
+    for (const name of look.border.at) {
+      const e = part.edges[name];
+      if (!e) continue;
+      const lines = details?.stripes?.at.find((s) => s.e === e);
+      const off = (laceW[name] || 0) + Math.max(banded.includes(name) ? trimW : 0, lines ? lines.start + details.stripes.count * (STRIPE.width + STRIPE.gap) - STRIPE.gap : 0) + BORDER_GAP;
+      let deep = 0;
+      for (let i = 0; i < e.length; i++) if (e[i] > deep) deep = e[i];
+      const w = Math.min(want, deep - off - 0.003);
+      if (w < 0.008) continue;
+      const line = laceLines(part, e, BORDER_PITCH[motif] * w, off + w + 0.08, true);
+      if (line) edges.push({ name, e, off, w, ...line });
+    }
+    if (edges.length) border = { motif, colour: hex(look.border.color), edges };
+  }
+  texel ||= details?.finer ? DETAIL_TEXEL / 2 : details?.fine || lace || border ? DETAIL_TEXEL : 0.0025;
   if (lace) lace.dots = LACE.dot[1] * lace.width >= texel;
   // (lace's holes are a few millimetres across: a part with lace is baked up to twice as wide and as high)
   maxSize ||= lace ? 2048 : 1024;
@@ -728,7 +1160,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   const rgb = new Uint8Array(W * H * 3);
   const alpha = lace ? new Uint8Array(W * H).fill(255) : null;
   const painted = new Uint8Array(W * H);
-  const p = [0, 0, 0], n = [0, 0, 0];
+  const p = [0, 0, 0], n = [0, 0, 0], at2 = [0, 0];
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
     const ax = out[2 * a] * W, ay = out[2 * a + 1] * H, bx = out[2 * b] * W, by = out[2 * b + 1] * H, cx = out[2 * c] * W, cy = out[2 * c + 1] * H;
@@ -760,6 +1192,8 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
     }
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx)));
     const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(H - 1, Math.floor(Math.max(ay, by, cy)));
+    // (a border: the pieces of each edge's line near this triangle, found when its first texel asks)
+    if (border) for (const x of border.edges) x.near = null;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px = x + 0.5, py = y + 0.5;
       const w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d;
@@ -790,6 +1224,8 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
         // under the trim: the strip runs into the bands at the neckline and the hem
         col[0] = col0; col[1] = col1; col[2] = col2;
         cx0 = w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c]; cy0 = w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1];
+        // (a boot's lacing is measured from its own shaft's front line)
+        if (closure.legs) { const leg = closure.legs[cx0 > 0 ? 1 : 0]; cx0 -= leg[0] + leg[1] * cy0; }
         paintClosure(col, closure, details.open, cx0, cy0, n[2], front ? w0 * front[a] + w1 * front[b] + w2 * front[c] : 0, eg, tri);
         col0 = col[0]; col1 = col[1]; col2 = col[2];
       }
@@ -806,6 +1242,26 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
         col[0] = col0; col[1] = col1; col[2] = col2;
         for (const s of stripes.at) paintStripes(col, stripes, w0 * s.e[a] + w1 * s.e[b] + w2 * s.e[c] - s.off, s.start, tri);
         col0 = col[0]; col1 = col[1]; col2 = col[2];
+      }
+      if (border) {
+        for (const x of border.edges) {
+          const db = w0 * x.e[a] + w1 * x.e[b] + w2 * x.e[c] - x.off;
+          if (db < -tri || db > x.w + tri) continue;
+          // its place along the edge: its own, where the nearest point of the edge's line is
+          if (!x.near) {
+            const mx = (RC[3 * a] + RC[3 * b] + RC[3 * c]) / 3, my = (RC[3 * a + 1] + RC[3 * b + 1] + RC[3 * c + 1]) / 3, mz = (RC[3 * a + 2] + RC[3 * b + 2] + RC[3 * c + 2]) / 3;
+            let r2 = 0;
+            for (const i of [a, b, c]) {
+              const dx = RC[3 * i] - mx, dy = RC[3 * i + 1] - my, dz = RC[3 * i + 2] - mz;
+              r2 = Math.max(r2, dx * dx + dy * dy + dz * dz);
+            }
+            x.near = x.nearTo(mx, my, mz, Math.sqrt(r2) + 2 * tri);
+          }
+          if (!x.place(at2, w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c], w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1],
+            w0 * RC[3 * a + 2] + w1 * RC[3 * b + 2] + w2 * RC[3 * c + 2], x.near)) continue;
+          const k = borderAt(border.motif, at2[0], db, x.w, at2[1], tri);
+          if (k > 0) { col0 += (border.colour[0] - col0) * k; col1 += (border.colour[1] - col1) * k; col2 += (border.colour[2] - col2) * k; }
+        }
       }
       let al = 1;
       if (lace) {
@@ -830,15 +1286,19 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
           al = 1 - k * (1 - lc[0]);
         }
       }
-      if (details && (details.belt || details.bow || zipOnEdge)) {
-        // over the trim: a zip's teeth along an open front's edge, a belt across a waistband, a bow on the neckline's band
-        // (and over the lace: what they cover has no holes)
+      if (details && (details.belt || details.bow || details.cuff || zipOnEdge)) {
+        // over the trim: a zip's teeth along an open front's edge, a belt across a waistband, a bow on the neckline's
+        // band, the buttons at a sleeve's end (and over the lace: what they cover has no holes)
         INK = 0;
         col[0] = col0; col[1] = col1; col[2] = col2;
         cx0 = w0 * RC[3 * a] + w1 * RC[3 * b] + w2 * RC[3 * c]; cy0 = w0 * RC[3 * a + 1] + w1 * RC[3 * b + 1] + w2 * RC[3 * c + 1];
         if (zipOnEdge) paintClosure(col, closure, true, cx0, cy0, n[2], w0 * front[a] + w1 * front[b] + w2 * front[c], eg, tri);
         if (details.belt) paintBelt(col, details.belt, details.open, cx0, cy0, n[2], tri);
         if (details.bow) paintBow(col, details.bow, cx0, cy0, n[2], tri);
+        if (details.cuff) {
+          const q = details.cuff;
+          paintCuffButtons(col, q, cx0 > 0 ? 1 : 0, cy0, w0 * RC[3 * a + 2] + w1 * RC[3 * b + 2] + w2 * RC[3 * c + 2], w0 * q.e[a] + w1 * q.e[b] + w2 * q.e[c], tri);
+        }
         col0 = col[0]; col1 = col[1]; col2 = col[2];
         al += (1 - al) * INK;
       }
@@ -866,6 +1326,9 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   return {
     width: W, height: H, rgb, alpha: holes ? alpha : null, uv: out, crop: [u0, v0, u1, v1], texel, ms: t1 - t0,
     ...(lace ? { lace: lace.edges.map((x) => ({ edge: x.name, width: lace.width, lines: x.lines, phase: x.phase })) } : {}),
+    // (a border: the same for its edges, with how far in from the edge each one starts and how wide it came out)
+    // (`phase`: each vertex's place along the edge, in repeats; `place(out, x, y, z)`: any point's on the cloth at rest)
+    ...(border ? { border: border.edges.map((x) => ({ edge: x.name, from: x.off, width: x.w, lines: x.lines, phase: x.phase, place: (out, px, py, pz) => x.place(out, px, py, pz) })) } : {}),
   };
 }
 

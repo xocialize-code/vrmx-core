@@ -165,8 +165,12 @@ export const SHADINGS = Object.freeze(['toon', 'soft']);
  */
 export const EDGES = Object.freeze(['neck', 'cuff', 'front', 'waist', 'side', 'hem', 'sole']);
 
-/** How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip, lacing through eyelets. */
-export const CLOSURES = Object.freeze(['buttons', 'double', 'zip', 'lacing']);
+/**
+ * How a front closes, as paint (./bake.js): a button strip, two rows of buttons, a zip, lacing through eyelets, or
+ * braid (bars of cord across the chest, a button at each end, shorter toward the waist; on an open front a bar
+ * from each edge of the opening to its button).
+ */
+export const CLOSURES = Object.freeze(['buttons', 'double', 'zip', 'lacing', 'braid']);
 
 /** How many stripes can run along an edge. */
 export const STRIPES_MAX = 3;
@@ -181,20 +185,52 @@ export const LACE_WIDTH = Object.freeze({ min: 0.012, max: 0.03, default: 0.02 }
 /** A belt's width, in metres. */
 export const BELT_WIDTH = Object.freeze({ min: 0.01, max: 0.08, default: 0.03 });
 
+/** How many buttons a sleeve's end can have, in a row up the arm. */
+export const CUFF_BUTTONS_MAX = 3;
+
+/**
+ * An ornamental border's motifs (./bake.js draws them, repeated along an edge): a row of diamonds with a dot between
+ * two, a zigzag line with a dot in each turn, a wave with a dot in each hollow, and a key (a running line with a
+ * square hook rising from it).
+ */
+export const BORDERS = Object.freeze(['diamonds', 'zigzag', 'waves', 'key']);
+/** A border's width, in metres: how tall its motif is, across the edge it follows. */
+export const BORDER_WIDTH = Object.freeze({ min: 0.012, max: 0.06, default: 0.03 });
+
 /**
  * The painted details each family takes (./bake.js draws them; a designer offers only these): a `closure` down the
- * front, a `belt` at the waist, a `bow` at the collar. A family not named here takes none.
+ * front, a `belt` at the waist, a `bow` at the collar, `cuffButtons` at the sleeves' ends. A family not named here
+ * takes none, but for a boot (detailsOf).
  */
 export const DETAILS_OF = Object.freeze({
-  top: Object.freeze(['closure', 'belt', 'bow']),
-  outer: Object.freeze(['closure', 'belt']),
-  dress: Object.freeze(['closure', 'belt', 'bow']),
+  top: Object.freeze(['closure', 'belt', 'bow', 'cuffButtons']),
+  outer: Object.freeze(['closure', 'belt', 'cuffButtons']),
+  dress: Object.freeze(['closure', 'belt', 'bow', 'cuffButtons']),
   skirt: Object.freeze(['belt']),
   legs: Object.freeze(['belt']),
 });
+const BOOT_DETAILS = Object.freeze(['closure']);
+const BOOT_CLOSURES = Object.freeze(['lacing']);
+const NONE = Object.freeze([]);
 
-/** The painted details a family takes, [] for none. */
-export const detailsOf = (family) => DETAILS_OF[family] ?? [];
+/** Whether a garment has sleeves: a top, an outer layer or a dress, not on straps, its `sleeve` value over 0.02. */
+export const sleeved = (family, style, values = {}) => !!DETAILS_OF[family]?.includes('cuffButtons') && style !== 'straps' && (values.sleeve ?? FIELDS.sleeve.default) > 0.02;
+
+/**
+ * The painted details a garment takes, [] for none: its family's (DETAILS_OF), and a boot's lacing up its shaft (a
+ * `closure`; no other footwear takes one). Given its `values` too, cuff buttons only where it has sleeves.
+ */
+export function detailsOf(family, style, values) {
+  if (family === 'footwear') return style === 'boot' ? BOOT_DETAILS : NONE;
+  const d = DETAILS_OF[family] ?? NONE;
+  return values && d.includes('cuffButtons') && !sleeved(family, style, values) ? d.filter((x) => x !== 'cuffButtons') : d;
+}
+
+/** The closures a garment can have (CLOSURES): every kind down a front; lacing alone on a boot; [] where it takes none. */
+export function closuresOf(family, style) {
+  if (family === 'footwear') return style === 'boot' ? BOOT_CLOSURES : NONE;
+  return DETAILS_OF[family]?.includes('closure') ? CLOSURES : NONE;
+}
 
 /** Whether a garment's front is open: a jacket or a robe whose `open` value is over 0.02 (under it the front is shut). */
 export const opensFront = (family, values = {}) => family === 'outer' && (values.open ?? 0) > 0.02;
@@ -249,6 +285,12 @@ export function laceEdgesOf(family, style, values = {}) {
   const noNeck = opensFront(family, values) || (!!values.hood && values.hood !== 'none');
   return has.filter((e) => e !== 'sole' && e !== 'front' && !(seam && e === 'waist') && !(noNeck && e === 'neck'));
 }
+
+/**
+ * The edges an ornamental border can follow (`look.border.at`): the ones a lace edge can (laceEdgesOf), for the same
+ * reasons, since its motif is laid out along the edge's line as lace's scallops are.
+ */
+export const borderEdgesOf = (family, style, values = {}) => laceEdgesOf(family, style, values);
 
 /** The values a family and style use, or null when either is unknown. */
 export function fieldsOf(family, styleName) {
