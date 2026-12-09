@@ -30,8 +30,11 @@ import { earsOf, tailOf, glassesOf } from './pins.js';
  * shoulder (about 3 cm wide); a skirt's rings take the body's reach from all of its skin, each over its own band of
  * height; pleats and a hem's wave are drawn on columns that fit them; a seam's two sides are pushed out over an
  * inner garment as one and keep one normal, and a pushed part's normals take their side from its triangles.
+ * 4 (2026-12-09): within 5 cm of its open edge a shell is pushed out over what is worn under it the way it was
+ * grown from the skin, not along its own normal, which leans over the edge: a hem goes out and no longer down, and
+ * an open front's two edges no longer cross (./clear.js turnEdges).
  */
-export const OUTFIT_BUILDER_VERSION = 3;
+export const OUTFIT_BUILDER_VERSION = 4;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -1809,6 +1812,9 @@ function shellPart(body, sh, name) {
     index.push(id);
   }
   const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, index });
+  // grown from the skin: its rest normals are the skin's, the way each vertex was grown (./clear.js pushes its
+  // edges that way)
+  part.grown = true;
   madeFrom.set(part, from);
   return part;
 }

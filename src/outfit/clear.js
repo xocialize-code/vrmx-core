@@ -9,6 +9,14 @@
 // Which way is out: the parts' own normals are not oriented the same way everywhere (the swept parts and the shell
 // are made differently), so each normal is turned to agree with the skin's normal at the nearest skin point, or, for
 // cloth more than 5 cm off the skin, with the direction away from the nearest bone.
+//
+// Near its open edges a shell's own normal is not the way out (builder 4). A shell's ease tapers to nothing at its
+// edges (./build.js growShell), so the cloth turns in toward the skin there and its normal leans over the edge: down
+// at a hem, toward the middle at an open front. Pushed along it, a jacket's hem went down instead of out (by 48 mm
+// on average and up to 107 mm, over a sweatshirt and a skirt on Spec) and its two fronts went toward each other (15
+// of their 72 places past the middle, the gap between them 9 mm from 45). So within EDGE_REACH of an open edge a
+// part grown from the skin is pushed the way it was grown (the skin's normal each vertex came from), blended into
+// its own normal over that distance and evened out with its neighbours.
 import { makeSurface, nearest } from '../fit/geom.js';
 
 const SEARCH = 0.06; // how far from an outer vertex inner cloth is looked for (metres)
@@ -16,6 +24,8 @@ const SKIN_SEARCH = 0.05; // how far the nearest skin point is looked for, for w
 const SPREAD = 6; // passes spreading the push to the neighbours
 const FALLOFF = 0.82; // how much of a neighbour's push a vertex takes on each pass
 const FACING = 0.2; // an inner point counts only where its cloth faces the way the outer vertex does
+const EDGE_REACH = 0.05; // how far in from a grown part's open edge, along the cloth, its push is turned to the way it was grown (metres)
+const EDGE_CALM = 4; // passes evening that way out with the neighbours' (the skin's normals fan out at a cleft)
 
 /** The cloth's thickness in metres for a thickness value (0–1), as the shell builder takes it. */
 export const clothThickness = (thickness) => 0.0015 + thickness * 0.008;
@@ -26,10 +36,13 @@ export const layerGap = (outerThickness, innerThickness) => 0.002 + 0.5 * (cloth
 // the parts' positions to the body's bind space (the parts are in the body mesh's space when its world isn't identity)
 function bindSpace(body) {
   const W = body.meshWorld;
-  if (!W) return { p: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; return o; }, d: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; return o; } };
+  const same = (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; return o; };
+  if (!W) return { p: same, d: same, back: same };
   return {
     p: (x, y, z, o) => { o[0] = W[0] * x + W[4] * y + W[8] * z + W[12]; o[1] = W[1] * x + W[5] * y + W[9] * z + W[13]; o[2] = W[2] * x + W[6] * y + W[10] * z + W[14]; return o; },
     d: (x, y, z, o) => { o[0] = W[0] * x + W[4] * y + W[8] * z; o[1] = W[1] * x + W[5] * y + W[9] * z; o[2] = W[2] * x + W[6] * y + W[10] * z; return o; },
+    // a normal in bind space as the parts keep theirs (./build.js packPart: by the world matrix's transpose)
+    back: (x, y, z, o) => { o[0] = W[0] * x + W[1] * y + W[2] * z; o[1] = W[4] * x + W[5] * y + W[6] * z; o[2] = W[8] * x + W[9] * y + W[10] * z; return o; },
   };
 }
 
@@ -212,6 +225,55 @@ function pastEdge(surface, open, hit, p) {
   return Math.sqrt(Math.max(0, ox * ox + oy * oy + oz * oz - d * d)) > 0.002;
 }
 
+// Each place's distance from the part's open edge (the sides of its triangles that one triangle uses), along the
+// cloth's own edges, as far as `reach`: Infinity past it. near: neighboursOf's.
+function fromOpenEdge(part, place, near, reach) {
+  const ix = part.index, uses = new Map(), key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
+  for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) {
+    const a = place[ix[t + c]], b = place[ix[t + (c + 1) % 3]];
+    if (a !== b) { const e = key(a, b); uses.set(e, (uses.get(e) || 0) + 1); }
+  }
+  const d = new Float32Array(part.count).fill(Infinity), P = part.position;
+  let front = [];
+  for (const [e, c] of uses) if (c === 1) for (const i of [Math.floor(e / 4194304), e % 4194304]) if (d[i]) { d[i] = 0; front.push(i); }
+  while (front.length) {
+    const next = new Set();
+    for (const i of front) for (const j of near[i]) {
+      const l = d[i] + Math.hypot(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1], P[j * 3 + 2] - P[i * 3 + 2]);
+      if (l < d[j] && l < reach) { d[j] = l; next.add(j); }
+    }
+    front = [...next];
+  }
+  return d;
+}
+
+// The way a grown part is pushed near its open edges, into `n` (its outward normals, one to a place): the way it was
+// grown from the skin (part.restNormal) at the edge, its own normal EDGE_REACH in from it and a blend of the two
+// between, then evened out with the neighbours'.
+function turnEdges(part, n, place, near, space) {
+  const dist = fromOpenEdge(part, place, near, EDGE_REACH), R = part.restNormal, o = [0, 0, 0], zone = [];
+  for (let i = 0; i < part.count; i++) {
+    if (place[i] !== i || dist[i] >= EDGE_REACH) continue;
+    zone.push(i);
+    const k = i * 3, t = dist[i] / EDGE_REACH, w = t * t * (3 - 2 * t);
+    space.back(R[k], R[k + 1], R[k + 2], o);
+    const r = Math.hypot(o[0], o[1], o[2]) || 1;
+    const x = o[0] / r + (n[k] - o[0] / r) * w, y = o[1] / r + (n[k + 1] - o[1] / r) * w, z = o[2] / r + (n[k + 2] - o[2] / r) * w, l = Math.hypot(x, y, z);
+    if (l > 1e-6) { n[k] = x / l; n[k + 1] = y / l; n[k + 2] = z / l; }
+  }
+  const next = new Float32Array(zone.length * 3);
+  for (let pass = 0; pass < EDGE_CALM; pass++) {
+    zone.forEach((i, q) => {
+      let x = n[i * 3], y = n[i * 3 + 1], z = n[i * 3 + 2];
+      for (const j of near[i]) { x += n[j * 3]; y += n[j * 3 + 1]; z += n[j * 3 + 2]; }
+      const l = Math.hypot(x, y, z);
+      if (l > 1e-6) { next[q * 3] = x / l; next[q * 3 + 1] = y / l; next[q * 3 + 2] = z / l; } else { next[q * 3] = n[i * 3]; next[q * 3 + 1] = n[i * 3 + 1]; next[q * 3 + 2] = n[i * 3 + 2]; }
+    });
+    zone.forEach((i, q) => { n[i * 3] = next[q * 3]; n[i * 3 + 1] = next[q * 3 + 1]; n[i * 3 + 2] = next[q * 3 + 2]; });
+  }
+  for (let i = 0; i < part.count; i++) if (place[i] !== i) { const f = place[i] * 3, j = i * 3; n[j] = n[f]; n[j + 1] = n[f + 1]; n[j + 2] = n[f + 2]; }
+}
+
 /**
  * Move `parts` (a garment's, as makeGarment builds them) out past the inner garments' cloth, in place.
  * inner: [{ parts, cloth }] (makeGarment's results; cloth is the inner cloth's thickness value), thickness: the outer
@@ -221,6 +283,8 @@ function pastEdge(surface, open, hit, p) {
  * worn over is cleared without it (as every garment was until the bands: a jacket's vertex near a shirt's hem is
  * over the shirt a little further up); a band is narrower than the gaps it is worn in, and with every cloth within
  * 6 cm counted a shirt's neckline 38 mm below a choker pushed 23 of its 110 vertices out, by up to 32 mm.
+ * A part grown from the skin (`part.grown`) is pushed, near its open edges, the way it was grown (turnEdges); a band
+ * (`under`) is not: it comes with its normals set square to what it goes round.
  */
 export function clearInner(body, parts, inner, thickness, skin, { under = false } = {}) {
   const layers = inner.filter((g) => g?.parts?.length);
@@ -250,6 +314,8 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false 
         if (l > 1e-6) { n[j] = sum[j] / l; n[j + 1] = sum[j + 1] / l; n[j + 2] = sum[j + 2] / l; }
       } else { n[j] = n[f]; n[j + 1] = n[f + 1]; n[j + 2] = n[f + 2]; }
     }
+    const near = neighboursOf(part, place);
+    if (part.grown && !under) turnEdges(part, n, place, near, space);
     const need = new Float32Array(part.count);
     const P = [0, 0, 0];
     for (let i = 0; i < part.count; i++) {
@@ -267,7 +333,6 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false 
       }
     }
     // spread the push to the neighbours, falling off, so the cloth bulges over what is under it
-    const near = neighboursOf(part, place);
     let push = Float32Array.from(need);
     for (let pass = 0; pass < SPREAD; pass++) {
       const next = Float32Array.from(push);

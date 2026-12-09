@@ -204,7 +204,7 @@ test('paint: solid lenses are in the trim colour whatever the trim\'s width, fra
   assert.equal(bake(newRecipe('glasses', { values: { lens: 'solid' }, look: look(0, '#0000ff') })), null);
   const sun = bake(newRecipe('sunglasses'));
   t.diagnostic(`bake: sunglasses ${hash(sun)} (${sun.width}x${sun.height}); lenses ${shares[0][0].toFixed(3)} of a round pair's picture`);
-  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [3, 3]);
+  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 3]);
   assert.equal(hash(sun), PINNED);
 });
 

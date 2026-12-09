@@ -37,9 +37,10 @@ function shapedBody(e) {
   return shapedOutfitBody(body(), { Kof: sk.Kof, joints });
 }
 
-test('the builders\' version is 3', () => {
-  // a change of shape is a change of this number (FITTING.md §5.8): an item is built again only by the version that made it
-  assert.equal(OUTFIT_BUILDER_VERSION, 3);
+test('the builders\' version is 3 or later', () => {
+  // a change of shape is a change of this number (FITTING.md §5.8): an item is built again only by the version that
+  // made it. Builder 4 (./outfit-builder4.test.mjs) keeps every shape held here.
+  assert.ok(OUTFIT_BUILDER_VERSION >= 3);
 });
 
 // ---- 1. the open front ----
@@ -360,7 +361,8 @@ test('known limit: pushed out over another garment, a shell turns over a few of 
   // Where the cloth under it has an edge, or the body a cleft (between the legs, under the seat), neighbouring
   // vertices are pushed across each other. Builder 2 did as much on shells (and turned 14 of a skirt's over a T-shirt,
   // which builder 3 does not). The cloth is drawn from both sides, so it shows as a crease; it is counted here so
-  // that it does not grow unseen.
+  // that it does not grow unseen. Builder 3 turned 161 over in these ten outfits; builder 4, which pushes a shell's
+  // open edges the way they were grown, 113.
   let all = 0, shells = 0;
   for (const ids of [['pants', 'tshirt', 'jacket'], ['skirt', 'tshirt'], ['dress', 'robe'], ['shirt', 'pants', 'jacket'], ['leggings', 'skirt'], ['skirt', 'tshirt', 'robe'], ['shirt', 'pants'], ['leggings', 'shorts', 'hoodie'], ['tshirt', 'pants'], ['longsleeve', 'pants', 'robe']]) {
     const recipes = ids.map((id) => mk(id)), alone = recipes.map((r) => makeGarment(body(), r)), said = [];
@@ -374,5 +376,5 @@ test('known limit: pushed out over another garment, a shell turns over a few of 
     if (said.length) t.diagnostic(`${ids.join('+')}: ${said.join(', ')}`);
   }
   t.diagnostic(`${all} triangles turned over in ${shells} shells of ten outfits`);
-  assert.ok(all <= 170, `${all} triangles turned over`);
+  assert.ok(all <= 120, `${all} triangles turned over`);
 });

@@ -246,7 +246,7 @@ test('paint: an ear\'s inside and a fox tail\'s tip are in the trim colour when 
   }
   const ears = bake(newRecipe('catears')), tail = bake(newRecipe('foxtail'));
   t.diagnostic(`bakes: cat ears ${hash(ears)} (${ears.width}x${ears.height}), fox tail ${hash(tail)} (${tail.width}x${tail.height})`);
-  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [3, 3]);
+  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 3]);
   assert.deepEqual([hash(ears), hash(tail)], PINNED);
 });
 
