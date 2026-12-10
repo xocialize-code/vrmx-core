@@ -300,21 +300,24 @@ export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, 
 
 /**
  * The joints of a tail's chain, from its line alone (./pins.js tailLine): the steps of the line they stand on, root
- * to tip. The root is the line's first point, inside the back where the tail begins; the last is its tip, which
- * only marks the end.
+ * to tip. The root is the first step that is clear of the body (`clear`), not the line's first point inside the
+ * back: a root there turned the rings that stand on the skin into it when the first joint swung. Joints follow
+ * about every SWING.tailEvery of the line past the root; the last is the tip, which only marks the end.
  */
-export function tailRows(steps, long) {
-  const m = Math.max(2, Math.round(long / SWING.tailEvery));
-  return Array.from({ length: m + 1 }, (_, s) => Math.round((s * steps) / m));
+export function tailRows(steps, long, clear = 0) {
+  const free = steps - clear, m = Math.max(2, Math.round((long * free) / steps / SWING.tailEvery));
+  return Array.from({ length: m + 1 }, (_, s) => clear + Math.round((s * free) / m));
 }
 
 /**
  * The weights a tail's chain gives ring k of its line. rows: tailRows's; own: the index its first bone takes among
  * the part's joints; hips: the hips' joint. A ring is carried by the bone of the length it lies on, and shares with
  * the neighbour toward the nearer joint, half and half at the joint itself, so the tube bends over a length and not
- * on a line; the first half length shares with the hips, which hold its root. → [[joint, weight]]
+ * on a line; the first half length shares with the hips, which hold its root. A ring before the root is the hips'
+ * alone: it stands in the back or on the skin, and moves as a pinned tail's does. → [[joint, weight]]
  */
 export function tailSkin(rows, k, own, hips) {
+  if (k < rows[0]) return [[hips, 1]];
   const m = rows.length - 1;
   let s = 0;
   while (s < m - 1 && rows[s + 1] <= k) s++;
@@ -324,7 +327,7 @@ export function tailSkin(rows, k, own, hips) {
 }
 
 /**
- * A tail's chain: one, rooted on the hips, along its line.
+ * A tail's chain: one, rooted on the hips, along its line from where it is clear of the body.
  *   path:   the tail's line on this body, ring by ring (./pins.js tailOf)
  *   rows:   tailRows's (decided from the recipe alone)
  *   radius: (s) → how thick the tail is at s from 0 to 1 along its line

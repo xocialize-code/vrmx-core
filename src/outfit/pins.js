@@ -136,7 +136,7 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null,
     // clear of the body: it starts inside the back, and by a quarter of its length each ring's middle is as far
     // outside the skin as the ring is wide. A step that would leave it nearer is turned toward straight back, 6° at
     // a time and no further than that, and the steps after it keep most of the turn
-    const need = lerp(-0.03, radius(k / n) + 0.004, Math.min(1, (k / n) / 0.25));
+    const need = lerp(-0.03, radius(k / n) + 0.004, Math.min(1, (k / n) / TAIL_CLEAR));
     let q = null;
     for (let turn = turned * 0.8; ; turn += 6 * DEG) {
       const b = Math.min(a + turn, Math.max(a, 5 * DEG)), yaw = sway * Math.sin(Math.PI * s), flat = Math.cos(yaw) * step;
@@ -157,12 +157,19 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null,
 }
 
 /**
- * A cat's or a fox's line, from the recipe's values alone: how long it is (metres) and in how many steps it is made.
- * A chain along it is planned from these, so it is the same on every body and over every outfit.
+ * How far along its line a cat's or a fox's tail is clear of the body: tailOf turns the line so that from here on
+ * each ring's middle is as far outside the skin, and outside what is worn, as the ring is wide and 4 mm more.
+ */
+export const TAIL_CLEAR = 0.25;
+
+/**
+ * A cat's or a fox's line, from the recipe's values alone: how long it is (metres), in how many steps it is made,
+ * and the first step that is clear of the body (the first at or past TAIL_CLEAR of the line). A chain along it is
+ * planned from these, so it is the same on every body and over every outfit.
  */
 export function tailLine(kind, v) {
-  const cat = kind === 'cat';
-  return { long: cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length), steps: cat ? 22 : 16 };
+  const cat = kind === 'cat', steps = cat ? 22 : 16;
+  return { long: cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length), steps, clear: Math.ceil(steps * TAIL_CLEAR) };
 }
 
 /**

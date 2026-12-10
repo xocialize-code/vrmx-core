@@ -16,6 +16,7 @@ export { makeGarment, buildValues, skirtWeights, detailFrame, ringSpan, BAND_NAM
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem, picturesOfItem } from './item.js';
 export { underOf, swingOf, wornOver, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
 export { SWING, planSwing, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, rigRest, tailRows, tailSkin, planTail } from './swing.js';
+export { TAIL_CLEAR, tailLine } from './pins.js';
 export { clearInner, clothThickness, layerGap } from './clear.js';
 export { OUTFIT_BAKE_VERSION, BAKED_PATTERNS, DETAIL_TEXEL, needsBake, partLook, partLooks, closureOf, coveredWith, liningLook, bakePart, encodePng } from './bake.js';
 export { PICTURE_MAX, PICTURE_SOURCE_MAX, PICTURE_BYTES_MAX, PICTURE_REPEAT, PICTURE_ID, makePicture, pictureId, readPicture, readPictures, pictureAt } from './picture.js';

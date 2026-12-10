@@ -12,7 +12,7 @@ import {
   recipeOfItem, rebuildFromDocument,
   SWING, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, tailRows, tailSkin, buildValues, itemTypeOf,
 } from '../src/outfit/index.js';
-import { tailLine } from '../src/outfit/pins.js';
+import { tailLine, TAIL_CLEAR } from '../src/outfit/pins.js';
 import { parseGlb, readAccessor } from '../src/index.js';
 import { buildGlb } from '../src/glb.js';
 import { writeItem } from '../src/vrmxw.js';
@@ -501,18 +501,32 @@ test('a tail\'s joints come from its line alone, and its rings hang from the bon
   assert.deepEqual(tailRows(22, 0.5), [0, 4, 9, 13, 18, 22]);
   assert.deepEqual(tailRows(22, 0.7), [0, 3, 6, 9, 13, 16, 19, 22]);
   assert.deepEqual(tailRows(16, 0.12), [0, 8, 16], 'never fewer than two lengths');
-  const rows = [0, 4, 9, 13, 18, 22], own = 59, hips = 3;
-  for (let k = 0; k <= 22; k++) {
-    const w = tailSkin(rows, k, own, hips);
-    assert.ok(Math.abs(w.reduce((n, x) => n + x[1], 0) - 1) < 1e-12, `ring ${k}: its weights are one whole`);
-    assert.ok(w.length <= 2 && w.every((x) => x[1] > 0));
-    assert.ok(w.every((x) => x[0] !== own + rows.length - 1), 'nothing hangs from the bone that only marks the end');
+  // the root stands on the first step that is clear of the body, a quarter along (the builder's own number), and the
+  // joints share out the line past it
+  assert.equal(TAIL_CLEAR, 0.25);
+  assert.deepEqual([tailLine('cat', { length: 0.7 }).clear, tailLine('fox', { length: 0.5 }).clear], [6, 4]);
+  assert.deepEqual(tailRows(22, 0.58, 6), [6, 10, 14, 18, 22]);
+  assert.deepEqual(tailRows(22, 0.7, 6), [6, 9, 12, 16, 19, 22]);
+  assert.deepEqual(tailRows(16, 0.25, 4), [4, 10, 16]);
+  assert.deepEqual(tailRows(16, 0.12, 4), [4, 10, 16], 'never fewer than two lengths');
+  for (const rows of [[0, 4, 9, 13, 18, 22], [6, 10, 14, 18, 22]]) {
+    const own = 59, hips = 3;
+    for (let k = 0; k <= 22; k++) {
+      const w = tailSkin(rows, k, own, hips);
+      assert.ok(Math.abs(w.reduce((n, x) => n + x[1], 0) - 1) < 1e-12, `ring ${k}: its weights are one whole`);
+      assert.ok(w.length <= 2 && w.every((x) => x[1] > 0));
+      assert.ok(w.every((x) => x[0] !== own + rows.length - 1), 'nothing hangs from the bone that only marks the end');
+      if (k < rows[0]) assert.deepEqual(w, [[hips, 1]], `ring ${k}: before the root, the hips' alone`);
+    }
   }
   // the root shares with the hips; a ring at a joint is half its neighbour's; one in the middle of a length is its bone's
-  assert.deepEqual(tailSkin(rows, 0, own, hips), [[own, 0.5], [hips, 0.5]]);
-  assert.deepEqual(tailSkin(rows, 2, own, hips), [[own, 1]]);
-  assert.deepEqual(tailSkin(rows, 4, own, hips), [[own + 1, 0.5], [own, 0.5]]);
-  assert.deepEqual(tailSkin(rows, 22, own, hips), [[own + 4, 1]]);
+  const rows = [6, 10, 14, 18, 22], own = 59, hips = 3;
+  assert.deepEqual(tailSkin(rows, 5, own, hips), [[hips, 1]]);
+  assert.deepEqual(tailSkin(rows, 6, own, hips), [[own, 0.5], [hips, 0.5]]);
+  assert.deepEqual(tailSkin(rows, 8, own, hips), [[own, 1]]);
+  assert.deepEqual(tailSkin(rows, 10, own, hips), [[own + 1, 0.5], [own, 0.5]]);
+  assert.deepEqual(tailSkin(rows, 22, own, hips), [[own + 3, 1]]);
+  assert.deepEqual(tailSkin([0, 4, 9, 13, 18, 22], 0, own, hips), [[own, 0.5], [hips, 0.5]]);
 });
 
 test('a tail at none is the pinned tail it was; above none the same mesh, on one chain rooted on the hips', { skip: noSpec }, async () => {
@@ -524,7 +538,8 @@ test('a tail at none is the pinned tail it was; above none the same mesh, on one
     const a = still.parts[0], p = g.parts[0];
     for (const k of ['position', 'normal', 'uv', 'index']) assert.deepEqual(p[k], a[k], `${label}: ${k}`);
     // the chain: as many lengths as the recipe's line says, each bone under the one before
-    const r = mk(id, values), line = tailLine(r.style, buildValues(r)), rows = tailRows(line.steps, line.long);
+    const r = mk(id, values), line = tailLine(r.style, buildValues(r)), rows = tailRows(line.steps, line.long, line.clear);
+    assert.ok(rows[0] === line.clear && rows[0] >= line.steps / 4, `${label}: the chain begins a quarter along`);
     const { rig } = g, m = rows.length - 1, J = body().skinJoints.length;
     assert.deepEqual(rig.bones.map((b) => [b.name, b.parent]), rows.map((_, s) => [`tail_swing_${s}`, s ? s - 1 : 'hips']), label);
     assert.ok(rig.bones.every((b) => !b.follow && b.at.every((v) => dec(v, 7))), `${label}: no bone follows a leg, and each place is rounded`);
@@ -539,14 +554,17 @@ test('a tail at none is the pinned tail it was; above none the same mesh, on one
       assert.ok(dec(x, 5) && x >= SWING.hitLeast && x <= 0.09, `${label}: joint ${k}'s hit radius ${x}`);
       assert.ok(x <= Math.max(SWING.hitLeast, roomAt(rig.bones[k + 1].at, rig.colliders) - SWING.hitMargin) + 1e-6, `${label}: joint ${k} would be pushed at rest`);
     });
-    // the weights: one whole a vertex, most of the tail on its own bones, its root half the hips', none on the end
+    // the weights: one whole a vertex; the rings before the root the hips' alone (a quarter of the line), the rest
+    // of the tail on its own bones, none on the end
     let own = 0, onEnd = 0;
+    const perRing = (r.style === 'cat' ? 8 : 10) + 1, hipsJ = body().boneIndexOfHuman.hips;
     for (let i = 0; i < p.count; i++) {
       let sum = 0;
       for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; sum += w; if (p.joints[i * 4 + k] >= J) own += w; if (p.joints[i * 4 + k] === J + m) onEnd += w; }
       assert.ok(Math.abs(sum - 1) < 1e-6);
+      if (i < line.clear * perRing) assert.ok(p.joints[i * 4] === hipsJ && Math.abs(p.weights[i * 4] - 1) < 1e-6, `${label}: vertex ${i}, before the root, is the hips' alone`);
     }
-    assert.ok(own / p.count > 0.85, `${label}: ${(own / p.count).toFixed(2)} of it hangs from its chain`);
+    assert.ok(own / p.count > 0.65 && own / p.count < 0.8, `${label}: ${(own / p.count).toFixed(2)} of it hangs from its chain`);
     assert.equal(onEnd, 0);
     // the items: a pin as before, the same bytes with 0; above none a worn accessory that checks clean
     const i0 = await outfitItem(spec(), mk(id, values), { meta: META, body: body() }), iz = await outfitItem(spec(), mk(id, { ...values, swing: 0 }), { meta: META, body: body() });
@@ -616,7 +634,7 @@ test('a swinging tail worn: built again from its recipe on reshaped bodies and o
         }
         most = Math.max(most, Math.hypot(x - P[i * 3], y - P[i * 3 + 1], z - P[i * 3 + 2]));
       }
-      assert.ok(own / (P.length / 3) > 0.85, `${label}: the worn tail hangs from its chain: ${(own / (P.length / 3)).toFixed(2)}`);
+      assert.ok(own / (P.length / 3) > 0.65, `${label}: the worn tail hangs from its chain: ${(own / (P.length / 3)).toFixed(2)}`);
       assert.ok(most < 1e-4, `${label}: the rest pose leaves the tail where it was built: ${(most * 1000).toFixed(3)} mm`);
     }
   }

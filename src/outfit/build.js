@@ -2109,7 +2109,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     // with `swing`, a cat's or a fox's bends along one chain of its own bones (./swing.js): the chain is planned
     // from the recipe's values alone, and stands on the line the tail takes on this body
     const hipsJ = body.boneIndexOfHuman.hips, own = body.skinJoints.length;
-    const rows = swing > 0 && st !== 'puff' && hipsJ !== undefined && !body.meshWorld ? (({ steps, long }) => tailRows(steps, long))(tailLine(st, v)) : null;
+    const rows = swing > 0 && st !== 'puff' && hipsJ !== undefined && !body.meshWorld ? (({ steps, long, clear }) => tailRows(steps, long, clear))(tailLine(st, v)) : null;
     const made = tailOf(body, v, st, { root: [0, y, out], spine, outside, skinOf: rows ? (k) => tailSkin(rows, k, own, hipsJ) : null });
     parts.push(lathePart(body, made, 'tail'));
     if (rows) tailed = planTail(body, { swing, path: made.path, rows, radius: made.radius, own });
