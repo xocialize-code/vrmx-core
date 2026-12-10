@@ -76,7 +76,7 @@ test('a recipe holds a lace edge in its look: a colour, a width and the edges; n
   // lace alone is a reason to paint, and the recipe document says which bake painted it
   assert.equal(needsBake({ colors: { base: '#3a5f8a' }, trimWidth: 0, lace: lace(['hem']) }), true);
   assert.equal(bakesAny(mk('tshirt', {}, { trimWidth: 0, lace: lace(['hem']) })), true);
-  assert.equal(OUTFIT_BAKE_VERSION, 3);
+  assert.equal(OUTFIT_BAKE_VERSION, 4);
   for (const bad of [{ ...lace(['hem']), width: 0.05 }, { ...lace(['hem']), width: 0.005 }, { ...lace(['hem']), color: 'white' }, lace(['collar']), { color: WHITE, at: ['hem'] }, { ...lace(['hem']), holes: 3 }]) {
     const b = { ...l, look: { ...l.look, lace: bad } };
     assert.equal(valid(b), false, JSON.stringify(bad));

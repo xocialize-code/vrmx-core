@@ -3,7 +3,10 @@
 // VRMX-W keeps MToon materials, so trim bands and patterns can't be drawn by a shader of our own: they are painted
 // into each part's texture instead. The bake walks the part's triangles in its UV space and, for every texel, takes
 // the cloth's rest position, rest normal and trim (its distance in from a hem) there. Patterns are laid on the cloth's
-// rest shape from three sides (x, y and z), blended by the normal, so they stick to the cloth however it is posed.
+// own rest shape (`restCloth`, facing `restClothNormal`) from three sides (x, y and z), blended by the normal, so they
+// stick to the cloth however it is posed and a repeat is as large on the cloth as its period says. (Until bake 4 a
+// shell's pattern was laid at the skin it was grown from: on cloth that stands off the body a repeat came out larger
+// than asked, a jacket's by about half again each way.)
 // A texel within the look's trim width of a hem takes the trim colour. Texels no triangle covers take the colour of
 // the nearest one that does, so mipmaps never reach an unpainted colour.
 //
@@ -46,8 +49,14 @@ import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDER
  * the shade of its folds painted; a hood (./build.js hoodOf) of a lined garment has its inside painted in the lining's
  * colour; a lace edge is painted and cut out, and on an edge with lace the trim band and the stripes start where the
  * lace ends.
+ * 4: a shell's pattern is laid on its cloth's own rest shape (`restCloth`, `restClothNormal`), not on the skin it was
+ *    grown from, so a repeat is the size asked on the cloth: on Spec a pattern's repeat covered 1.05 (leggings) to
+ *    2.2 (a jacket) times the area asked. Where a pattern of lines and marks at its true size would be too fine for
+ *    a texel sized at the skin (SOFTENS), the part's texture is sized on its cloth (a knitted sweatshirt 1024 × 256
+ *    where it was 512 × 256), so the pattern keeps its contrast. Lathes (skirts, hats, frills) and looks with no
+ *    pattern bake as before.
  */
-export const OUTFIT_BAKE_VERSION = 3;
+export const OUTFIT_BAKE_VERSION = 4;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt((h || '#808080').slice(i, i + 2), 16) / 255);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -83,6 +92,12 @@ export const BAKED_PATTERNS = Object.freeze(['none', 'stripes', 'plaid', 'dots',
 
 // The period of one pattern repeat, in metres, at scale 1.
 const PERIOD = { stripes: 0.04, plaid: 0.08, dots: 0.03, knit: 0.016, denim: 0.02, camo: 0.12 };
+// The share of a repeat a texel may cover before a pattern drawn in lines and marks softens (a mark's edge is then
+// over a fifth of a repeat wide). Measured on Spec's presets with a shell's pattern at its true size and its texture
+// sized at the skin: dots kept their contrast at 0.11 of a repeat and had lost a sixth of it at 0.14, a knit a
+// quarter at 0.17 and over half at 0.23. Denim's streaks and camouflage's blots are smooth and kept theirs (denim
+// within a tenth at 0.21), so they are never the reason for a larger texture.
+const SOFTENS = { stripes: 0.115, plaid: 0.115, dots: 0.115, knit: 0.115 };
 
 // How much of the pattern colour (0..1) a point takes, on one plane: s across, t up (both in periods); aa is a
 // texel in periods, so edges stay soft at any scale. Camo answers 0, 0.5 or 1 for its three tones.
@@ -122,7 +137,8 @@ function onPlane(type, s, t, aa) {
   }
 }
 
-// the pattern at a rest position and normal: stripes by height alone, the rest from three sides
+// the pattern at a place on the cloth's rest shape and its normal there: stripes by height alone, the rest from
+// three sides
 function patternAt(type, scale, p, n, texel) {
   const P = (PERIOD[type] ?? 0.04) / scale;
   const aa = texel / P;
@@ -1048,9 +1064,10 @@ function borderAt(motif, f, d, w, pitch, tri) {
   return k * inside;
 }
 
-// How many metres one unit of u and one unit of v cover on the cloth, averaged over the part by area.
-function uvScale(part) {
-  const { index: I, uv, restPosition: P } = part;
+// How many metres one unit of u and one unit of v cover on the part at rest, averaged over the part by area. P: the
+// rest shape it is measured on (the skin a shell was grown from, or its cloth).
+function uvScale(part, P = part.restPosition) {
+  const { index: I, uv } = part;
   let su = 0, sv = 0, wsum = 0;
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
@@ -1072,11 +1089,13 @@ function uvScale(part) {
 }
 
 /**
- * Bake one part's look. part: makeGarment's (uv, trim, restPosition, restNormal, index); look: the recipe's.
+ * Bake one part's look. part: makeGarment's (uv, trim, restPosition, restNormal, restCloth, restClothNormal, index);
+ * look: the recipe's.
  * opts.texel: the cloth each texel covers, in metres (default 2.5 mm); opts.maxSize, opts.minSize: the texture's
  * bounds on each side (1024, 32).
  * The part's UVs are cropped to the rectangle it uses (a shell part uses a corner of the body's atlas), and the
- * texture is sized so a texel covers about `texel` of cloth each way.
+ * texture is sized so a texel covers about `texel` each way: of the skin a shell was grown from, or of its cloth
+ * when a pattern laid there would be too fine for the texel otherwise.
  * → { width, height, rgb (Uint8Array, rows from v = 0), uv (Float32Array: the part's UVs in the texture), crop
  * ([u0, v0, u1, v1] of the part's own UVs), ms }
  */
@@ -1126,6 +1145,12 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   maxSize ||= lace ? 2048 : 1024;
   const front = details?.closure && details.open ? part.edges.front : null;
   const RC = part.restCloth || RP;
+  // a pattern is laid on the cloth's own rest shape. A lathe's is its rest shape; a shell's stands off the skin it
+  // was grown from
+  const RCN = part.restClothNormal || RN, ownCloth = RC !== RP || RCN !== RN;
+  const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
+  // where the pattern is read: on the cloth, when the part has a cloth of its own and the look a pattern
+  const laid = ownCloth && type !== 'none';
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
   const stripes = details?.stripes || null;
   // a gathered part's folds (./build.js hangStrip): how many across its UVs, which way they start, and where down
@@ -1139,9 +1164,19 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
     if (uv[i] < u0) u0 = uv[i]; if (uv[i] > u1) u1 = uv[i];
     if (uv[i + 1] < v0) v0 = uv[i + 1]; if (uv[i + 1] > v1) v1 = uv[i + 1];
   }
-  const [su, sv] = uvScale(part);
+  let [su, sv] = uvScale(part);
   const clampSize = (x) => Math.min(maxSize, Math.max(minSize, nextPow2(x)));
-  const W = clampSize((u1 - u0) * su / texel), H = clampSize((v1 - v0) * sv / texel);
+  let W = clampSize((u1 - u0) * su / texel), H = clampSize((v1 - v0) * sv / texel);
+  if (laid) {
+    // a pattern laid on the cloth: where a texel sized at the skin would cover more of the cloth than the pattern's
+    // marks stand (SOFTENS), the texture is sized on the cloth instead, so a texel covers about `texel` of it. A
+    // knit on most shells, dots on a sweatshirt or a jacket; a trousers' denim keeps its size
+    const [cu0, cv0] = uvScale(part, RC);
+    if (Math.max((u1 - u0) * cu0 / W, (v1 - v0) * cv0 / H) > (SOFTENS[type] ?? Infinity) * (PERIOD[type] ?? 0.04) / (look.pattern.scale || 1)) {
+      su = cu0; sv = cv0;
+      W = clampSize((u1 - u0) * su / texel); H = clampSize((v1 - v0) * sv / texel);
+    }
+  }
   // a margin of two texels round the part, so its edge texels are inside the texture
   const mu = (2 * (u1 - u0)) / W, mv = (2 * (v1 - v0)) / H;
   u0 -= mu; u1 += mu; v0 -= mv; v1 += mv;
@@ -1150,7 +1185,6 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   for (let i = 0; i < uv.length; i += 2) { out[i] = (uv[i] - u0) * cu; out[i + 1] = (uv[i + 1] - v0) * cv; }
 
   const base = hex(look?.colors?.base), pat = hex(look?.colors?.pattern), trm = hex(look?.colors?.trim);
-  const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   const scale = look?.pattern?.scale || 1;
   // the trim keeps to the edges the look names (every edge when it names none): of those, the ones this part has.
   // A part's edges are measured on its cloth (build.js clothEdges); one that has none is banded by its trim
@@ -1166,6 +1200,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   const alpha = lace ? new Uint8Array(W * H).fill(255) : null;
   const painted = new Uint8Array(W * H);
   const p = [0, 0, 0], n = [0, 0, 0], at2 = [0, 0];
+  const q = laid ? [0, 0, 0] : p, qn = laid ? [0, 0, 0] : n;
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
     const ax = out[2 * a] * W, ay = out[2 * a + 1] * H, bx = out[2 * b] * W, by = out[2 * b + 1] * H, cx = out[2 * c] * W, cy = out[2 * c + 1] * H;
@@ -1182,6 +1217,17 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
         jx += gx * gx; jy += gy * gy;
       }
       tri = Math.sqrt(Math.max(jx, jy));
+    }
+    // and on the cloth's own rest shape, for a pattern's soft edges
+    let triP = tri;
+    if (laid && Math.abs(det) > 1e-12) {
+      let jx = 0, jy = 0;
+      for (let k = 0; k < 3; k++) {
+        const d1 = RC[3 * b + k] - RC[3 * a + k], d2 = RC[3 * c + k] - RC[3 * a + k];
+        const gx = (d1 * e2y - d2 * e1y) / det, gy = (d2 * e1x - d1 * e2x) / det;
+        jx += gx * gx; jy += gy * gy;
+      }
+      triP = Math.sqrt(Math.max(jx, jy));
     }
     // on an open front: how fast the distance from its edge grows across this triangle's cloth
     let eg = 0;
@@ -1211,13 +1257,21 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
       }
       const nl = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1;
       n[0] /= nl; n[1] /= nl; n[2] /= nl;
+      if (laid) {
+        for (let k = 0; k < 3; k++) {
+          q[k] = w0 * RC[3 * a + k] + w1 * RC[3 * b + k] + w2 * RC[3 * c + k];
+          qn[k] = w0 * RCN[3 * a + k] + w1 * RCN[3 * b + k] + w2 * RCN[3 * c + k];
+        }
+        const ql = Math.sqrt(qn[0] * qn[0] + qn[1] * qn[1] + qn[2] * qn[2]) || 1;
+        qn[0] /= ql; qn[1] /= ql; qn[2] /= ql;
+      }
       let col0, col1, col2, cx0, cy0;
       if (type === 'camo') {
-        const m = patternAt(type, scale, p, n, tri);
+        const m = patternAt(type, scale, q, qn, triP);
         const c = m < 0.25 ? base : m > 0.75 ? pat : camoMid;
         col0 = c[0]; col1 = c[1]; col2 = c[2];
       } else {
-        const m = type === 'none' ? 0 : patternAt(type, scale, p, n, tri);
+        const m = type === 'none' ? 0 : patternAt(type, scale, q, qn, triP);
         col0 = base[0] + (pat[0] - base[0]) * m; col1 = base[1] + (pat[1] - base[1]) * m; col2 = base[2] + (pat[2] - base[2]) * m;
       }
       if (inside) {

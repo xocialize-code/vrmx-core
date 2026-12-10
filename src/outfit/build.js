@@ -1793,9 +1793,21 @@ function shellPart(body, sh, name) {
     for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
   }
   for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  // The way the cloth faces at rest, as the bake reads it to lay a pattern (restClothNormal): from the positions as
+  // they are kept (single precision), with + − × ÷ and a square root alone, so it is the same bits in every engine.
+  // (Math.hypot differs in its last bit between V8 and JavaScriptCore: N above did on four of eight garments tried.)
+  const F = P.map((q) => [Math.fround(q[0]), Math.fround(q[1]), Math.fround(q[2])]), NC = V.map(() => [0, 0, 0]);
+  for (const tri of T) {
+    const [a, b, c] = tri.v;
+    const ux = F[b][0] - F[a][0], uy = F[b][1] - F[a][1], uz = F[b][2] - F[a][2];
+    const vx = F[c][0] - F[a][0], vy = F[c][1] - F[a][1], vz = F[c][2] - F[a][2];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const i of [a, b, c]) { NC[i][0] += n[0]; NC[i][1] += n[1]; NC[i][2] += n[2]; }
+  }
+  for (const n of NC) { const l = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   // one output vertex per (shell vertex, uv), so the atlas's seams survive
   const key = new Map();
-  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], fc = [], index = [], from = [];
+  const pos = [], nrm = [], uv = [], jn = [], wt = [], tr = [], fp = [], fn = [], fc = [], fcn = [], index = [], from = [];
   const ed = Object.fromEntries(Object.keys(edges).map((k) => [k, []]));
   for (const tri of T) for (let c = 0; c < 3; c++) {
     const i = tri.v[c], u = tri.uv[c];
@@ -1806,12 +1818,12 @@ function shellPart(body, sh, name) {
       pos.push(...P[i]); nrm.push(...N[i]); uv.push(u[0], u[1]);
       const s = V[i].skin;
       for (let q = 0; q < 4; q++) { jn.push(s[q]?.[0] ?? 0); wt.push(s[q]?.[1] ?? 0); }
-      tr.push(trim[i]); fp.push(...V[i].p); fn.push(...V[i].n); fc.push(...P[i]);
+      tr.push(trim[i]); fp.push(...V[i].p); fn.push(...V[i].n); fc.push(...P[i]); fcn.push(...NC[i]);
       for (const k in ed) ed[k].push(edges[k][i]);
     }
     index.push(id);
   }
-  const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, index });
+  const part = packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc, fcn, index });
   // grown from the skin: its rest normals are the skin's, the way each vertex was grown (./clear.js pushes its
   // edges that way)
   part.grown = true;
@@ -1907,7 +1919,7 @@ function smoothNormals(pos, index, joined = null) {
   return Array.from(n);
 }
 
-function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null, index }) {
+function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null, fcn = null, index }) {
   const m = toMeshSpace(body);
   if (m) {
     for (let i = 0; i < pos.length; i += 3) {
@@ -1929,9 +1941,13 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
     restPosition: Float32Array.from(fp), restNormal: Float32Array.from(fn),
     // the cloth's own place at rest, before it is cleared over what is worn under it: a lathe's is its rest position
     restCloth: fc ? Float32Array.from(fc) : null,
+    // and the way the cloth faces there (one normal for each building vertex, so it is the same on both sides of a
+    // seam in the UVs): a lathe's is its rest normal
+    restClothNormal: fcn ? Float32Array.from(fcn) : null,
     index: count > 65535 ? Uint32Array.from(index) : Uint16Array.from(index),
   };
   part.restCloth ||= part.restPosition;
+  part.restClothNormal ||= part.restNormal;
   return part;
 }
 
@@ -1942,8 +1958,9 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * apron or robe flares (0–1), so its panel clears it. → { parts: [{ name, count, position, normal, uv, joints
  * (the body skin's joint indices), weights, trim (distance into the cloth from a hem, for trim bands), edges ({ name:
  * Float32Array }: the same distance from each edge the part has, families.js EDGES), frame (where its painted details
- * go, detailFrame), restPosition, restNormal (the skin a shell vertex was grown from; a lathe's own place), restCloth
- * (the cloth's own place at rest, in the body's space, before it is cleared over what is under it), index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
+ * go, detailFrame), restPosition, restNormal (the skin a shell vertex was grown from; a lathe's own place), restCloth,
+ * restClothNormal (the cloth's own place at rest and the way it faces there, in the body's space, before it is
+ * cleared over what is under it: patterns and painted details are laid there), index }], covered (Uint8Array over the body's vertices: 1 where the garment hides the skin; null for
  * lathe-only garments), skinOf (Int32Array over the body's vertices: the shell's vertex each one became, -1 where it
  * became none; null with covered), landmarks, cloth (its thickness value), cleared ({ moved, most }: how it was pushed
  * out over `inner`) }

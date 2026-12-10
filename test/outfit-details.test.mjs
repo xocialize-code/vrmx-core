@@ -65,7 +65,7 @@ test('the vocabulary: closures, the details each family takes, the edges', () =>
   assert.deepEqual([...detailsOf('dress')], ['closure', 'belt', 'bow', 'cuffButtons']);
   assert.deepEqual([...detailsOf('outer')], ['closure', 'belt', 'cuffButtons']);
   assert.deepEqual([...detailsOf('socks')], []);
-  assert.equal(OUTFIT_BAKE_VERSION, 3);
+  assert.equal(OUTFIT_BAKE_VERSION, 4);
 });
 
 test('a look\'s closure, belt and bow check clean; a wrong one is refused in words', () => {

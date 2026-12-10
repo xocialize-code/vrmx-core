@@ -330,7 +330,7 @@ test('paint on a band: trim on both edges, a border and lace along either; one b
   // pinned: the wristbands as the preset paints them, and a bordered belt
   const preset = bake(newRecipe('wristbands'));
   t.diagnostic(`bakes: wristbands ${hash(preset.b)} (${preset.b.width}x${preset.b.height}), belt with a border ${hash(two.b)} (${two.b.width}x${two.b.height})`);
-  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 3]);
+  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 4]);
   assert.deepEqual([hash(preset.b), hash(two.b)], PINNED);
 });
 const PINNED = ['149f8ac8f0d7fb47', '20f2a403635af013'];

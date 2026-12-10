@@ -275,6 +275,6 @@ test('paint: a tie and a bow take a colour or a pattern at the cloth\'s own size
     even.push(`${id} ${(hi / lo).toFixed(2)}`);
   }
   t.diagnostic(`bakes: striped tie ${hash(striped)} (${striped.width}x${striped.height}), dotted bow ${hash(dotted)} (${dotted.width}x${dotted.height}); picture to cloth, 5th to 95th of its triangles: ${even.join(', ')} times`);
-  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 3]);
+  assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 4]);
   assert.deepEqual([hash(striped), hash(dotted)], PINNED);
 });
