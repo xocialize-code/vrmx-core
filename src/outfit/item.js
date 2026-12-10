@@ -11,6 +11,10 @@
 // lining colour draws the cloth one-sided and adds its inside as a second primitive of each part, the same vertices
 // with normals turned and triangles wound the other way, in the lining colour (`liningOf`). A part whose cloth is
 // cut out (a lace edge) has a lining with the same holes: a texture of its own (./bake.js liningLook).
+//
+// A look whose pattern is a picture (./picture.js) is given the picture's kept bytes with the recipe. The item keeps
+// them beside its recipe, as `pictures/<id>.png` in the same extension, so its source is whole: the recipe and the
+// picture paint the item's textures again. Without the picture the item is not made.
 
 import { clone } from '../bytes.js';
 import { parseGlb } from '../glb.js';
@@ -24,12 +28,15 @@ import { outfitBody } from './body.js';
 import { makeGarment, buildValues, BAND_NAMES, HANG_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
 import { needsBake, partLooks, liningLook, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
+import { PICTURE_ID, pictureId, readPicture } from './picture.js';
 
 export { underOf };
 
 /** The extension an outfit item keeps its recipe in, and the file inside it. */
 export const OUTFIT_EXTENSION = 'x-xocialize.outfit-recipe';
 export const OUTFIT_RECIPE_FILE = 'recipe.json';
+/** The folder inside the extension for the pictures a recipe's look names, each `<id>.png`. */
+export const OUTFIT_PICTURES = 'pictures';
 export const OUTFIT_TOOL = 'VRMX outfit builder (vrmx-core)';
 
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -43,6 +50,12 @@ const hexLinear = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(
 export function lookColours(recipe) {
   const base = hexLinear(recipe.look?.colors?.base || '#808080');
   return { base, shade: [base[0] * 0.62, base[1] * 0.6, base[2] * 0.68], toony: recipe.look?.shading === 'soft' ? 0.5 : 0.9 };
+}
+
+/** The id of the picture a recipe's look repeats as its pattern, or null when its pattern is not a picture. */
+export function pictureOf(recipe) {
+  const p = recipe?.look?.pattern;
+  return p?.type === 'image' && typeof p.image === 'string' && p.image ? p.image : null;
 }
 
 /**
@@ -147,9 +160,10 @@ function appender(json, bin) {
 
 /**
  * A built garment as an item's model, cut out of Spec. spec: Spec's bytes or { json, bin }; built: makeGarment's.
+ * opts.pictures: { id: tile } (./picture.js readPictures), for a look whose pattern is a picture.
  * → { glb, rig, kind ('worn' | 'pin'), attach (for a pin), springs }
  */
-export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {}) {
+export function garmentModel(spec, body, built, recipe, { name = 'Garment', pictures = null } = {}) {
   const { json: src, bin: srcBin } = spec instanceof Uint8Array ? parseGlb(spec) : spec;
   const json = clone(src);
   const { acc, view, done } = appender(json, srcBin);
@@ -181,14 +195,14 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
     let material = flats.get((looks[k]?.colors?.base || '').toLowerCase()), uv = p.uv, inside = liningMat;
     if (needsBake(looks[k])) {
       // the part's look as a texture of its own, on its own UVs (./bake.js)
-      const b = bakePart(p, looks[k]), own = built.parts.length > 1 ? `${name}_${p.name}` : name;
+      const b = bakePart(p, looks[k], { pictures }), own = built.parts.length > 1 ? `${name}_${p.name}` : name;
       json.materials.push(bakedMaterial(recipe, own, picture(b, `${name}_${p.name}`), !!b.alpha));
       material = json.materials.length - 1;
       uv = b.uv;
       // cut out, and lined: the lining with the same holes, on the same UVs
       const lined = liningMat != null && b.alpha ? liningLook(looks[k]) : null;
       if (lined) {
-        json.materials.push(bakedMaterial(recipe, `${own}_lining`, picture(bakePart(p, lined), `${name}_${p.name}_lining`), true));
+        json.materials.push(bakedMaterial(recipe, `${own}_lining`, picture(bakePart(p, lined, { pictures }), `${name}_${p.name}_lining`), true));
         inside = json.materials.length - 1;
       }
     }
@@ -220,9 +234,13 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment' } = {
   return { glb: cut.glb, rig: cut.rig, springs: cut.springs, kind: pin ? 'pin' : 'worn', attach: pin ? bone : null };
 }
 
-/** What an outfit item keeps of its recipe: the document written into the extension. */
+/**
+ * What an outfit item keeps of its recipe: the document written into the extension. A recipe whose pattern is a
+ * picture names where the picture is kept beside it (`pictures`: { id: its path in the extension }).
+ */
 export function recipeDocument(recipe, { under = 0, over = [], parts = null } = {}) {
-  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(bakesAny(recipe, parts) ? { bake: OUTFIT_BAKE_VERSION } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
+  const pic = pictureOf(recipe);
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(bakesAny(recipe, parts) ? { bake: OUTFIT_BAKE_VERSION } : {}), ...(pic ? { pictures: { [pic]: `${OUTFIT_PICTURES}/${pic}.png` } } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
 }
 
 /**
@@ -240,7 +258,8 @@ export function rebuildFromDocument(body, doc, { on = null } = {}) {
  * opts: meta (required: authors, licenseUrl), name, over (the outfit's garments listed before it that it may be worn
  *   over, in the outfit's order: it is built to clear those it is, ./layers.js), under (see underOf; found from `over`
  *   when left out), body (outfitBody's, to reuse), type and slot (to write it as another type than its family's), id,
- *   revision, created, thumbnail.
+ *   revision, created, thumbnail, pictures ({ id: PNG bytes as kept, ./picture.js makePicture }: the picture the
+ *   recipe's look names as its pattern must be among them, under the id its bytes give).
  * The item keeps its recipe, the flare it cleared and the recipes of the garments it was built over, so the recipe
  * builds it again (rebuildFromDocument).
  * → { bytes, item, built }
@@ -260,7 +279,15 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   const over = wornOver(set).at(-1).map((j) => set[j]);
   const under = opts.under ?? underOf(set).at(-1);
   const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe]).at(-1) : makeGarment(body, recipe, { under }));
-  const model = garmentModel(spec, body, built, recipe, { name });
+  // a picture pattern: its kept bytes, which must be the ones its id names
+  const pic = pictureOf(recipe);
+  let picture = null;
+  if (pic) {
+    picture = opts.pictures?.[pic];
+    if (!(picture instanceof Uint8Array)) throw new Error(`the recipe's picture (${pic}) was not given`);
+    if (!PICTURE_ID.test(pic) || (await pictureId(picture)) !== pic) throw new Error(`the picture given as ${pic} is not the one that id names`);
+  }
+  const model = garmentModel(spec, body, built, recipe, { name, pictures: pic ? { [pic]: readPicture(picture) } : null });
   // shoes raise the wearer by their sole: how far below the floor they reach (VRMX-W §7.1)
   let lift;
   if (type === 'shoes') {
@@ -279,7 +306,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
     extensions: {
       [OUTFIT_EXTENSION]: {
         data: { format: doc.format, version: doc.version, builder: doc.builder, file: OUTFIT_RECIPE_FILE },
-        files: { [OUTFIT_RECIPE_FILE]: new TextEncoder().encode(JSON.stringify(doc, null, 1)) },
+        files: { [OUTFIT_RECIPE_FILE]: new TextEncoder().encode(JSON.stringify(doc, null, 1)), ...(pic ? { [doc.pictures[pic]]: picture } : {}) },
       },
     },
   });
@@ -311,4 +338,19 @@ export async function recipeOfItem(input) {
   if (!ext) return null;
   const bytes = item.entries.get(`extensions/${OUTFIT_EXTENSION}/${ext.file || OUTFIT_RECIPE_FILE}`);
   return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+}
+
+/**
+ * The pictures an outfit item keeps beside its recipe, as kept: { id: PNG bytes }, empty when it has none. Only a
+ * picture under an id of the right shape, at the path its id gives, is read.
+ */
+export async function picturesOfItem(input) {
+  const item = input instanceof Uint8Array ? await readItem(input) : input;
+  const doc = await recipeOfItem(item), out = {};
+  for (const id of Object.keys(doc?.pictures || {})) {
+    if (!PICTURE_ID.test(id)) continue;
+    const bytes = item.entries.get(`extensions/${OUTFIT_EXTENSION}/${OUTFIT_PICTURES}/${id}.png`);
+    if (bytes) out[id] = bytes;
+  }
+  return out;
 }

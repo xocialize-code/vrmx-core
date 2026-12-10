@@ -16,8 +16,11 @@ const be32 = (u8, o) => ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | 
 
 export const isPng = (u8) => u8?.length > 8 && SIGNATURE.every((b, i) => u8[i] === b);
 
-/** PNG bytes → { width, height, data: Uint8ClampedArray RGBA }. */
-export function decodePng(bytes) {
+/**
+ * PNG bytes → { width, height, data: Uint8ClampedArray RGBA }. opts.max: refuse a picture wider or higher than that
+ * many pixels. The picture's data is unpacked into no more room than its size asks for.
+ */
+export function decodePng(bytes, { max = 0 } = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (!isPng(u8)) throw new PngError('not a PNG');
   let at = 8;
@@ -39,6 +42,7 @@ export function decodePng(bytes) {
   }
   if (!width || !height) throw new PngError('no IHDR');
   if (width * height > 8192 * 8192) throw new PngError(`${width} × ${height} is larger than 8192 × 8192`);
+  if (max && (width > max || height > max)) throw new PngError(`${width} × ${height} is larger than ${max} × ${max}`);
   if (depth !== 8) throw new PngError(`bit depth ${depth}: only 8-bit pictures are read`);
   if (interlace) throw new PngError('interlaced pictures are not read');
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type];
@@ -49,9 +53,13 @@ export function decodePng(bytes) {
   const z = new Uint8Array(total);
   let o = 0;
   for (const c of idat) { z.set(c, o); o += c.length; }
-  const raw = unzlibSync(z);
   const stride = width * channels;
-  if (raw.length < height * (stride + 1)) throw new PngError('the picture data is short');
+  // The unpack is bounded both ways. One byte of room past what the size asks for: a stream that unpacks to more
+  // stops there. And no more room than the data could fill (deflate gives at most 1032 bytes for one): a small file
+  // that declares a large picture is short, and found so without the large picture being set aside for it.
+  const want = height * (stride + 1);
+  const raw = unzlibSync(z, { out: new Uint8Array(Math.min(want, total * 1032 + 1024) + 1) });
+  if (raw.length < want) throw new PngError('the picture data is short');
   const px = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (stride + 1)];

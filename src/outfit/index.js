@@ -13,7 +13,8 @@ export {
 export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
 export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body.js';
 export { makeGarment, buildValues, skirtWeights, detailFrame, ringSpan, BAND_NAMES, HANG_NAMES, HOOD_LIP, OUTFIT_BUILDER_VERSION } from './build.js';
-export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, garmentModel, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem } from './item.js';
+export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem, picturesOfItem } from './item.js';
 export { underOf, wornOver, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
 export { clearInner, clothThickness, layerGap } from './clear.js';
 export { OUTFIT_BAKE_VERSION, BAKED_PATTERNS, DETAIL_TEXEL, needsBake, partLook, partLooks, closureOf, coveredWith, liningLook, bakePart, encodePng } from './bake.js';
+export { PICTURE_MAX, PICTURE_SOURCE_MAX, PICTURE_BYTES_MAX, PICTURE_REPEAT, PICTURE_ID, makePicture, pictureId, readPicture, readPictures, pictureAt } from './picture.js';

@@ -6,7 +6,8 @@
 // own rest shape (`restCloth`, facing `restClothNormal`) from three sides (x, y and z), blended by the normal, so they
 // stick to the cloth however it is posed and a repeat is as large on the cloth as its period says. (Until bake 4 a
 // shell's pattern was laid at the skin it was grown from: on cloth that stands off the body a repeat came out larger
-// than asked, a jacket's by about half again each way.)
+// than asked, a jacket's by about half again each way.) A picture is a pattern too (`pattern.type: 'image'`): the
+// look names it, and its tile is given to the bake (./picture.js).
 // A texel within the look's trim width of a hem takes the trim colour. Texels no triangle covers take the colour of
 // the nearest one that does, so mipmaps never reach an unpainted colour.
 //
@@ -25,18 +26,21 @@
 //
 // Same input, same bytes, in every engine: the bake uses only + − × ÷, sqrt, floor, min, max and integer hashes
 // (Math.sin, Math.pow and Math.hypot may differ in their last bit between JavaScript engines). The PNG is deflated
-// by fflate at a fixed level, as the zip writer is.
+// by fflate at a fixed level, as the zip writer is. A picture keeps the promise from its kept bytes on: they are read
+// by ../edit/png.js, never by a browser.
 //
 //   needsBake(look) → whether the look has anything a flat colour can't show
 //   coveredWith(built, look) → the skin a garment hides, less what shows through its lace
 //   liningLook(partLook) → the look a part's lining is painted with when its cloth has lace, else null
 //   closureOf(look) → how the look closes its front ({ type, color }), or null
 //   bakePart(part, look, opts) → { width, height, rgb, alpha (null when nothing is cut out), uv, crop, texel, ms,
-//     lace? (the edges lace follows on the part, and their lines) }
+//     lace? (the edges lace follows on the part, and their lines) }; opts.pictures: the tiles of the pictures a look
+//     may name, by id
 //   encodePng(width, height, rgb, alpha?) → PNG bytes
 
 import { zlibSync } from 'fflate';
 import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, EDGES } from './families.js';
+import { PICTURE_REPEAT, pictureAt } from './picture.js';
 
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
@@ -55,6 +59,9 @@ import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDER
  *    a texel sized at the skin (SOFTENS), the part's texture is sized on its cloth (a knitted sweatshirt 1024 × 256
  *    where it was 512 × 256), so the pattern keeps its contrast. Lathes (skirts, hats, frills) and looks with no
  *    pattern bake as before.
+ * Since 4, with nothing painted before it changed: a picture is a pattern (`pattern.type: 'image'`, ./picture.js),
+ * one repeat PICTURE_REPEAT across at scale 1, laid from three sides as the others are, each side the right way round
+ * for who looks at it.
  */
 export const OUTFIT_BAKE_VERSION = 4;
 
@@ -87,7 +94,10 @@ function noise(x, y) {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-/** The patterns the bake draws (the recipe's `pattern.type`; `image` waits for an image to draw). */
+/**
+ * The patterns the bake draws itself (the recipe's `pattern.type`). `image` is drawn too, from a picture given with
+ * the look (./picture.js); it is not one of these, which need nothing but the look.
+ */
 export const BAKED_PATTERNS = Object.freeze(['none', 'stripes', 'plaid', 'dots', 'knit', 'denim', 'camo']);
 
 // The period of one pattern repeat, in metres, at scale 1.
@@ -98,6 +108,7 @@ const PERIOD = { stripes: 0.04, plaid: 0.08, dots: 0.03, knit: 0.016, denim: 0.0
 // quarter at 0.17 and over half at 0.23. Denim's streaks and camouflage's blots are smooth and kept theirs (denim
 // within a tenth at 0.21), so they are never the reason for a larger texture.
 const SOFTENS = { stripes: 0.115, plaid: 0.115, dots: 0.115, knit: 0.115 };
+// (A picture's marks are its own, and finer than these: a part with one is baked at the detail texel, on its cloth.)
 
 // How much of the pattern colour (0..1) a point takes, on one plane: s across, t up (both in periods); aa is a
 // texel in periods, so edges stay soft at any scale. Camo answers 0, 0.5 or 1 for its three tones.
@@ -154,6 +165,32 @@ function patternAt(type, scale, p, n, texel) {
   return m;
 }
 
+// A picture at a place on the cloth's rest shape and its normal there, from three sides as patternAt, each side the
+// right way round for who looks at it (the wearer faces +Z, left hand at +X): across runs to the onlooker's right,
+// so it turns with the side's sign, where that side's weight is nothing; the picture's top is up, and towards the
+// back on what faces up. A repeat's middle is on the body's middle line. → out: colour times alpha, and alpha
+const SIDE = [0, 0, 0, 0];
+function pictureOn(tile, scale, p, n, texel, out) {
+  const P = PICTURE_REPEAT / scale, foot = (texel / P) * tile.width, high = tile.width / tile.height;
+  let wx = n[0] * n[0], wy = n[1] * n[1], wz = n[2] * n[2];
+  wx *= wx; wy *= wy; wz *= wz;
+  const sum = wx + wy + wz || 1;
+  out[0] = out[1] = out[2] = out[3] = 0;
+  if (wx > 1e-4) {
+    pictureAt(tile, (n[0] > 0 ? -p[2] : p[2]) / P + 0.5, (p[1] / P) * high, foot, SIDE);
+    for (let k = 0; k < 4; k++) out[k] += (wx / sum) * SIDE[k];
+  }
+  if (wy > 1e-4) {
+    pictureAt(tile, p[0] / P + 0.5, ((n[1] > 0 ? -p[2] : p[2]) / P) * high, foot, SIDE);
+    for (let k = 0; k < 4; k++) out[k] += (wy / sum) * SIDE[k];
+  }
+  if (wz > 1e-4) {
+    pictureAt(tile, (n[2] < 0 ? -p[0] : p[0]) / P + 0.5, (p[1] / P) * high, foot, SIDE);
+    for (let k = 0; k < 4; k++) out[k] += (wz / sum) * SIDE[k];
+  }
+  return out;
+}
+
 /**
  * How a look closes its front: its `closure` ({ type, color }), or, in a recipe kept from before closures had kinds,
  * its `placket` (a button strip, the buttons in the trim colour). null for none.
@@ -172,6 +209,8 @@ export function needsBake(look) {
   if (!look) return false;
   const type = look.pattern?.type;
   if (type && type !== 'none' && BAKED_PATTERNS.includes(type)) return true;
+  // a picture, when the look names one
+  if (type === 'image' && look.pattern.image) return true;
   if (closureOf(look) || look.belt || look.bow || look.stripes?.at?.length) return true;
   // buttons at the sleeves' ends, and an ornamental border
   if (look.cuffButtons || look.border?.at?.length) return true;
@@ -1092,14 +1131,16 @@ function uvScale(part, P = part.restPosition) {
  * Bake one part's look. part: makeGarment's (uv, trim, restPosition, restNormal, restCloth, restClothNormal, index);
  * look: the recipe's.
  * opts.texel: the cloth each texel covers, in metres (default 2.5 mm); opts.maxSize, opts.minSize: the texture's
- * bounds on each side (1024, 32).
+ * bounds on each side (1024, 32). opts.pictures: { id: tile } (./picture.js readPictures), the pictures a look may
+ * name as its pattern; a look that names one not given is refused (never painted plain).
  * The part's UVs are cropped to the rectangle it uses (a shell part uses a corner of the body's atlas), and the
  * texture is sized so a texel covers about `texel` each way: of the skin a shell was grown from, or of its cloth
- * when a pattern laid there would be too fine for the texel otherwise.
+ * when a pattern laid there would be too fine for the texel otherwise. A part with a picture is baked at the detail
+ * texel (1.25 mm), sized on its cloth.
  * → { width, height, rgb (Uint8Array, rows from v = 0), uv (Float32Array: the part's UVs in the texture), crop
  * ([u0, v0, u1, v1] of the part's own UVs), ms }
  */
-export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = {}) {
+export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pictures = null } = {}) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const { index: I, uv, restPosition: RP, restNormal: RN, trim } = part;
   const trimW = look?.trimWidth ?? 0;
@@ -1139,7 +1180,11 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
     }
     if (edges.length) border = { motif, colour: hex(look.border.color), edges };
   }
-  texel ||= details?.finer ? DETAIL_TEXEL / 2 : details?.fine || lace || border ? DETAIL_TEXEL : 0.0025;
+  // a picture: the tile the look names, of those given (./picture.js readPicture). A look that names none is plain
+  const tile = look?.pattern?.type === 'image' && look.pattern.image ? pictures?.[look.pattern.image] : null;
+  if (look?.pattern?.type === 'image' && look.pattern.image && !tile?.levels) throw new Error(`the look's picture (${look.pattern.image}) was not given to the bake`);
+  // (a picture is fine work, as a closure is: its marks are a millimetre or two wide)
+  texel ||= details?.finer ? DETAIL_TEXEL / 2 : details?.fine || lace || border || tile ? DETAIL_TEXEL : 0.0025;
   if (lace) lace.dots = LACE.dot[1] * lace.width >= texel;
   // (lace's holes are a few millimetres across: a part with lace is baked up to twice as wide and as high)
   maxSize ||= lace ? 2048 : 1024;
@@ -1148,7 +1193,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   // a pattern is laid on the cloth's own rest shape. A lathe's is its rest shape; a shell's stands off the skin it
   // was grown from
   const RCN = part.restClothNormal || RN, ownCloth = RC !== RP || RCN !== RN;
-  const type = BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
+  const type = tile ? 'image' : BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   // where the pattern is read: on the cloth, when the part has a cloth of its own and the look a pattern
   const laid = ownCloth && type !== 'none';
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
@@ -1170,9 +1215,10 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   if (laid) {
     // a pattern laid on the cloth: where a texel sized at the skin would cover more of the cloth than the pattern's
     // marks stand (SOFTENS), the texture is sized on the cloth instead, so a texel covers about `texel` of it. A
-    // knit on most shells, dots on a sweatshirt or a jacket; a trousers' denim keeps its size
+    // knit on most shells, dots on a sweatshirt or a jacket; a trousers' denim keeps its size. A picture's texture
+    // is always sized on its cloth
     const [cu0, cv0] = uvScale(part, RC);
-    if (Math.max((u1 - u0) * cu0 / W, (v1 - v0) * cv0 / H) > (SOFTENS[type] ?? Infinity) * (PERIOD[type] ?? 0.04) / (look.pattern.scale || 1)) {
+    if (tile || Math.max((u1 - u0) * cu0 / W, (v1 - v0) * cv0 / H) > (SOFTENS[type] ?? Infinity) * (PERIOD[type] ?? 0.04) / (look.pattern.scale || 1)) {
       su = cu0; sv = cv0;
       W = clampSize((u1 - u0) * su / texel); H = clampSize((v1 - v0) * sv / texel);
     }
@@ -1199,7 +1245,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
   const rgb = new Uint8Array(W * H * 3);
   const alpha = lace ? new Uint8Array(W * H).fill(255) : null;
   const painted = new Uint8Array(W * H);
-  const p = [0, 0, 0], n = [0, 0, 0], at2 = [0, 0];
+  const p = [0, 0, 0], n = [0, 0, 0], at2 = [0, 0], pic = [0, 0, 0, 0];
   const q = laid ? [0, 0, 0] : p, qn = laid ? [0, 0, 0] : n;
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
@@ -1266,7 +1312,12 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32 } = 
         qn[0] /= ql; qn[1] /= ql; qn[2] /= ql;
       }
       let col0, col1, col2, cx0, cy0;
-      if (type === 'camo') {
+      if (tile) {
+        // the picture over the base colour, which shows where the picture is see-through
+        pictureOn(tile, scale, q, qn, triP, pic);
+        const k = 1 - pic[3];
+        col0 = base[0] * k + pic[0]; col1 = base[1] * k + pic[1]; col2 = base[2] * k + pic[2];
+      } else if (type === 'camo') {
         const m = patternAt(type, scale, q, qn, triP);
         const c = m < 0.25 ? base : m > 0.75 ? pat : camoMid;
         col0 = c[0]; col1 = c[1]; col2 = c[2];

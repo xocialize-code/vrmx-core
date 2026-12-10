@@ -103,6 +103,7 @@ const lookSchema = {
     trimAt: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true, description: 'the edges that take the trim band; every edge when absent' },
     pattern: {
       type: 'object', required: ['type'], additionalProperties: false,
+      description: 'the cloth\'s pattern: one the bake draws in the look\'s pattern colour, or a picture (`image`, named in `image` by its id, ./picture.js: one repeat 100 mm across at scale 1)',
       properties: { type: { enum: [...PATTERN_TYPES] }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 10 }, image: { type: ['string', 'null'] } },
     },
     print: {
@@ -223,6 +224,9 @@ export function checkRecipe(recipe, { where = '' } = {}) {
     const leaf = res.errors.filter((e) => !['anyOf', 'allOf', 'properties', 'items', '$ref', 'additionalProperties', 'false'].includes(e.keyword));
     for (const e of (leaf.length ? leaf : res.errors).slice(0, 8)) add('outfit.schema', e.instanceLocation.replace(/^#/, ''), e.error);
   }
+  // a picture pattern names its picture (./picture.js): without one there is nothing to paint
+  const pat = recipe.look?.pattern;
+  if (pat?.type === 'image' && !(typeof pat.image === 'string' && pat.image)) add('outfit.picture', '/look/pattern/image', 'a picture pattern names its picture');
   return out;
 }
 
