@@ -10,8 +10,9 @@ import { Validator } from '@cfworker/json-schema';
 import {
   FIELDS, fieldsOf, RECIPE_SCHEMA, newRecipe, checkRecipe, outfitBody, makeGarment, buildOutfit, swingOf, outfitItem, outfitItems,
   recipeOfItem, rebuildFromDocument,
-  SWING, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues,
+  SWING, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, tailRows, tailSkin, buildValues, itemTypeOf,
 } from '../src/outfit/index.js';
+import { tailLine } from '../src/outfit/pins.js';
 import { parseGlb, readAccessor } from '../src/index.js';
 import { buildGlb } from '../src/glb.js';
 import { writeItem } from '../src/vrmxw.js';
@@ -41,7 +42,7 @@ const SWEPT = ['skirt', 'dress', 'robe', 'apron'];
 test('the value: optional, 0 to 1, on the swept garments only', () => {
   assert.deepEqual([FIELDS.swing.type, FIELDS.swing.min, FIELDS.swing.max, FIELDS.swing.default, FIELDS.swing.optional], ['number', 0, 1, 0, true]);
   for (const id of SWEPT) { const r = mk(id); assert.ok(fieldsOf(r.family, r.style).includes('swing'), id); assert.ok(!('swing' in r.values), `${id}: a new recipe leaves it out`); }
-  for (const id of ['tshirt', 'pants', 'jacket', 'cattail']) { const r = mk(id); assert.ok(!fieldsOf(r.family, r.style).includes('swing'), id); }
+  for (const id of ['tshirt', 'pants', 'jacket', 'rabbittail']) { const r = mk(id); assert.ok(!fieldsOf(r.family, r.style).includes('swing'), id); }
   const v = new Validator(structuredClone(RECIPE_SCHEMA), '2020-12', false);
   assert.ok(v.validate(mk('skirt')).valid);
   assert.ok(v.validate(mk('skirt', { swing: 0.6 })).valid);
@@ -467,4 +468,156 @@ test('an apron made to hang still, put on over a dress that swings: built over i
   const alike = await wear(together);
   assert.deepEqual(alike.ids.map((id) => alike.r.methods[id]), ['recipe', 'recipe']);
   assert.equal(alike.rows.find((x) => x.id === alike.ids[1])?.swings, undefined);
+});
+
+// ---- a tail's chain ----
+
+const TAILS = [['cattail', {}], ['cattail', { rise: 0.8, sway: 0 }], ['cattail', { length: 0.2, rise: 0 }], ['cattail', { length: 1 }], ['foxtail', {}], ['foxtail', { length: 0 }]];
+
+test('a tail\'s value: a cat\'s and a fox\'s take it, a puff does not', () => {
+  for (const id of ['cattail', 'foxtail']) {
+    const r = mk(id);
+    assert.ok(fieldsOf(r.family, r.style).includes('swing'), id);
+    assert.ok(!('swing' in r.values), `${id}: a new recipe leaves it out`);
+    assert.deepEqual(checkRecipe(mk(id, { swing: 0.5 })), []);
+    // the item it is written as follows the value: the pin it was, or a worn accessory
+    const pin = { kind: 'pin', type: 'tail', slot: 'accessory', bone: 'hips' };
+    assert.deepEqual(itemTypeOf(r.family, r.style), pin);
+    assert.deepEqual(itemTypeOf(r.family, r.style, {}), pin);
+    assert.deepEqual(itemTypeOf(r.family, r.style, { swing: 0 }), pin);
+    assert.deepEqual(itemTypeOf(r.family, r.style, { swing: 0.5 }), { kind: 'worn', type: 'bodyAccessory', slot: 'accessory' });
+  }
+  assert.ok(!fieldsOf('tail', 'puff').includes('swing'));
+  // (a new recipe drops a value its style does not take; one written by hand is a finding)
+  assert.ok(!('swing' in mk('rabbittail', { swing: 0.5 }).values));
+  const puff = mk('rabbittail'); puff.values.swing = 0.5;
+  assert.ok(checkRecipe(puff).some((f) => /swing/.test(JSON.stringify(f))), 'a puff with swing is a finding');
+  assert.equal(itemTypeOf('tail', 'puff', { swing: 0.5 }).kind, 'pin', 'and a puff stays a pin whatever its values say');
+  // a tail swings as its own value says, whatever it is worn over
+  assert.deepEqual(swingOf([mk('dress', { swing: 1 }), mk('cattail', { swing: 0.5 })]).map((x) => x ?? null), [null, null]);
+});
+
+test('a tail\'s joints come from its line alone, and its rings hang from the bone of their length', () => {
+  assert.deepEqual(tailRows(22, 0.5), [0, 4, 9, 13, 18, 22]);
+  assert.deepEqual(tailRows(22, 0.7), [0, 3, 6, 9, 13, 16, 19, 22]);
+  assert.deepEqual(tailRows(16, 0.12), [0, 8, 16], 'never fewer than two lengths');
+  const rows = [0, 4, 9, 13, 18, 22], own = 59, hips = 3;
+  for (let k = 0; k <= 22; k++) {
+    const w = tailSkin(rows, k, own, hips);
+    assert.ok(Math.abs(w.reduce((n, x) => n + x[1], 0) - 1) < 1e-12, `ring ${k}: its weights are one whole`);
+    assert.ok(w.length <= 2 && w.every((x) => x[1] > 0));
+    assert.ok(w.every((x) => x[0] !== own + rows.length - 1), 'nothing hangs from the bone that only marks the end');
+  }
+  // the root shares with the hips; a ring at a joint is half its neighbour's; one in the middle of a length is its bone's
+  assert.deepEqual(tailSkin(rows, 0, own, hips), [[own, 0.5], [hips, 0.5]]);
+  assert.deepEqual(tailSkin(rows, 2, own, hips), [[own, 1]]);
+  assert.deepEqual(tailSkin(rows, 4, own, hips), [[own + 1, 0.5], [own, 0.5]]);
+  assert.deepEqual(tailSkin(rows, 22, own, hips), [[own + 4, 1]]);
+});
+
+test('a tail at none is the pinned tail it was; above none the same mesh, on one chain rooted on the hips', { skip: noSpec }, async () => {
+  const dec = (v, n) => Math.abs(v - +v.toFixed(n)) === 0;
+  for (const [id, values] of TAILS) {
+    const label = `${id} ${JSON.stringify(values)}`;
+    const still = makeGarment(body(), mk(id, values)), zero = makeGarment(body(), mk(id, { ...values, swing: 0 })), g = makeGarment(body(), mk(id, { ...values, swing: 1 }));
+    assert.equal(still.rig, null, label); assert.equal(zero.rig, null, label);
+    const a = still.parts[0], p = g.parts[0];
+    for (const k of ['position', 'normal', 'uv', 'index']) assert.deepEqual(p[k], a[k], `${label}: ${k}`);
+    // the chain: as many lengths as the recipe's line says, each bone under the one before
+    const r = mk(id, values), line = tailLine(r.style, buildValues(r)), rows = tailRows(line.steps, line.long);
+    const { rig } = g, m = rows.length - 1, J = body().skinJoints.length;
+    assert.deepEqual(rig.bones.map((b) => [b.name, b.parent]), rows.map((_, s) => [`tail_swing_${s}`, s ? s - 1 : 'hips']), label);
+    assert.ok(rig.bones.every((b) => !b.follow && b.at.every((v) => dec(v, 7))), `${label}: no bone follows a leg, and each place is rounded`);
+    assert.equal(rig.springs.length, 1);
+    const sp = rig.springs[0], vals = swingValues(1);
+    assert.deepEqual(sp.joints, rows.map((_, s) => s));
+    assert.deepEqual([sp.hitRadius.length, sp.stiffness.length, sp.dragForce.length], [m, m, m]);
+    assert.ok(sp.stiffness.every((x) => x === vals.stiffness) && sp.dragForce.every((x) => x === vals.dragForce) && sp.gravityPower === 0, `${label}: the skirt's values, no gravity`);
+    // nothing is pushed at rest: a joint's sphere is no wider than the tail there, and clear of the legs' colliders
+    assert.ok(rig.colliders.length >= 4 && rig.colliders.every((c) => /^(left|right)(Upper|Lower)Leg$/.test(c.bone)));
+    sp.hitRadius.forEach((x, k) => {
+      assert.ok(dec(x, 5) && x >= SWING.hitLeast && x <= 0.09, `${label}: joint ${k}'s hit radius ${x}`);
+      assert.ok(x <= Math.max(SWING.hitLeast, roomAt(rig.bones[k + 1].at, rig.colliders) - SWING.hitMargin) + 1e-6, `${label}: joint ${k} would be pushed at rest`);
+    });
+    // the weights: one whole a vertex, most of the tail on its own bones, its root half the hips', none on the end
+    let own = 0, onEnd = 0;
+    for (let i = 0; i < p.count; i++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; sum += w; if (p.joints[i * 4 + k] >= J) own += w; if (p.joints[i * 4 + k] === J + m) onEnd += w; }
+      assert.ok(Math.abs(sum - 1) < 1e-6);
+    }
+    assert.ok(own / p.count > 0.85, `${label}: ${(own / p.count).toFixed(2)} of it hangs from its chain`);
+    assert.equal(onEnd, 0);
+    // the items: a pin as before, the same bytes with 0; above none a worn accessory that checks clean
+    const i0 = await outfitItem(spec(), mk(id, values), { meta: META, body: body() }), iz = await outfitItem(spec(), mk(id, { ...values, swing: 0 }), { meta: META, body: body() });
+    assert.deepEqual([i0.item.manifest.kind, i0.item.manifest.type, i0.item.manifest.fit.method], ['pin', 'tail', 'pin'], label);
+    assert.equal(sha(i0.item.entries.get('model.glb')), sha(iz.item.entries.get('model.glb')), label);
+    assert.equal(parseGlb(i0.item.entries.get('model.glb')).json.extensions?.VRMC_springBone, undefined);
+    const i1 = await outfitItem(spec(), mk(id, { ...values, swing: 1 }), { meta: META, body: body() });
+    assert.deepEqual(await checkItem(i1.bytes), [], label);
+    assert.deepEqual([i1.item.manifest.kind, i1.item.manifest.type, i1.item.manifest.slot, i1.item.manifest.fit.method], ['worn', 'bodyAccessory', 'accessory', 'bones'], label);
+    const { json } = parseGlb(i1.item.entries.get('model.glb')), sb = json.extensions.VRMC_springBone, human = humanOf(json);
+    assert.ok(json.extensionsUsed.includes('VRMC_springBone') && !json.extensionsUsed.includes('VRMC_node_constraint'), `${label}: springs, and no node that follows a leg`);
+    assert.deepEqual(sb.springs.map((x) => [x.name, x.joints.length]), [['tail_swing', m + 1]]);
+    const first = sb.springs[0].joints[0].node;
+    assert.equal(human.get(json.nodes.findIndex((n) => (n.children || []).includes(first))), 'hips', `${label}: rooted on the hips`);
+    assert.ok(json.nodes.some((n) => n.mesh != null && n.skin != null) && !json.nodes.some((n) => n.mesh != null && n.skin == null), 'its mesh is skinned');
+    // and it builds again from its recipe as it was made
+    assert.equal(rebuildFromDocument(body(), await recipeOfItem(i1.item)).rig.bones.length, m + 1);
+  }
+});
+
+test('a tail\'s chain on a reshaped body has the bones it has on Spec', { skip: noSpec }, () => {
+  for (const id of ['cattail', 'foxtail']) {
+    const onSpec = makeGarment(body(), mk(id, { swing: 1 }));
+    for (const edits of [{ 'body.height': 1, 'body.neckLength': 1 }, { 'body.height': -1, 'body.legLength': -1 }, { 'body.physique': 1 }, { 'body.slender': 1, 'body.waistSize': -1 }]) {
+      const sp = parseGlb(spec()), sk = shapedSkinning(sp.json, sp.bin, { body: setEdits(newEdits(), Object.entries(edits)).body });
+      const joints = {};
+      for (const [bone, node] of Object.entries(humanBones(sp.json))) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
+      const g = makeGarment(body(), mk(id, { swing: 1 }), { on: shapedOutfitBody(body(), { Kof: sk.Kof, joints }) });
+      assert.deepEqual(g.rig.bones.map((b) => [b.name, b.parent]), onSpec.rig.bones.map((b) => [b.name, b.parent]), `${id} ${JSON.stringify(edits)}`);
+      assert.equal(g.parts[0].count, onSpec.parts[0].count);
+      assert.deepEqual(g.parts[0].joints, onSpec.parts[0].joints, 'and the same weights on them');
+      assert.deepEqual(g.parts[0].weights, onSpec.parts[0].weights);
+    }
+  }
+});
+
+test('a swinging tail worn: built again from its recipe on reshaped bodies and over clothes, nothing moved at rest', { skip: noSpec }, async () => {
+  for (const [under, tail] of [[[], 'cattail'], [[mk('skirt')], 'cattail'], [[mk('tshirt'), mk('jacket')], 'foxtail']]) {
+    const made = await outfitItems(spec(), [...under, mk(tail, { swing: 1 })], { meta: META, body: body() });
+    for (const edits of under.length === 2 ? [{}, { 'body.physique': 1, 'body.bustSize': 1, 'body.waistSize': 1 }] : [{}, { 'body.slender': 1, 'body.waistSize': -1 }, { 'body.physique': 1, 'body.bustSize': 1, 'body.waistSize': 1 }, { 'body.height': -1, 'body.legLength': -1 }]) {
+      const label = `${tail} over ${under.length} ${JSON.stringify(edits)}`;
+      const b = createBundle({ avatar: spec() });
+      const ids = [];
+      for (const m of made) { const { id } = await addItem(b, m.bytes); await putOn(b, id); ids.push(id); }
+      if (Object.keys(edits).length) b.docs.edits = setEdits(newEdits(), Object.entries(edits));
+      const r = await drawAvatar(b, { spec: spec() });
+      assert.ok(ids.every((id) => r.methods[id] === 'recipe'), `${label}: ${ids.map((id) => r.methods[id])}`);
+      assert.ok(!(r.fit?.items || []).some((x) => x.recipe?.asMade), `${label}: nothing held as made`);
+      const { json, bin } = parseGlb(r.bytes);
+      const springs = json.extensions.VRMC_springBone.springs.filter((x) => x.name === 'tail_swing');
+      assert.equal(springs.length, 1, label);
+      const human = new Map(Object.entries(humanBones(json)).map(([k, v]) => [v, k]));
+      assert.equal(human.get(json.nodes.findIndex((n) => (n.children || []).includes(springs[0].joints[0].node))), 'hips', label);
+      const node = json.nodes.find((n) => n.mesh != null && n.skin != null && n.extras?.vrmxaFit?.item === ids.at(-1));
+      const skin = json.skins[node.skin], prim = json.meshes[node.mesh].primitives[0], par = parents(json.nodes);
+      const P = readAccessor(json, bin, prim.attributes.POSITION), Jn = readAccessor(json, bin, prim.attributes.JOINTS_0), W = readAccessor(json, bin, prim.attributes.WEIGHTS_0);
+      const ibm = readAccessor(json, bin, skin.inverseBindMatrices);
+      const K = skin.joints.map((n, j) => multiply(worldMatrix(json.nodes, n, par), Array.from(ibm.slice(j * 16, j * 16 + 16))));
+      let own = 0, most = 0;
+      for (let i = 0; i < P.length / 3; i++) {
+        let x = 0, y = 0, z = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = W[i * 4 + k]; if (!w) continue;
+          const m = K[Jn[i * 4 + k]];
+          if (/^tail_swing_/.test(json.nodes[skin.joints[Jn[i * 4 + k]]].name || '')) own += w;
+          x += w * (m[0] * P[i * 3] + m[4] * P[i * 3 + 1] + m[8] * P[i * 3 + 2] + m[12]); y += w * (m[1] * P[i * 3] + m[5] * P[i * 3 + 1] + m[9] * P[i * 3 + 2] + m[13]); z += w * (m[2] * P[i * 3] + m[6] * P[i * 3 + 1] + m[10] * P[i * 3 + 2] + m[14]);
+        }
+        most = Math.max(most, Math.hypot(x - P[i * 3], y - P[i * 3 + 1], z - P[i * 3 + 2]));
+      }
+      assert.ok(own / (P.length / 3) > 0.85, `${label}: the worn tail hangs from its chain: ${(own / (P.length / 3)).toFixed(2)}`);
+      assert.ok(most < 1e-4, `${label}: the rest pose leaves the tail where it was built: ${(most * 1000).toFixed(3)} mm`);
+    }
+  }
 });

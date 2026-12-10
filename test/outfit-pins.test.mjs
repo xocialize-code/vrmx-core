@@ -49,8 +49,8 @@ test('the vocabulary: ears are headwear, a tail a family of its own; each a pin,
     assert.deepEqual([edgesOf('headwear', st), laceEdgesOf('headwear', st), borderEdgesOf('headwear', st), layerOf('headwear', st)], [['hem'], [], [], null]);
   }
   for (const st of ['cat', 'fox', 'puff']) {
-    assert.deepEqual(fieldsOf('tail', st), st === 'puff' ? ['length', 'flare', 'rise'] : ['length', 'flare', 'rise', 'sway']);
-    // VRMX-W §6: a tail is pinned to the hips
+    assert.deepEqual(fieldsOf('tail', st), st === 'puff' ? ['length', 'flare', 'rise'] : ['length', 'flare', 'rise', 'sway', 'swing']);
+    // VRMX-W §6: a tail is pinned to the hips (one that swings is worn instead: outfit-swing.test.mjs)
     assert.deepEqual(itemTypeOf('tail', st), { kind: 'pin', type: 'tail', slot: 'accessory', bone: 'hips' });
     // over everything that has a layer: it comes out through the cloth on the hips
     assert.deepEqual([edgesOf('tail', st), laceEdgesOf('tail', st), borderEdgesOf('tail', st), layerOf('tail', st)], [['hem'], [], [], 9]);

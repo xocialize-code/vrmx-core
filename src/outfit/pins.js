@@ -101,9 +101,14 @@ export function earsOf(body, v, kind) {
  * its first half and back over its second, a slow S that ends as far aside as a fifth of its length at the most.
  * outside(p): how far a point is outside the skin (under 0: inside). A tail turns away from the body where it would
  * otherwise go through it: a thick one hanging down, past the seat.
+ * skinOf(k): the weights of ring k of its line, for a tail that bends along a chain (./swing.js tailSkin); left out,
+ * the whole tail is the hips'.
+ * → the mesh (sheets' done), with `path` (its line, ring by ring: tailLine's steps and one more) and `radius(s)`
+ *   (how thick it is at s from 0 to 1 along that line), for whoever plans its chain; a puff has neither
  */
-export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null }) {
-  const mesh = sheets({ named: false, weld: true }), skin = [[body.boneIndexOfHuman.hips, 1]];
+export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null, skinOf = null }) {
+  const mesh = sheets({ named: false, weld: true }), hips = [[body.boneIndexOfHuman.hips, 1]];
+  const skin = kind !== 'puff' && skinOf ? skinOf : hips;
   const start = [root[0], root[1], root[2] + 0.02]; // 2 cm inside the back, so it comes out through what is worn
   if (kind === 'puff') {
     const R = lerp(0.035, 0.065, (v.length + v.flare) / 2), up = spine + lerp(45, 90, v.rise) * DEG, n = 12, path = [];
@@ -112,7 +117,7 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null 
     return mesh.done();
   }
   const cat = kind === 'cat';
-  const long = cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length);
+  const { long, steps: n } = tailLine(kind, v);
   const R = cat ? lerp(0.011, 0.022, v.flare) : lerp(0.04, 0.085, v.flare);
   // the way it goes, as an angle up from straight back: it leaves along the spine's line turned up by 8° (hanging) to
   // 62° (lifted), and ends hanging straight down or turned right up; a cat's tip curls further
@@ -122,7 +127,7 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null 
   const radius = cat
     ? (s) => R * (1 - 0.2 * s) * (s > 0.95 ? Math.sqrt(Math.max(0, 1 - ((s - 0.95) / 0.05) ** 2)) : 1)
     : (s) => R * (0.3 * (1 - s) + 0.7 * Math.sin(Math.PI * s ** 0.7) ** 0.85);
-  const n = cat ? 22 : 16, step = long / n, path = [start.slice()];
+  const step = long / n, path = [start.slice()];
   let p = start.slice(), turned = 0;
   for (let k = 1; k <= n; k++) {
     const s = (k - 0.5) / n, c = Math.max(0, (s - 0.68) / 0.32);
@@ -146,9 +151,18 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null 
     // its tip, the last quarter, on rings of its own so the colour changes on a line
     const cut = Math.round(n * 0.74);
     mesh.tube(path.slice(0, cut + 1), (s) => radius((s * cut) / n), { around: 10, skin });
-    mesh.tube(path.slice(cut), (s) => radius((cut + s * (n - cut)) / n), { around: 10, skin, trim: () => 0 });
+    mesh.tube(path.slice(cut), (s) => radius((cut + s * (n - cut)) / n), { around: 10, skin: typeof skin === 'function' ? (k) => skin(cut + k) : skin, trim: () => 0 });
   }
-  return mesh.done();
+  return { ...mesh.done(), path, radius };
+}
+
+/**
+ * A cat's or a fox's line, from the recipe's values alone: how long it is (metres) and in how many steps it is made.
+ * A chain along it is planned from these, so it is the same on every body and over every outfit.
+ */
+export function tailLine(kind, v) {
+  const cat = kind === 'cat';
+  return { long: cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length), steps: cat ? 22 : 16 };
 }
 
 /**

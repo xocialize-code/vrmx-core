@@ -216,7 +216,8 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
   const json = clone(src);
   const { acc, view, done } = appender(json, srcBin);
   // a pin follows one bone (a hat the head), and is written under it; every other garment is skinned to the body
-  const wear = itemTypeOf(recipe.family, recipe.style), pin = wear.kind === 'pin', bone = pin ? wear.bone : null;
+  // (a tail that swings among them: ./families.js itemTypeOf)
+  const wear = itemTypeOf(recipe.family, recipe.style, buildValues(recipe)), pin = wear.kind === 'pin', bone = pin ? wear.bone : null;
   // each part's own look (a collar or cuffs may have a colour of their own, ./bake.js partLook): a flat one is a
   // flat material, shared by the parts of the same colour; a painted one is a texture of the part's own
   const looks = partLooks(recipe.look, built.parts);
@@ -319,7 +320,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   if (errors.length) throw new Error(`the recipe has problems: ${errors.map((f) => `${f.where}: ${f.message}`).join('; ')}`);
   const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
   const body = opts.body || outfitBody(spec);
-  const map = itemTypeOf(recipe.family, recipe.style);
+  const map = itemTypeOf(recipe.family, recipe.style, buildValues(recipe));
   const type = opts.type || map.type;
   if (!type) throw new Error(`VRMX-W has no item type for ${recipe.family} (${map.open}): name a type and a slot`);
   const name = opts.name || recipe.name || PRESETS[recipe.preset]?.label || FAMILIES[recipe.family].label;

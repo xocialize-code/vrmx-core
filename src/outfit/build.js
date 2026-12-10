@@ -21,8 +21,8 @@ import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
-import { earsOf, tailOf, glassesOf } from './pins.js';
-import { planSwing, freedom, ringShares, swingSkin } from './swing.js';
+import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
+import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -2056,7 +2056,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const hangs = hangsOf(spec.fields, v), hung = [];
   // how far its swept cloth swings (./swing.js): 0, or a recipe that leaves it out, is the cloth carried by the legs
   const swing = spec.fields.includes('swing') ? swingAs ?? v.swing ?? 0 : 0;
-  let swept = null, robed = null;
+  let swept = null, robed = null, tailed = null;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
     swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)) }), flare: v.flare, arc: 1 };
@@ -2106,7 +2106,13 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     // (a puff sits on what is worn there: its root is where straight back from the skin first leaves the cloth)
     let out = z;
     if (st === 'puff' && cloth.length) for (let back = 0; back <= 0.15; back += 0.002) if (outside([0, y, z - back]) < 0) out = z - back - 0.002;
-    parts.push(lathePart(body, tailOf(body, v, st, { root: [0, y, out], spine, outside }), 'tail'));
+    // with `swing`, a cat's or a fox's bends along one chain of its own bones (./swing.js): the chain is planned
+    // from the recipe's values alone, and stands on the line the tail takes on this body
+    const hipsJ = body.boneIndexOfHuman.hips, own = body.skinJoints.length;
+    const rows = swing > 0 && st !== 'puff' && hipsJ !== undefined && !body.meshWorld ? (({ steps, long }) => tailRows(steps, long))(tailLine(st, v)) : null;
+    const made = tailOf(body, v, st, { root: [0, y, out], spine, outside, skinOf: rows ? (k) => tailSkin(rows, k, own, hipsJ) : null });
+    parts.push(lathePart(body, made, 'tail'));
+    if (rows) tailed = planTail(body, { swing, path: made.path, rows, radius: made.radius, own });
   } else if (laid) {
     // made where it lies: on the skin, or on the cloth under it (so it is not cleared over that afterwards)
     parts.push(lathePart(body, (st === 'tie' ? tieOf : bowOf)(chestFront(body, L, inner, v), v), st));
@@ -2262,7 +2268,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   }
   // its own bones, their springs and the colliders they need (./swing.js), or null: the parts' joints past the body
   // skin's are these bones, in order
-  const chains = swept?.sw.swing || robed?.swing || null;
+  const chains = swept?.sw.swing || robed?.swing || tailed || null;
   const rig = chains ? { bones: chains.bones, springs: chains.springs, colliders: chains.colliders } : null;
   return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig };
 }

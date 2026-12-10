@@ -47,8 +47,9 @@ export function sheets({ named = true, weld = false } = {}) {
     /**
      * A tube round a line: path [[x, y, z] …] (its middle, ring by ring), radius(s) at s from 0 to 1 along it (a
      * number for the same all along), opts.around (points round it), opts.side (a direction across the line its
-     * first point round lies in), opts.skin, opts.trim(s) (as a point's trim), opts.closed (the line is a loop: its
-     * last ring is its first), opts.squash ([across `side`, across the other way]: an oval).
+     * first point round lies in), opts.skin (every point's, or (ring index) → that ring's), opts.trim(s) (as a
+     * point's trim), opts.closed (the line is a loop: its last ring is its first), opts.squash ([across `side`,
+     * across the other way]: an oval).
      */
     tube(path, radius, { around = 8, side = [1, 0, 0], skin, trim = null, closed = false, squash = [1, 1] } = {}) {
       const n = path.length, along = [0];
@@ -64,10 +65,11 @@ export function sheets({ named = true, weld = false } = {}) {
         const l1 = Math.hypot(...n1) || 1; n1 = n1.map((q) => q / l1);
         const n2 = [t[1] * n1[2] - t[2] * n1[1], t[2] * n1[0] - t[0] * n1[2], t[0] * n1[1] - t[1] * n1[0]];
         const s = along[k] / total, r = Math.max(0, rOf(s)), tr = trim ? trim(s) : 1;
+        const sk = typeof skin === 'function' ? skin(k) : skin;
         widest = Math.max(widest, r);
         return Array.from({ length: around + 1 }, (_, i) => {
           const th = (i / around) * 2 * Math.PI, cs = Math.cos(th) * r * squash[0], sn = Math.sin(th) * r * squash[1];
-          return { p: [c[0] + cs * n1[0] + sn * n2[0], c[1] + cs * n1[1] + sn * n2[1], c[2] + cs * n1[2] + sn * n2[2]], skin, trim: tr, st: [i / around, along[k]] };
+          return { p: [c[0] + cs * n1[0] + sn * n2[0], c[1] + cs * n1[1] + sn * n2[1], c[2] + cs * n1[2] + sn * n2[2]], skin: sk, trim: tr, st: [i / around, along[k]] };
         });
       });
       // its picture: as wide as it is round at its widest, as tall as it is long
