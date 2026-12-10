@@ -47,6 +47,7 @@ export const FIELDS = Object.freeze({
   side: { type: 'enum', values: SIDES, default: 'both', optional: true, means: 'which arms or legs a band goes round: both, or the wearer\'s left or right alone' },
   tails: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how long the two tails under a bow\'s knot are (3 to 14 cm); 0 is none' },
   lens: { type: 'enum', values: LENSES, default: 'none', optional: true, means: 'what is in the rims of a pair of glasses: nothing, or a solid lens in the trim colour (dark in our presets; not see-through)' },
+  swing: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how freely a skirt\'s cloth swings. Above 0 the cloth below the hips hangs from chains of the item\'s own bones, which follow the legs and are moved by springs: low, the cloth stays with the body; high, its hem trails behind a turn and swings back. Any value above 0 gives the item those bones, and the number only says how soft their springs are. Cloth that lies close on the legs is held stiff at any value. 0 is a cloth carried by the legs alone, with no bones of its own' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
@@ -71,23 +72,23 @@ export const FAMILIES = Object.freeze({
     style: 'jacket',
     styles: {
       jacket: style('shell', ['length', 'sleeve', 'fit', 'open', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
-      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize']),
+      robe: style('shell+lathe', ['length', 'sleeve', 'bell', 'fit', 'open', 'flare', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'swing']),
     },
   },
   dress: {
     label: 'Dress',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'frill', 'petticoat']) },
+    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'frill', 'petticoat', 'swing']) },
   },
   apron: {
     label: 'Apron',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'ruffle', 'thickness', 'frill']) },
+    styles: { basic: style('shell+lathe', ['length', 'ruffle', 'thickness', 'frill', 'swing']) },
   },
   skirt: {
     label: 'Skirt',
     style: 'basic',
-    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat']) },
+    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat', 'swing']) },
   },
   legs: {
     label: 'Legs',

@@ -102,7 +102,7 @@ test('the vocabulary: collars and cuffs, the styles that take them, and that the
   // nothing else is optional but a hood (./outfit-hood.test.mjs), what hangs from a hem
   // (./outfit-frills.test.mjs) and a band's side (./outfit-accessories.test.mjs): every value a recipe had before is
   // still held by every recipe
-  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), [...four, 'hood', 'hoodSize', 'frill', 'petticoat', 'side', 'tails', 'lens', 'sway']);
+  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), [...four, 'hood', 'hoodSize', 'frill', 'petticoat', 'side', 'tails', 'lens', 'swing', 'sway']);
   const has = (family, style) => four.filter((k) => fieldsOf(family, style).includes(k));
   assert.deepEqual(has('top', 'regular'), four);
   assert.deepEqual(has('top', 'loose'), four);

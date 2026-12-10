@@ -21,6 +21,19 @@ export function underOf(recipes) {
   return recipes.map((r) => (isOver(r) ? widest : 0));
 }
 
+/**
+ * How far each garment's swept cloth swings in an outfit (./swing.js), where that is not its own recipe's to say: an
+ * apron or a robe over a dress or a skirt swings as that does (as the one that swings most), whatever its own value.
+ * Two layers that swing differently part in a walk: the one follows the legs and the other hangs (measured,
+ * CLOTHING-NEXT.md B5). undefined for everything else, and for an apron or robe over no dress or skirt: its own.
+ * → [number | undefined] in the recipes' order
+ */
+export function swingOf(recipes) {
+  const swept = recipes.filter((r) => r.family === 'dress' || r.family === 'skirt').map((r) => buildValues(r).swing ?? 0);
+  const most = swept.length ? Math.max(...swept) : undefined;
+  return recipes.map((r) => (isOver(r) ? most : undefined));
+}
+
 /** For each garment, the indices of the garments it is worn over, in the outfit's order. */
 export function wornOver(recipes) {
   return recipes.map((r, i) => {
@@ -64,18 +77,18 @@ export function madeKey(doc) {
 
 /**
  * Every garment of an outfit built (makeGarment), each outer one clearing what it is worn over, and an apron or robe
- * clearing the widest skirt under it (underOf). opts.on: built on that body, cut as on `body` (makeGarment's `on`);
+ * clearing the widest skirt under it (underOf) and swinging as it does (swingOf). opts.on: built on that body, cut as on `body` (makeGarment's `on`);
  * opts.memo: a Map for one body and `on`, so a garment built before over the same garments is not built again.
  * → [makeGarment's result] in the recipes' order
  */
 export function buildOutfit(body, recipes, { on = null, memo = null } = {}) {
-  const over = wornOver(recipes), unders = underOf(recipes);
+  const over = wornOver(recipes), unders = underOf(recipes), swings = swingOf(recipes);
   const built = new Array(recipes.length), keys = new Array(recipes.length);
   for (const i of buildOrder(recipes)) {
     // with a memo (a Map kept for one body and one `on`), a garment built before over the same garments is reused
     keys[i] = memo ? buildKey(recipes[i], unders[i], over[i].map((j) => keys[j])) : null;
     const had = memo?.get(keys[i]);
-    built[i] = had || makeGarment(body, recipes[i], { under: unders[i], inner: over[i].map((j) => built[j]), on });
+    built[i] = had || makeGarment(body, recipes[i], { under: unders[i], swing: swings[i], inner: over[i].map((j) => built[j]), on });
     if (memo && !had) memo.set(keys[i], built[i]);
   }
   return built;

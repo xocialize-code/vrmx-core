@@ -17,7 +17,7 @@
 // picture paint the item's textures again. Without the picture the item is not made.
 
 import { clone } from '../bytes.js';
-import { parseGlb } from '../glb.js';
+import { parseGlb, readAccessor } from '../glb.js';
 import { invert, multiply, parents, worldMatrix } from '../math.js';
 import { extractItemModel } from '../item-writer.js';
 import { createItem, writeItem, readItem } from '../vrmxw.js';
@@ -27,6 +27,7 @@ import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
 import { makeGarment, buildValues, BAND_NAMES, HANG_NAMES, OUTFIT_BUILDER_VERSION } from './build.js';
 import { underOf, wornOver, buildOutfit } from './layers.js';
+import { rigRest } from './swing.js';
 import { needsBake, partLooks, liningLook, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 import { PICTURE_ID, pictureId, readPicture } from './picture.js';
 
@@ -139,7 +140,7 @@ function appender(json, bin) {
     const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
     json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: bytes.length });
     parts.push(bytes); off += bytes.length; pad();
-    const nc = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type];
+    const nc = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
     const a = { bufferView: json.bufferViews.length - 1, componentType, count: typed.length / nc, type };
     if (minmax) {
       a.min = [0, 1, 2].map((c) => { let m = Infinity; for (let i = c; i < typed.length; i += 3) m = Math.min(m, typed[i]); return m; });
@@ -156,6 +157,53 @@ function appender(json, bin) {
     return out;
   };
   return { acc, view, done };
+}
+
+// A garment's own bones (./swing.js) written into the model it is cut from: a node each, under the bone or the own
+// bone it hangs from, where it sits on Spec; one that follows a humanoid bone stands as that bone stands, with a
+// rotation constraint to it (VRMC_node_constraint); a skin that is the body's with these joints after it, which is
+// what a part's joints past the body's index; and their springs, with the colliders they need on the body's bones
+// (VRMX-W §5.5). → the skin's index
+function addRig(json, srcBin, body, rig, name, acc) {
+  const par = parents(json.nodes), hb = json.extensions.VRMC_vrm.humanoid.humanBones;
+  const nodeOf = (bone) => { const n = hb[bone]?.node; if (n == null) throw new Error(`Spec has no ${bone} bone for the garment's own bones`); return n; };
+  const first = json.nodes.length;
+  // the rig at rest (./swing.js rigRest: where each bone stands, and a collider in its bone's frame)
+  const rest = rigRest(rig, (bone) => worldMatrix(json.nodes, nodeOf(bone), par));
+  let follows = false;
+  for (const b of rest.bones) {
+    const parent = typeof b.parent === 'string' ? nodeOf(b.parent) : first + b.parent;
+    const node = { name: b.name, translation: b.translation };
+    if (b.follow) {
+      if (b.rotation) node.rotation = b.rotation;
+      node.extensions = { VRMC_node_constraint: { specVersion: '1.0', constraint: { rotation: { source: nodeOf(b.follow.bone), weight: b.follow.weight } } } };
+      follows = true;
+    }
+    json.nodes.push(node);
+    (json.nodes[parent].children ||= []).push(json.nodes.length - 1);
+  }
+  const src = json.skins[body.skinIndex], J = src.joints.length;
+  const ibm = new Float32Array((J + rest.bones.length) * 16);
+  ibm.set(readAccessor(json, srcBin, src.inverseBindMatrices));
+  rest.bones.forEach((b, i) => ibm.set(invert(b.world), (J + i) * 16));
+  json.skins.push({ joints: [...src.joints, ...rest.bones.map((_, i) => first + i)], inverseBindMatrices: acc(ibm, 5126, 'MAT4'), ...(src.skeleton !== undefined ? { skeleton: src.skeleton } : {}) });
+  const sb = (json.extensions.VRMC_springBone ||= { specVersion: '1.0' });
+  sb.colliders ||= []; sb.colliderGroups ||= []; sb.springs ||= [];
+  const c0 = sb.colliders.length;
+  for (const c of rest.colliders) sb.colliders.push({ node: nodeOf(c.bone), shape: { capsule: { offset: c.offset, radius: c.radius, tail: c.tail } } });
+  sb.colliderGroups.push({ name: `${name}_legs`, colliders: rest.colliders.map((_, i) => c0 + i) });
+  const group = sb.colliderGroups.length - 1;
+  for (const sp of rest.springs) {
+    sb.springs.push({
+      name: sp.name,
+      joints: sp.joints.map((j) => ({ node: first + j.bone, hitRadius: j.hitRadius, stiffness: j.stiffness, gravityPower: j.gravityPower, gravityDir: j.gravityDir, dragForce: j.dragForce })),
+      ...(sp.colliders ? { colliderGroups: [group] } : {}),
+    });
+  }
+  json.extensionsUsed ||= [];
+  if (!json.extensionsUsed.includes('VRMC_springBone')) json.extensionsUsed.push('VRMC_springBone');
+  if (follows && !json.extensionsUsed.includes('VRMC_node_constraint')) json.extensionsUsed.push('VRMC_node_constraint');
+  return json.skins.length - 1;
 }
 
 /**
@@ -226,7 +274,9 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
     json.nodes.push({ name: safe, mesh, matrix: meshWorld ? multiply(toHead, meshWorld) : toHead });
     (json.nodes[head].children ||= []).push(json.nodes.length - 1);
   } else {
-    json.nodes.push({ name: safe, mesh, skin: body.skinIndex, ...(body.meshWorld ? { matrix: body.meshWorld.slice() } : {}) });
+    // (with bones of its own, the body's skin and those bones after it)
+    const skin = built.rig ? addRig(json, srcBin, body, built.rig, safe, acc) : body.skinIndex;
+    json.nodes.push({ name: safe, mesh, skin, ...(body.meshWorld ? { matrix: body.meshWorld.slice() } : {}) });
     json.scenes[json.scene ?? 0].nodes.push(json.nodes.length - 1);
   }
   const bin = done();

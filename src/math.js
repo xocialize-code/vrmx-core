@@ -85,5 +85,21 @@ export const transformDir = (m, d) => [
   m[2] * d[0] + m[6] * d[1] + m[10] * d[2],
 ];
 
+/** The rotation of a matrix as a unit quaternion [x, y, z, w] (its axes' lengths are taken out; w is not negative). */
+export function rotationOf(m) {
+  // (lengths by a square root of a sum of squares, never Math.hypot: its last digit is not the same in every engine,
+  // and what is written from this must be)
+  const c = [0, 4, 8].map((o) => { const l = Math.sqrt(m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2]) || 1; return [m[o] / l, m[o + 1] / l, m[o + 2] / l]; });
+  const m00 = c[0][0], m10 = c[0][1], m20 = c[0][2], m01 = c[1][0], m11 = c[1][1], m21 = c[1][2], m02 = c[2][0], m12 = c[2][1], m22 = c[2][2];
+  const tr = m00 + m11 + m22;
+  let q;
+  if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]; }
+  else if (m00 > m11 && m00 > m22) { const s = Math.sqrt(1 + m00 - m11 - m22) * 2; q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+  else if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]; }
+  else { const s = Math.sqrt(1 + m22 - m00 - m11) * 2; q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]; }
+  const l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) || 1, sg = q[3] < 0 ? -1 : 1;
+  return q.map((x) => (sg * x) / l);
+}
+
 /** Round a matrix to 7 significant digits so float noise doesn't make two equal placements differ. */
 export const tidy = (m) => m.map((v) => (Math.abs(v) < 1e-9 ? 0 : Number(v.toPrecision(7))));

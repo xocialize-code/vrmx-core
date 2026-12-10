@@ -216,6 +216,8 @@ export function composeWorld(rig, sh, lift = 0) {
 }
 
 const isWeight = (w) => w > 1e-6;
+// how far apart two matrices' places are
+const hypot3 = (a, b) => Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
 
 /**
  * The skinning transform of each joint of a skin, shaped: world' · skin scale · inverse bind.
@@ -430,6 +432,14 @@ export function bakeBody(json, bin, edits, append) {
   const N = world.map((m, i) => {
     const c = restRot[i];
     return [...c[0], 0, ...c[1], 0, ...c[2], 0, m[12], m[13], m[14], 1];
+  });
+  // a node that turns with a bone about that bone's own joint (a rotation constraint to a source it stands at: the
+  // roots of a skirt's chains, which follow the legs; outfit/swing.js) goes on standing at that joint. Carried by
+  // its parent alone it would be left where the joint was on Spec, and turn the cloth about the wrong place.
+  json.nodes.forEach((node, i) => {
+    const s = node.extensions?.VRMC_node_constraint?.constraint?.rotation?.source;
+    if (!Number.isInteger(s) || !rig.rest[s] || hypot3(rig.rest[i], rig.rest[s]) > 1e-4) return;
+    N[i][12] = N[s][12]; N[i][13] = N[s][13]; N[i][14] = N[s][14];
   });
   // how much bigger each node's own frame became (for colliders, look-at)
   const size = world.map((m, i) => [0, 4, 8].map((c) => Math.hypot(m[c], m[c + 1], m[c + 2]) / (Math.hypot(rig.rest[i][c], rig.rest[i][c + 1], rig.rest[i][c + 2]) || 1)));

@@ -2,12 +2,18 @@
 // D4; EDITS.md §3.2's `hair` colour applies to it). The item is fitted to Spec (VRMXW §2), so its
 // humanoid joints are the avatar's: they map by humanoid role (the item's `rig.humanBones`), then by
 // node name; any other bone (a hair chain) is added under the bone it hangs from, with its own rest
-// transform. Meshes, materials, textures, skins and the item's spring bones and colliders come along.
+// transform. Meshes, materials, textures, skins and the item's spring bones and colliders come along,
+// and its own nodes' constraints (VRMC_node_constraint: a skirt's chains' roots follow the legs).
+// A node an earlier item added is never taken for this item's by its name: two worn items may name
+// their own bones alike, and each keeps its own.
 //
 
 import { readAccessor } from '../glb.js';
 
 const pad4 = (n) => (n + 3) & ~3;
+
+// the nodes worn items have added to an avatar's glTF so far (by the glTF object, while it is being put together)
+const ADDED = new WeakMap();
 
 /** Material extras key that marks where a material came from, so the hair colour finds it. */
 export const HAIR_MARK = 'vrmxaHair';
@@ -85,12 +91,14 @@ export function mergeItemModel(json, bin, item, { humanBones = {}, mark = null }
   const avatarBones = json.extensions?.VRMC_vrm?.humanoid?.humanBones || {};
   const byRole = new Map();
   for (const [role, i] of Object.entries(humanBones)) if (avatarBones[role]?.node != null) byRole.set(i, avatarBones[role].node);
+  const before = ADDED.get(json) || new Set();
   const byName = new Map();
-  json.nodes.forEach((n, i) => { if (n.name && !byName.has(n.name)) byName.set(n.name, i); });
+  json.nodes.forEach((n, i) => { if (n.name && !byName.has(n.name) && !before.has(i)) byName.set(n.name, i); });
   const parentOf = new Map();
   (I.nodes || []).forEach((n, i) => (n.children || []).forEach((c) => parentOf.set(c, i)));
   const map = new Map();
   const added = [];
+  const constrained = [];
   const ensure = (i) => {
     if (map.has(i)) return map.get(i);
     const n = I.nodes[i];
@@ -102,6 +110,7 @@ export function mergeItemModel(json, bin, item, { humanBones = {}, mark = null }
       const c = { name: n.name };
       for (const k of ['translation', 'rotation', 'scale', 'matrix']) if (n[k]) c[k] = n[k];
       if (n.extras && typeof n.extras === 'object') c.extras = JSON.parse(JSON.stringify(n.extras));
+      if (n.extensions?.VRMC_node_constraint?.constraint) constrained.push([i, c]);
       target = json.nodes.length;
       json.nodes.push(c);
       added.push(target);
@@ -138,6 +147,16 @@ export function mergeItemModel(json, bin, item, { humanBones = {}, mark = null }
   for (const c of isb?.colliders || []) if (Number.isInteger(c.node)) ensure(c.node);
   for (const s of isb?.springs || []) for (const j of s.joints || []) if (Number.isInteger(j.node)) ensure(j.node);
 
+  // constraints on the item's own nodes, their sources re-indexed
+  for (const [i, c] of constrained) {
+    const ext = JSON.parse(JSON.stringify(I.nodes[i].extensions.VRMC_node_constraint));
+    let ok = false;
+    for (const kind of ['rotation', 'roll', 'aim']) if (Number.isInteger(ext.constraint[kind]?.source)) { ext.constraint[kind].source = ensure(ext.constraint[kind].source); ok = true; }
+    if (!ok) continue;
+    c.extensions = { ...(c.extensions || {}), VRMC_node_constraint: ext };
+    if (!json.extensionsUsed.includes('VRMC_node_constraint')) json.extensionsUsed.push('VRMC_node_constraint');
+  }
+
   // spring bones: colliders, groups and springs, re-indexed
   if (isb && (isb.springs?.length || isb.colliders?.length)) {
     json.extensions = json.extensions || {};
@@ -155,6 +174,7 @@ export function mergeItemModel(json, bin, item, { humanBones = {}, mark = null }
     }
     if (!json.extensionsUsed.includes('VRMC_springBone')) json.extensionsUsed.push('VRMC_springBone');
   }
+  ADDED.set(json, new Set([...before, ...added]));
   return { bin: out, materials, nodes: added };
 }
 

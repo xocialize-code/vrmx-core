@@ -30,8 +30,8 @@ import { checkDocument } from './schema/index.js';
 const REQUIRED_HUMAN_BONES = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
   'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand'];
 const ITEM_EXTENSIONS = new Set(['VRMC_materials_mtoon', 'KHR_materials_unlit', 'VRMC_springBone', 'VRMC_springBone_extended_collider', 'VRMC_springBone_limit',
-  'KHR_texture_transform', 'KHR_materials_emissive_strength']);
-const VRM_EXTENSIONS = new Set([...ITEM_EXTENSIONS, 'VRMC_vrm', 'VRMC_node_constraint']);
+  'VRMC_node_constraint', 'KHR_texture_transform', 'KHR_materials_emissive_strength']);
+const VRM_EXTENSIONS = new Set([...ITEM_EXTENSIONS, 'VRMC_vrm']);
 const FIT_ADJUST = { loose: [-0.005, 0.02], size: [0.9, 1.15], up: [-0.03, 0.03], forward: [-0.03, 0.03], right: [-0.03, 0.03], tilt: [-10, 10], turn: [-10, 10], lean: [-10, 10] };
 
 const str = (v) => typeof v === 'string';
@@ -621,6 +621,20 @@ function checkItemModel(json, bin, m, rig, R, where, opts) {
     }
     for (const [gi, g] of arr(sb.colliderGroups).entries()) for (const ci of arr(g?.colliders)) if (!Number.isInteger(ci) || ci >= arr(sb.colliders).length) R.error('item.collider', join(where, `VRMC_springBone.colliderGroups[${gi}]`), `collider ${ci} does not exist`);
   }
+  // constraints (VRMXW §5.5; VRMC_node_constraint): on the item's own nodes, each to a humanoid bone
+  nodes.forEach((n, ni) => {
+    const c = n?.extensions?.VRMC_node_constraint?.constraint;
+    if (c === undefined) return;
+    const cat = join(where, `nodes[${ni}].VRMC_node_constraint`);
+    const kinds = isPlainObject(c) ? ['rotation', 'roll', 'aim'].filter((k) => c[k] !== undefined) : [];
+    if (kinds.length !== 1) return R.error('item.constraint', cat, 'has one of rotation, roll or aim');
+    if (rigNodes.has(ni)) R.error('item.constraint', cat, `is on the humanoid bone ${rigNodes.get(ni)}; an item constrains its own nodes only`);
+    const src = c[kinds[0]]?.source;
+    if (!rigNodes.has(src)) R.error('item.constraint', cat, 'its source must be a humanoid bone, so it can move to the character\'s matching bone (VRMXW §5.5)');
+    const w = c[kinds[0]]?.weight;
+    if (w !== undefined && !(typeof w === 'number' && w >= 0 && w <= 1)) R.error('item.constraint', cat, 'its weight is a number from 0 to 1');
+    if (humanAncestor(ni) === null) R.warn('item.constraint', cat, 'does not descend from a humanoid bone, so it can\'t be re-seated when worn');
+  });
   // bound where Spec binds (VRMXW §5.3 rule 4): compared through each humanoid joint's bind matrix
   if (opts.spec && m.kind === 'worn') {
     const ref = specBinds(opts.spec);

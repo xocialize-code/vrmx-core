@@ -28,7 +28,8 @@ import { bodyWeights } from './weights.js';
 import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION } from '../outfit/build.js';
-import { buildOutfit, buildKey, madeKey, wornOver, underOf } from '../outfit/layers.js';
+import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf } from '../outfit/layers.js';
+import { buildValues } from '../outfit/build.js';
 import { layerOf } from '../outfit/families.js';
 
 export { SPEC_FIT_SLOTS };
@@ -202,9 +203,21 @@ export function itemGeometry(json, bin, id, { rig = null, all = false } = {}) {
   const humanOf = (node) => { for (let n = node; n != null; n = par.get(n)) if (boneOfNode.has(n)) return boneOfNode.get(n); return null; };
   const parts = [];
   const byAcc = new Map();
+  // the item's own bones (its skins' joints that are no humanoid bone: a skirt's chains), by name, each with where it
+  // stands at rest (its bind matrix's place)
+  const own = new Map(), skinsSeen = new Set();
   (json.nodes || []).forEach((node, ni) => {
     if (node.mesh == null || node.skin == null || (!all && node.extras?.vrmxaFit?.item !== id)) return;
     const skin = json.skins[node.skin];
+    if (!skinsSeen.has(node.skin)) {
+      skinsSeen.add(node.skin);
+      const m = skin.inverseBindMatrices != null && skin.joints.some((n) => !boneOfNode.has(n)) ? readAccessor(json, bin, skin.inverseBindMatrices) : null;
+      skin.joints.forEach((n, j) => {
+        if (boneOfNode.has(n) || !m) return;
+        const w = invert4(Array.from(m.slice(j * 16, j * 16 + 16)));
+        own.set(json.nodes[n].name ?? `#${n}`, { node: n, at: [w[12], w[13], w[14]] });
+      });
+    }
     for (const prim of json.meshes[node.mesh].primitives || []) {
       const a = prim.attributes || {};
       if (a.POSITION == null || a.JOINTS_0 == null || a.WEIGHTS_0 == null) continue;
@@ -254,7 +267,14 @@ export function itemGeometry(json, bin, id, { rig = null, all = false } = {}) {
     d.set(readAccessor(json, bin, acc), part.offset * 3);
     return d;
   });
-  return { parts, pos, zones, nodes, weights, tris: Int32Array.from(tris), normals: hasNormals ? normals : null, targets, targetAccs, n: total };
+  // and the nodes those bones hang from that follow a humanoid bone (a rotation constraint to it: the roots of a
+  // skirt's chains, which follow the legs), by name
+  const follow = new Map();
+  for (const { node } of own.values()) for (let n = node, hops = 0; n != null && !boneOfNode.has(n) && hops < 256; n = par.get(n), hops++) {
+    const c = json.nodes[n].extensions?.VRMC_node_constraint?.constraint?.rotation;
+    if (c && boneOfNode.has(c.source)) follow.set(json.nodes[n].name ?? `#${n}`, { bone: boneOfNode.get(c.source), weight: c.weight ?? 1 });
+  }
+  return { parts, pos, zones, nodes, weights, tris: Int32Array.from(tris), normals: hasNormals ? normals : null, targets, targetAccs, n: total, own, follow };
 }
 
 // FNV-1a over a float array's bits: the cache key of a garment's positions
@@ -509,7 +529,9 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  * could lie under one (by its slot: socks, bottoms and tops under all of them, a one-piece under what lies over a
  * dress, an outer garment under another and under a tail), that one is left as it was made (`held`, where it would
  * have been built otherwise). Nothing is built here.
- * → { rows: [{ id, doc, lies, over: [row indices], under, key, made, apart, held }], byId: Map(id → row) }
+ * An apron or a robe swings as it was made to (outfit/layers.js swingOf: as the dress or skirt it was made over);
+ * where the dress or skirt now under it swings otherwise, `swings` says so ({ made, under }).
+ * → { rows: [{ id, doc, lies, over: [row indices], under, swing, swings, key, made, apart, held }], byId: Map(id → row) }
  */
 export function wornPlan(items) {
   const reads = (it) => it.recipe?.format === RECIPE_FORMAT && !!it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION;
@@ -518,19 +540,25 @@ export function wornPlan(items) {
   let unread = Infinity;
   for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, SLOT_LAYER[it.manifest?.slot] ?? Infinity);
   const R = worn.map((it) => it.recipe.recipe), over = wornOver(R);
-  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, key: null, made: madeKey(it.recipe), apart: false, held: false }));
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
     if (r.key !== null) return r.key;
     if (!r.lies) return (r.key = r.made);
     const under = underOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
-    const key = buildKey(R[k], under, r.over.map(keyOf));
+    // how far it swings: as it was made to, since its bones are the ones it was made with. Where the cloth now under
+    // it swings otherwise, the two part in a walk: said (`swings`), and the build is another one than the outfit's
+    const own = buildValues(R[k]).swing ?? 0;
+    const madeAs = swingOf([...(r.doc.build?.over || []), R[k]]).at(-1), wornAs = swingOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
+    const parted = (madeAs ?? own) !== (wornAs ?? own);
+    const key = buildKey(R[k], under, r.over.map(keyOf)) + (parted ? `|swing ${madeAs ?? own}` : '');
     if (layerOf(R[k].family, R[k].style) >= unread) {
       // as it was made (and, of what is built again on a changed body, over what it was made over)
       r.lies = false; r.held = key !== r.made;
       return (r.key = r.made);
     }
-    r.under = under; r.key = key;
+    r.under = under; r.key = key; r.swing = madeAs;
+    if (parted) r.swings = { made: madeAs ?? own, under: wornAs ?? own };
     r.apart = r.key !== r.made;
     return r.key;
   };
@@ -549,7 +577,7 @@ function wornBuild(ctx, row, onSpec = false) {
   if (!row.lies) return buildRecipe(ctx.body, row.doc, on, memo);
   const had = memo.get(row.key);
   if (had) return had;
-  const g = makeGarment(ctx.body, row.doc.recipe, { under: row.under, inner: row.over.map((j) => wornBuild(ctx, ctx.plan.rows[j], onSpec)), on });
+  const g = makeGarment(ctx.body, row.doc.recipe, { under: row.under, swing: row.swing, inner: row.over.map((j) => wornBuild(ctx, ctx.plan.rows[j], onSpec)), on });
   memo.set(row.key, g);
   return g;
 }
@@ -643,6 +671,24 @@ function recipeFrame(it, g, body, cache, memo = null) {
         map.push({ k, lining: dot < 0 });
       }
       f = map.length === g.parts.length ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
+      // and its own bones (a skirt's chains, outfit/swing.js) are the ones its recipe builds, each where it builds it
+      if (!f.refused) {
+        const J = body.skinJoints.length, bones = built.rig?.bones || [], used = new Set();
+        for (const { k } of map) { const b = built.parts[k]; for (let i = 0; i < b.joints.length; i++) if (b.weights[i] > 0 && b.joints[i] >= J) used.add(b.joints[i] - J); }
+        const nodes = new Map();
+        for (const k of used) {
+          const o = bones[k] && g.own?.get(bones[k].name);
+          if (!o || Math.abs(o.at[0] - bones[k].at[0]) > 1e-4 || Math.abs(o.at[1] - bones[k].at[1]) > 1e-4 || Math.abs(o.at[2] - bones[k].at[2]) > 1e-4) { f = { refused: 'its own bones are not the ones its recipe builds' }; break; }
+          nodes.set(k, o.node);
+        }
+        if (!f.refused && (g.own?.size || 0) !== used.size) f = { refused: 'it has bones of its own that its recipe does not build' };
+        // (and the nodes that follow the legs are the recipe's: the same bones, by the same share of their turn)
+        if (!f.refused) {
+          const fol = bones.filter((b) => b.follow);
+          if (fol.length !== (g.follow?.size || 0) || fol.some((b) => { const o = g.follow.get(b.name); return !o || o.bone !== b.follow.bone || Math.abs(o.weight - b.follow.weight) > 1e-5; })) f = { refused: 'its own bones do not follow the legs as its recipe builds them' };
+        }
+        if (!f.refused) f.own = nodes;
+      }
     }
   }
   cache.set(key, f);
@@ -686,13 +732,16 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   const fitted = new Float32Array(n * 3), pre = new Float32Array(n * 3), preN = g.normals ? new Float32Array(n * 3) : null;
   const nodes = new Int32Array(n * 4), wts = new Float32Array(n * 4);
   const joints = ctx.body.skinJoints;
+  // (its own bones on this body are the ones it has on Spec: a part's joints past the body skin's)
+  if (weights && !g.pin) for (const { k } of frame.map) { const b = built.parts[k]; for (let i = 0; i < b.joints.length; i++) if (b.weights[i] > 0 && b.joints[i] >= joints.length && !frame.own.has(b.joints[i] - joints.length)) return 'its recipe builds other bones on this body'; }
   g.parts.forEach((p, q) => {
     const { k, lining } = frame.map[q];
     const b = built.parts[k], s = lining ? -1 : 1;
     fitted.set(b.position, p.offset * 3);
     for (let i = 0; i < p.n * 4; i++) {
       const o = p.offset * 4 + i;
-      if (weights && !g.pin) { nodes[o] = joints[b.joints[i]]; wts[o] = b.weights[i]; } else { nodes[o] = g.nodes[o]; wts[o] = g.weights[o]; }
+      // (a joint past the body skin's is one of the garment's own bones: the item's own node for it)
+      if (weights && !g.pin) { const j = b.joints[i]; nodes[o] = j < joints.length || b.weights[i] === 0 ? joints[Math.min(j, joints.length - 1)] : frame.own.get(j - joints.length); wts[o] = b.weights[i]; } else { nodes[o] = g.nodes[o]; wts[o] = g.weights[o]; }
     }
     for (let i = 0; i < p.n; i++) {
       const v = (p.offset + i) * 3;
@@ -731,6 +780,8 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   // what it was built over, where that is not what it was made over (rule 7); or why it is as it was made
   if (worn) rec.recipe.over = row.over.map((j) => ctx.plan.rows[j].id);
   if (asMade) rec.recipe.asMade = asMade;
+  // it swings as it was made to, and the cloth now under it otherwise: the two part in a walk
+  if (row?.swings) rec.recipe.swings = row.swings;
   rec.stats = { ms, vertices: n, pushed: 0, warnings: [] };
   rec.fitted = { pos: fitted, tris: g.tris };
   if (g.pin) return null;

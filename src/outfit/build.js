@@ -22,6 +22,7 @@ import { BODY_REGIONS } from './body.js';
 import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, glassesOf } from './pins.js';
+import { planSwing, freedom, ringShares, swingSkin } from './swing.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -1243,7 +1244,11 @@ export function skirtWeights(body, L, topY, y, side) {
 // `hang`: how far below the hem something will hang from it (a frill, a petticoat; metres, 0 for nothing): the sweep is
 // then carried on that far under the hem, as rings of its own that the skirt does not use, and given back as `under`
 // (hangStrip builds on it).
-function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0 }) {
+// `swing` (above 0): the cloth below the hips' joint hangs from chains of the garment's own bones (./swing.js), given
+// back as `swing`, on roots that follow the legs as the lathe's weights do; at 0 it is weighted to the hips and the
+// legs, as it always was. The chains are planned on the body the garment is cut on (`cut`: its rings' top and hem
+// there, its hips' joint and its knees), so a garment has the same bones on every body it is built on.
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0, swing = 0, name = 'skirt', cut = null }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
   // Its columns: 64 round the sweep. With pleats, all the way round, every pleat has the same number of columns, a
   // multiple of four (4, 8, 12 …: the one that brings the whole nearest 64, so 48 to 96 for 6 to 24 pleats), so
@@ -1317,6 +1322,41 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * waves)) * ease(0.06, 0, ys[k] - hemY);
     return [r, th, f];
   };
+  // how far the cloth at ring k, angle step a stands off the skin: the body's reach on the rings about its height,
+  // each bin's reach a point of the skin, and the nearest of them. → [distance, the way to the cloth sideways, forward]
+  let outline = null;
+  const standoff = (k, a) => {
+    outline ||= body0.map((ring) => { const o = new Float32Array(nA * 2); for (let b = 0; b < nA; b++) { const t = ((b + 0.5) / nA) * TAU; o[b * 2] = Math.cos(t) * ring[b]; o[b * 2 + 1] = cz + Math.sin(t) * ring[b]; } return o; });
+    const [r, th, f] = radius(k, a);
+    const x = Math.cos(th) * r, z = cz + Math.sin(th) * r, a0 = Math.floor((((f % 1) + 1) % 1) * nA), near = Math.ceil(nA / 4);
+    let d2 = Infinity, nx = 0, nz = 1;
+    for (let q = Math.max(0, k - 2); q <= Math.min(ys.length - 1, k + 2); q++) {
+      const o = outline[q], dy = ys[q] - ys[k];
+      for (let i = -near; i <= near; i++) { const b = ((a0 + i) % nA + nA) % nA, dx = x - o[b * 2], dz = z - o[b * 2 + 1], d = dx * dx + dy * dy + dz * dz; if (d < d2) { d2 = d; nx = dx; nz = dz; } }
+    }
+    const d = Math.sqrt(d2) || 1e-9;
+    return [d, nx / d, nz / d];
+  };
+  const stepOf = (f) => ((f - from) / (to - from)) * nA;
+  // the cloth's weights at ring k, angle step a: the lathe's, and with chains the legs' share of them given to the
+  // chains (./swing.js)
+  let skinOf = (k, a) => skirtWeights(body, L, topY, ys[k], Math.cos(radius(k, a)[1]));
+  let chains = null;
+  if (swing > 0) {
+    const hipY = body.joints.leftUpperLeg?.[1] ?? body.joints.rightUpperLeg?.[1] ?? topY, hips = body.boneIndexOfHuman.hips;
+    // how free each ring is of the legs (the least free place on it), for its joints' springs
+    const depths = ys.slice(0, nR).map((y) => hipY - y);
+    const share = ringShares(depths.map((h, k) => { let m = 1; for (let a = 0; a <= nA; a++) { const [d, nx, nz] = standoff(k, a); m = Math.min(m, freedom(d, h, nx, nz)); } return m; }), depths, swing);
+    const cutTop = cut ? cut.topY : topY, cutHem = cut ? lerp(cut.L.crotchY - 0.03, cut.L.ankleY + 0.02, length) : hemY;
+    chains = planSwing(body, {
+      swing, ys: ys.slice(0, nR), from, to, own: body.skinJoints.length, name, share,
+      plan: { ys: Array.from({ length: nR }, (_, k) => lerp(cutTop, cutHem, k / (nR - 1))), hipY: cut ? cut.hipY : body.joints.leftUpperLeg?.[1], kneeY: cut ? cut.kneeY : body.joints.leftLowerLeg?.[1] },
+      at: (k, f) => { const [r, th] = radius(k, stepOf(f)); return [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r]; },
+      side: (k, f) => Math.cos(radius(k, stepOf(f))[1]),
+      standoff: (k, f) => standoff(k, stepOf(f))[0],
+    });
+    if (chains) skinOf = (k, a) => swingSkin(skirtWeights(body, L, topY, ys[k], Math.cos(radius(k, a)[1])), chains.skin(k, radius(k, a)[2]), hips);
+  }
   const verts = [];
   for (let k = 0; k < nR; k++) {
     for (let a = 0; a <= nA; a++) {
@@ -1324,7 +1364,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
       const sideDist = to - from < 1 ? Math.min(f - from, to - f) * TAU * r : 1;
       verts.push({
         p: [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r],
-        skin: skirtWeights(body, L, topY, ys[k], Math.cos(th)),
+        skin: skinOf(k, a),
         uv: [a / nA, k / (nR - 1)],
         trim: Math.min(ys[k] - hemY, (topY - ys[k]) * 1.5, sideDist),
         edges: { hem: ys[k] - hemY, waist: (topY - ys[k]) * 1.5, ...(to - from < 1 ? { [sides]: sideDist } : {}) },
@@ -1340,10 +1380,12 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
       for (let a = 0; a <= nA; a++) { const [r, th] = radius(k, a); row.push([Math.cos(th) * r, ys[k], cz + Math.sin(th) * r]); }
       grid.push(row);
     }
-    under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1) };
+    under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1), hemSkin: chains ? (a) => skinOf(nR - 1, a) : null };
   }
-  return { verts, tris: gridTris(nR, nA, false), row: nA + 1, hemY, under };
+  return { verts, tris: gridTris(nR, nA, false), row: nA + 1, hemY, under, swing: chains };
 }
+
+// the lower legs carry none of a ring that the chains carry this share of, or more
 
 // ---- what hangs from a hem ----------------------------------------------------------------------------------------
 
@@ -1417,7 +1459,8 @@ function hangStrip(body, v, L, sw, { depth: full, folds, kick, wave, from, to, i
       const out = lean - inset * (stay || !i ? 1 : 0);
       const p = [q[0] + (dx / l) * out, q[1], q[2] + (dz / l) * out];
       row.push(p);
-      verts.push({ p, skin: skirtWeights(body, L, u.topY, p[1], dx / l), uv: [e, (i ? HANG_TUCK + full * t : 0) / (full + HANG_TUCK)], side: arc < 1 ? Math.min(e, 1 - e) * arc * TAU * l : 1 });
+      // (from a hem that swings it hangs as the hem's own column does)
+      verts.push({ p, skin: u.hemSkin ? u.hemSkin(e * u.nA) : skirtWeights(body, L, u.topY, p[1], dx / l), uv: [e, (i ? HANG_TUCK + full * t : 0) / (full + HANG_TUCK)], side: arc < 1 ? Math.min(e, 1 - e) * arc * TAU * l : 1 });
     }
     grid.push(row);
   }
@@ -1966,11 +2009,13 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * out over `inner`) }
  * opts.inner: the garments worn under it, as built ([makeGarment's results], ./layers.js wornOver says which): it is
  * pushed out to clear their cloth (./clear.js).
+ * opts.swing: how far its swept cloth swings, where that is not its own recipe's to say (./layers.js swingOf: an
+ * apron or a robe over a dress or a skirt swings as that does). Left out: its recipe's own.
  * opts.on: another body to build it on, the same mesh reshaped (./body.js shapedOutfitBody): the garment is cut where
  * it is cut on `body`, so it keeps the vertices, triangles, UVs and weights it has there, and is grown, swept and
  * cleared on `on` (an adaptive recipe, FITTING.md §5.8). Its parts and covered mask are then `on`'s.
  */
-export function makeGarment(body, recipe, { under = 0, inner = [], on = null } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined } = {}) {
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
@@ -1987,6 +2032,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     sh = growShell(body, fam, st, v, L0, target, bands);
     if (sh) { shell = shellPart(body, sh, 'shell'); parts.push(shell); covered = sh.covered; }
   }
+  // where a sweep's chains are planned (./swing.js): on the body the garment is cut on, whatever it is built on
+  const hipY0 = body.joints.leftUpperLeg?.[1], kneeY0 = body.joints.leftLowerLeg?.[1];
+  const cutOf = (topY) => ({ topY, L: L0, hipY: hipY0, kneeY: kneeY0 });
   // the lathes, and everything after the cut, on the body it is built on
   const L = target ? target.L : L0;
   body = target ? target.body : body;
@@ -2006,20 +2054,23 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
   }
   // what hangs from its hem (a frill, a petticoat), built with the skirt and put on after it is cleared
   const hangs = hangsOf(spec.fields, v), hung = [];
-  let swept = null;
+  // how far its swept cloth swings (./swing.js): 0, or a recipe that leaves it out, is the cloth carried by the legs
+  const swing = spec.fields.includes('swing') ? swingAs ?? v.swing ?? 0 : 0;
+  let swept = null, robed = null;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
-    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat }), flare: v.flare, arc: 1 };
+    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)) }), flare: v.flare, arc: 1 };
     parts.push(swept.part = lathePart(body, swept.sw, 'skirt'));
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it
     const flare = Math.max(0.5, under);
-    swept = { sw: sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare, pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle, hang: hangs.frill }), flare, arc: 0.26 };
+    swept = { sw: sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare, pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle, hang: hangs.frill, swing, name: 'panel', cut: cutOf(L0.waistY - 0.005) }), flare, arc: 0.26 };
     parts.push(swept.part = lathePart(body, swept.sw, 'panel'));
   } else if (fam === 'outer' && st === 'robe') {
     // the robe's skirt, open at the front
     const gap = 0.025 + v.open * 0.05;
-    parts.push(lathePart(body, sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0, sides: 'front' }), 'skirt'));
+    robed = sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, ruffle: 0, sides: 'front', swing, name: 'robe', cut: cutOf(L0.waistY - 0.005) });
+    parts.push(lathePart(body, robed, 'skirt'));
   } else if (fam === 'headwear') {
     const ears = st === 'catEars' ? 'cat' : st === 'rabbitEars' ? 'rabbit' : null;
     const make = st === 'beanie' ? knitCap : st === 'headband' ? frillBand : pointedHat;
@@ -2209,5 +2260,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null } =
     skinOf = new Int32Array(body.count);
     for (let i = 0; i < body.count; i++) skinOf[i] = sh.of[i] < 0 ? -1 : first[sh.of[i]];
   }
-  return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared };
+  // its own bones, their springs and the colliders they need (./swing.js), or null: the parts' joints past the body
+  // skin's are these bones, in order
+  const chains = swept?.sw.swing || robed?.swing || null;
+  const rig = chains ? { bones: chains.bones, springs: chains.springs, colliders: chains.colliders } : null;
+  return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig };
 }

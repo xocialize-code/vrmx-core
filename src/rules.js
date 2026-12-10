@@ -207,6 +207,7 @@ const EXACT = {
   'item.bind': R('VRMXW §5.3 rule 4, §13 No change on Spec', 'every humanoid joint\'s inverse bind matrix is Spec\'s to within 1e-5'),
   'item.spring': R('VRMXW §5.5, §13 Springs', 'VRMC_springBone\'s own rules hold'),
   'item.collider': R('VRMXW §5.5', 'colliders are on humanoid bones'),
+  'item.constraint': R('VRMXW §5.5', 'a constraint is on one of the item\'s own nodes, to a humanoid bone'),
   'item.empty': R('VRMXW §5', 'an item has a mesh'),
   'item.extensions': R('VRMXW §10', 'extensions is an object'),
   'item.extension-name': R('VRMXW §10', 'names without an x-<vendor>. prefix are reserved for the specification'),

@@ -7,7 +7,9 @@
 //
 // Primitives are copied as used-vertex subsets, materials and their textures verbatim; weights on helper
 // bones move to the nearest humanoid ancestor (VRMXW §5.3 rule 3); the springs whose joints the item
-// weights are carried with their colliders. Also:
+// weights are carried with their colliders; a bone that hangs from a node with a constraint to a humanoid bone
+// (VRMC_node_constraint: it moves otherwise than its humanoid ancestor does) keeps its weight, and those nodes
+// are carried with their constraints. Also:
 //   - the skeleton is pruned to the nodes the item needs and re-indexed (§5.3 rule 6), and each skin
 //     lists only the joints that carry weight;
 //   - textures, images and samplers are copied once each, not once per material;
@@ -117,6 +119,19 @@ export function extractItemModel(source, opts = {}) {
   const nodes = json.nodes || [];
   const parentOf = parents(nodes);
   const humanoidNodes = new Set(human.boneOfNode.keys());
+  // a node's constraint to a humanoid bone (VRMC_node_constraint; on one of the item's own nodes, never on a
+  // humanoid bone, whose constraints are the character's) → { kind ('rotation' | 'roll' | 'aim'), source }
+  const constraintOf = (n) => {
+    const c = nodes[n]?.extensions?.VRMC_node_constraint?.constraint;
+    if (!c || humanoidNodes.has(n)) return null;
+    for (const kind of ['rotation', 'roll', 'aim']) if (Number.isInteger(c[kind]?.source) && humanoidNodes.has(c[kind].source)) return { kind, source: c[kind].source };
+    return null;
+  };
+  // whether a bone hangs from such a node (itself, or one between it and its humanoid ancestor)
+  const underConstraint = (node) => {
+    for (let c = node, hops = 0; c !== undefined && !humanoidNodes.has(c) && hops < 256; c = parentOf.get(c), hops++) if (constraintOf(c)) return true;
+    return false;
+  };
   const nearestHumanoid = (node) => {
     for (let c = node, hops = 0; c !== undefined && hops < 256; c = parentOf.get(c), hops++) if (humanoidNodes.has(c)) return c;
     return null;
@@ -225,11 +240,11 @@ export function extractItemModel(source, opts = {}) {
     const skinI = nodes[h].skin;
     const skinJoints = skinI !== undefined ? json.skins[skinI].joints : null;
     const keepSkin = kind === 'worn';
-    // donor slot → slot it skins to: humanoid bones and carried spring joints stay; any other bone's
-    // weight moves to its nearest humanoid ancestor (VRMXW §5.3 rule 3)
+    // donor slot → slot it skins to: humanoid bones, carried spring joints and bones under a constrained node
+    // stay; any other bone's weight moves to its nearest humanoid ancestor (VRMXW §5.3 rule 3)
     const redirect = keepSkin
       ? skinJoints.map((node, slot) => {
-        if (humanoidNodes.has(node) || springJoints.has(node)) return slot;
+        if (humanoidNodes.has(node) || springJoints.has(node) || underConstraint(node)) return slot;
         const anc = nearestHumanoid(node);
         const s = anc === null ? -1 : skinJoints.indexOf(anc);
         return s; // -1: no humanoid ancestor in the skin; refused below only if a vertex leans on it
@@ -309,6 +324,8 @@ export function extractItemModel(source, opts = {}) {
   for (const ci of usedColliders) keepWithAncestors(sbSrc.colliders[ci].node);
   if (kind === 'pin') keepWithAncestors(human.nodeOfBone[opts.attach]);
   for (const b of extraBones) keepWithAncestors(human.nodeOfBone[b]);
+  // (a kept node's constraint needs its source)
+  for (const n of [...keep]) { const c = constraintOf(n); if (c) keepWithAncestors(c.source); }
   const kept = [...keep].sort((a, b) => a - b);
   const nodeMap = new Map(kept.map((n, i) => [n, i]));
   for (const n of kept) {
@@ -317,6 +334,13 @@ export function extractItemModel(source, opts = {}) {
     for (const k of ['name', 'translation', 'rotation', 'scale', 'matrix']) if (src[k] !== undefined) out[k] = clone(src[k]);
     const ch = (src.children || []).filter((c) => nodeMap.has(c)).map((c) => nodeMap.get(c));
     if (ch.length) out.children = ch;
+    const con = constraintOf(n);
+    if (con) {
+      const ext = clone(src.extensions.VRMC_node_constraint);
+      ext.constraint[con.kind].source = nodeMap.get(con.source);
+      out.extensions = { VRMC_node_constraint: ext };
+      extUsed.add('VRMC_node_constraint');
+    }
     g.nodes.push(out);
   }
   for (const n of kept) if (!nodeMap.has(parentOf.get(n))) g.scenes[0].nodes.push(nodeMap.get(n));
