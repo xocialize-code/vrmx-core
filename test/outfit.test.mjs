@@ -11,7 +11,7 @@ import {
   newRecipe, restyle, checkRecipe, fromLegacy, toLegacy, fieldsOf,
   outfitLandmarks, SPEC_LANDMARKS, lengthSpan, hemHeight, lengthForHeight, lengthBin, binHeight, LENGTH_BINS, measuresTop,
   sleeveEnd, sleeveForEnd, sleeveBin, sleeveForBin, SLEEVE_BINS,
-  fromReading, replyJson,
+  fromReading, replyJson, secondColour, clothColours, SECOND_TWENTIETHS, COLOUR_NAMES, needsBake,
 } from '../src/outfit/index.js';
 import { ITEM_TYPES, SLOTS } from '../src/vocab.js';
 import { specRig } from '../src/import/onSpec.js';
@@ -290,6 +290,75 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   assert.deepEqual(odd.triggers, ['out-of-vocabulary']);
   assert.deepEqual(odd.recipes.map((r) => [r.family, r.preset]), [['headwear', null]]);
   assert.ok(odd.findings.some((f) => f.code === 'outfit.reading.colour'));
+});
+
+// The second colour of each colour a reader can name: the rule's whole output, written out (Docs: the 13 rows).
+const SECOND = {
+  black: '#6a6a6a', white: '#9f9f9f', grey: '#5a5a5a', red: '#d67e75', pink: '#9c5d72', orange: '#955216', yellow: '#9d7f0a',
+  green: '#82b68d', blue: '#81aadc', navy: '#6d7891', purple: '#9f82c1', brown: '#9f897a', beige: '#8c816a',
+};
+
+test('a garment whose colour was read takes its trim and second colours from that colour', () => {
+  assert.equal(SECOND_TWENTIETHS, 7);
+  assert.deepEqual(Object.fromEntries(Object.entries(COLOUR_NAMES).map(([name, hex]) => [name, secondColour(hex)])), SECOND);
+  // darker for a light cloth, lighter for a dark one, and never the cloth's own colour
+  assert.equal(secondColour('#ffffff'), '#a6a6a6');
+  assert.equal(secondColour('#000000'), '#595959');
+  for (const hex of Object.values(COLOUR_NAMES)) assert.notEqual(secondColour(hex), hex);
+
+  const before = JSON.stringify(PRESETS);
+  for (const id of PRESET_IDS) {
+    for (const [name, base] of Object.entries(COLOUR_NAMES)) {
+      const [r] = fromReading({ garments: [{ kind: id, color: name }] }).recipes;
+      const own = PRESETS[id].look, said = { from: 'reader', how: 'guess', said: name };
+      assert.equal(r.look.colors.base, base);
+      assert.equal(r.look.colors.trim, base, `${id} ${name}: trim in the cloth's colour`);
+      assert.equal(r.look.colors.pattern, SECOND[name]);
+      assert.equal(r.look.colors.lining, own.colors.lining ? SECOND[name] : undefined);
+      assert.deepEqual(r.look.closure ?? null, own.closure ? { type: own.closure.type, color: SECOND[name] } : null);
+      // what is not a colour stays the preset's
+      assert.equal(r.look.trimWidth, own.trimWidth);
+      assert.equal(r.look.pattern.type, own.pattern.type);
+      assert.deepEqual(r.evidence['look.colors.trim'], said);
+      assert.deepEqual(r.evidence['look.colors.pattern'], said);
+      assert.deepEqual(r.evidence['look.colors.lining'], own.colors.lining ? said : undefined);
+      assert.deepEqual(r.evidence['look.closure.color'], own.closure ? said : undefined);
+      assert.deepEqual(checkRecipe(r), []);
+    }
+  }
+  assert.equal(JSON.stringify(PRESETS), before, 'a reading leaves the presets as they were');
+
+  // no colour read, or a name the recipe does not know: the preset's look, whole
+  for (const id of PRESET_IDS) {
+    for (const g of [{ kind: id }, { kind: id, color: 'teal' }, { kind: id, pattern: 'stripes' }]) {
+      const [r] = fromReading({ garments: [g] }).recipes;
+      assert.deepEqual(r.look.colors, newRecipe(id).look.colors, `${id} ${JSON.stringify(g)}`);
+      assert.deepEqual(r.look.closure, newRecipe(id).look.closure);
+      assert.equal(Object.keys(r.evidence).some((k) => /^look\.(colors|closure)/.test(k)), false);
+    }
+  }
+
+  // a plain garment that was read needs no texture; one with a pattern, or painted buttons, still does
+  const plain = (kind) => fromReading({ garments: [{ kind, color: 'beige', pattern: 'none' }] }).recipes[0].look;
+  assert.equal(needsBake(newRecipe('hoodie').look), true); // the preset's own darker ribbing
+  assert.equal(needsBake(plain('hoodie')), false);
+  assert.equal(needsBake(plain('socks')), false);
+  assert.equal(needsBake(plain('shirt')), true); // its buttons, in the second colour
+  assert.equal(needsBake(fromReading({ garments: [{ kind: 'skirt', color: 'navy' }] }).recipes[0].look), true); // the preset's plaid, navy on navy
+
+  // a stand-in is a garment that was read too: black tights have no red tops
+  const worn = fromReading({ garments: [{ kind: 'dress', color: 'red' }, { kind: 'leggings', color: 'black', pattern: 'knit' }] });
+  const tights = worn.recipes.find((r) => r.preset === 'socks');
+  assert.deepEqual(tights.look.colors, { base: '#1a1a1a', pattern: '#6a6a6a', trim: '#1a1a1a' });
+  assert.equal(tights.look.pattern.type, 'knit');
+  // and so is a garment set aside
+  const two = fromReading({ garments: [{ kind: 'shirt', color: 'white' }, { kind: 'hoodie', color: 'beige' }] });
+  assert.equal(two.setAside[0].recipe.look.colors.trim, '#d8c7a3');
+
+  // clothColours on a look of one's own: the paths it set
+  const look = newRecipe('robe').look;
+  assert.deepEqual(clothColours(look), ['look.colors.trim', 'look.colors.pattern', 'look.colors.lining']);
+  assert.deepEqual(look.colors, { base: '#4a5a3c', pattern: secondColour('#4a5a3c'), trim: '#4a5a3c', lining: secondColour('#4a5a3c') });
 });
 
 test('replyJson finds the JSON in a fenced or wordy reply', () => {

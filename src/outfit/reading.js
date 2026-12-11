@@ -10,6 +10,11 @@
 // and nothing on the legs). A picture can show more than that, and a reader can name what is not there, so: legs read
 // under a skirt or a dress are made as long socks (STAND_INS), the largest set that can be worn is kept, and every
 // other garment is set aside with what it could not be worn with, never dropped.
+//
+// A reader names one colour for a garment and nothing else of its look. A preset's trim, pattern colour, lining and
+// buttons were chosen for the preset's own cloth, so on a garment whose colour was read they are taken from the
+// colour read (clothColours): trim in the cloth's colour, and one tone of it for the rest. A garment whose colour
+// was not read keeps its preset's look whole.
 
 import { FIELDS, FAMILIES, PATTERN_TYPES, fieldsOf } from './families.js';
 import { PRESETS, COLOUR_NAMES } from './presets.js';
@@ -39,6 +44,43 @@ export const STAND_INS = Object.freeze({
   pants: Object.freeze({ preset: 'socks', under: Object.freeze(['skirt', 'dress']), values: Object.freeze({ length: 1 }) }),
 });
 
+/**
+ * The share of the way to black (a light cloth) or to white (a dark one) at which a cloth's second colour lies, in
+ * twentieths: 7/20. The smallest of 5 to 8 twentieths at which each of COLOUR_NAMES' colours and its second colour
+ * differ by 15 or more in lightness (16.3 to 35.6), so that a knit, which mixes at most 0.4 to 0.7 of the way,
+ * still shows.
+ */
+export const SECOND_TWENTIETHS = 7;
+
+/**
+ * A cloth's second colour: one tone of it, darker when the cloth is light and lighter when it is dark. Whole-number
+ * arithmetic on the 0 to 255 values, so every engine gives the same colour. '#f5f5f5' → '#9f9f9f'.
+ */
+export function secondColour(base) {
+  const c = [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16));
+  const light = 2126 * c[0] + 7152 * c[1] + 722 * c[2] >= 1280000;
+  const n = SECOND_TWENTIETHS;
+  const to = c.map((x) => (light ? x - Math.floor((x * n + 10) / 20) : x + Math.floor(((255 - x) * n + 10) / 20)));
+  return `#${to.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * The colours of a look that follow its cloth's, set from the base colour in place: the trim takes the cloth's
+ * colour, and the pattern's colour, a lining's and a closure's take its second colour (a look with no lining or no
+ * closure gets none). The trim's width, the pattern's kind and the closure's kind stay. → the paths set, as an
+ * evidence entry names them.
+ */
+export function clothColours(look) {
+  const base = look.colors.base, second = secondColour(base);
+  const set = ['look.colors.trim', 'look.colors.pattern'];
+  look.colors.trim = base;
+  look.colors.pattern = second;
+  if (look.colors.lining) { look.colors.lining = second; set.push('look.colors.lining'); }
+  // (a new object: a recipe's closure may be its preset's own)
+  if (look.closure) { look.closure = { ...look.closure, color: second }; set.push('look.closure.color'); }
+  return set;
+}
+
 /** The answer's JSON, from a reply that may wrap it in a code fence or in words; null when there is none. */
 export function replyJson(reply) {
   if (reply && typeof reply === 'object') return reply;
@@ -62,7 +104,8 @@ const kindName = (x) => norm(x)?.replace(/\s*\(.*\)\s*$/, '').replace(/[\s-]+/g,
  * each garment read that can be worn with the others, in the answer's order, repeats left out; `setAside` the garments
  * read that cannot, each `{ recipe, said, where, with }` (`with`: the places in `recipes` of what it cannot be worn
  * with); `triggers` lists READING_TRIGGERS raised; `findings` says what was dropped, stood in for or set aside and
- * why. `landmarks` is the body the bins are read against (Spec's by default).
+ * why. `landmarks` is the body the bins are read against (Spec's by default). A recipe whose colour was read has its
+ * trim and second colours from that colour (clothColours), each marked in its evidence as a guess from the reader.
  */
 export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
   const triggers = new Set();
@@ -177,6 +220,14 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     if (problems.length) findings.push(...problems);
     return t;
   });
+
+  // a garment whose colour was read: its trim and second colours from that colour, not its preset's (a stand-in's
+  // too, and a garment about to be set aside)
+  for (const r of recipes) {
+    const read = r.evidence['look.colors.base'];
+    if (read?.from !== 'reader') continue;
+    for (const k of clothColours(r.look)) r.evidence[k] = { from: 'reader', how: 'guess', said: read.said };
+  }
 
   // the largest set that can be worn together is kept; the rest is set aside, with what it clashes with
   const { keep, aside } = wearableSet(recipes);
