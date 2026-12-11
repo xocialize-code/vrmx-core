@@ -238,3 +238,44 @@ test('seated and in a stride, a straight skirt goes with the legs: its cloth is 
   const sat = inside(seated, LONG);
   assert.ok(sat <= 20, `a long straight skirt seated: ${sat} vertices`);
 });
+
+test('a frill and a petticoat go with the hem they hang from: in a stride their top stays on the hem\'s line', { skip: noSpec }, () => {
+  const b = body(), J = b.joints;
+  const rotX = (c, deg) => { const t = deg * Math.PI / 180, s = Math.sin(t), k = Math.cos(t); return (q) => { const y = q[1] - c[1], z = q[2] - c[2]; return [q[0], c[1] + y * k - z * s, c[2] + y * s + z * k]; }; };
+  const m = {};
+  for (const [side, hip, knee] of [['left', -30, 5], ['right', 20, 45]]) {
+    const A = rotX(J[`${side}UpperLeg`], hip), B = rotX(J[`${side}LowerLeg`], knee), AB = (q) => A(B(q));
+    m[`${side}UpperLeg`] = A;
+    for (const bone of ['LowerLeg', 'Foot', 'Toes']) m[`${side}${bone}`] = AB;
+  }
+  const posed = (p, i, pose) => {
+    const o = [0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const w = p.weights[i * 4 + k]; if (!(w > 0)) continue;
+      const f = pose && m[b.boneHuman[p.joints[i * 4 + k]]], r = f ? f(at(p, i)) : at(p, i);
+      o[0] += r[0] * w; o[1] += r[1] * w; o[2] += r[2] * w;
+    }
+    return o;
+  };
+  const toLine = (q, a, c) => { const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], aq = [q[0] - a[0], q[1] - a[1], q[2] - a[2]], l = ac[0] ** 2 + ac[1] ** 2 + ac[2] ** 2, t = l ? Math.max(0, Math.min(1, (aq[0] * ac[0] + aq[1] * ac[1] + aq[2] * ac[2]) / l)) : 0; return Math.hypot(aq[0] - ac[0] * t, aq[1] - ac[1] * t, aq[2] - ac[2] * t); };
+  // how many of a hung part's vertices at the hem are more than 2 mm farther from the hem's line posed than at rest
+  const away = (values, name) => {
+    const g = makeGarment(body(), mk('skirt', values)), sk = g.parts.find((p) => p.name === 'skirt'), hung = g.parts.find((p) => p.name === name);
+    const cols = 65, hemAt = sk.count - cols;
+    const far = (pose) => {
+      const hem = []; for (let a = 0; a < cols; a++) hem.push(posed(sk, hemAt + a, pose));
+      return Array.from({ length: hung.count }, (_, i) => { const q = posed(hung, i, pose); let d = 1; for (let a = 0; a + 1 < cols; a++) d = Math.min(d, toLine(q, hem[a], hem[a + 1])); return d; });
+    };
+    const rest = far(false), stride = far(true);
+    let n = 0, top = 0;
+    for (let i = 0; i < hung.count; i++) if (rest[i] < 0.004) { top++; if (stride[i] - rest[i] > 0.002) n++; }
+    assert.ok(top > 100, `${name}: ${top} vertices at the hem`);
+    return n;
+  };
+  // (taking the nearest of the hem's columns, not a share of the two it is between: 120 of 482 and 36 of 241 on the
+  // first, 24 of 266 and 24 of 266 on the second)
+  assert.equal(away({ frill: 0.5, petticoat: 0.5 }, 'frill'), 0, 'a frill on a flared skirt');
+  assert.equal(away({ frill: 0.5, petticoat: 0.5 }, 'petticoat'), 0, 'a petticoat on a flared skirt');
+  assert.equal(away({ ...LONG, frill: 0.5, petticoat: 0.5 }, 'frill'), 0, 'a frill on a long straight skirt');
+  assert.equal(away({ ...LONG, frill: 0.5, petticoat: 0.5 }, 'petticoat'), 0, 'a petticoat on a long straight skirt');
+});

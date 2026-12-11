@@ -1576,10 +1576,17 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
         for (let k = 0; k < nR; k++) for (let a = 0; a <= nA; a++) for (let i = 0; i < 5; i++) tmp[(k * cols + a) * 5 + i] = (delta[at(k, a, -1) + i] + 2 * delta[at(k, a, 0) + i] + delta[at(k, a, 1) + i]) / 4;
         for (let k = 0; k < nR; k++) for (let a = 0; a <= nA; a++) for (let i = 0; i < 5; i++) delta[(k * cols + a) * 5 + i] = (tmp[(Math.max(0, k - 1) * cols + a) * 5 + i] + 2 * tmp[(k * cols + a) * 5 + i] + tmp[(Math.min(nR - 1, k + 1) * cols + a) * 5 + i]) / 4;
       }
+      // at a column, and between two (what hangs from the hem has more columns than the hem): a share of both, so a
+      // frill's top stays on the hem's line where the weights change round the ring
       skinOf = (k, a) => {
-        const o = (k * cols + Math.max(0, Math.min(nA, Math.round(a)))) * 5, out = [0, 0, 0, 0, 0];
+        const x = Math.max(0, Math.min(nA, a)), a0 = Math.min(nA, Math.floor(x)), t = x - a0;
+        const o = (k * cols + a0) * 5, o1 = t > 0 ? (k * cols + a0 + 1) * 5 : o, out = [0, 0, 0, 0, 0];
         let sum = 0;
-        for (let i = 0; i < 5; i++) { out[i] = Math.max(0, base[o + i] + delta[o + i]); sum += out[i]; }
+        for (let i = 0; i < 5; i++) {
+          const w = Math.max(0, base[o + i] + delta[o + i]);
+          out[i] = t > 0 ? w + (Math.max(0, base[o1 + i] + delta[o1 + i]) - w) * t : w;
+          sum += out[i];
+        }
         return out.map((w, i) => [five[i], w / sum]).filter((q) => q[0] !== undefined && q[1] > 0);
       };
     }
