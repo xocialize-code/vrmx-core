@@ -195,13 +195,18 @@ export function glassesOf(body, v, kind) {
   const cx = 0.5 * W, cy = head.eyeY - 0.005 + lerp(-0.008, 0.008, v.rise ?? 0.5);
   const hw = W * lerp(0.27, 0.36, v.length), hh = hw * lerp(0.6, 1, v.flare);
   const r = lerp(0.001, 0.0024, v.thickness), n = kind === 'square' ? 4.5 : 2;
+  // (Powers, sines and the like are left to each JavaScript engine to approximate, and V8's and JavaScriptCore's
+  // differ in a last digit now and then: here that showed in a dark lens's normals, so the glasses were not the same
+  // bytes in a browser and in the Mac app. What they give is rounded to a millionth of a micrometre before it is
+  // used, which both engines round the same way but for a chance in a million or so a number.)
+  const steady = (x) => Math.round(x * 1e12) / 1e12;
   // the outline, round the lens from its outer side up over its top: [across, up] from its middle
   const outline = (t, scale = 1) => {
-    const a = 2 * Math.PI * t, c = Math.cos(a), s = Math.sin(a);
-    return [scale * hw * Math.sign(c) * Math.abs(c) ** (2 / n), scale * hh * Math.sign(s) * Math.abs(s) ** (2 / n)];
+    const a = 2 * Math.PI * t, c = steady(Math.cos(a)), s = steady(Math.sin(a));
+    return [scale * hw * Math.sign(c) * steady(Math.abs(c) ** (2 / n)), scale * hh * Math.sign(s) * steady(Math.abs(s) ** (2 / n))];
   };
   // how far across the outline is at a height (a share of its half height): where the bridge and the arms leave it
-  const acrossAt = (up) => hw * (1 - Math.abs(up) ** n) ** (1 / n);
+  const acrossAt = (up) => hw * steady((1 - steady(Math.abs(up) ** n)) ** (1 / n));
 
   // the lens's plane: turned back at its outer side by eight tenths of the face's own slope there (22° at most),
   // and its stand-off, and the rim's half thickness, in front of everything behind the lens and 4 mm round it
@@ -214,16 +219,17 @@ export function glassesOf(body, v, kind) {
     if (u < 0) zin = Math.max(zin, H[i + 2]); else zout = Math.max(zout, H[i + 2]);
   }
   if (!behind.length) { zin = zout = head.hi[2]; behind.push(0, head.hi[2]); }
-  const tilt = Math.min(22 * DEG, Math.max(0, Math.atan2(zin - zout, hw) * 0.8)), tan = Math.tan(tilt);
+  const tilt = steady(Math.min(22 * DEG, Math.max(0, Math.atan2(zin - zout, hw) * 0.8))), tan = steady(Math.tan(tilt));
+  const cosT = steady(Math.cos(tilt)), sinT = steady(Math.sin(tilt));
   let z0 = -Infinity;
   for (let i = 0; i < behind.length; i += 2) z0 = Math.max(z0, behind[i + 1] + tan * behind[i]);
   z0 += lerp(0.003, 0.015, v.fit ?? 1 / 6) + r;
   // a point of one lens's plane: `across` from its middle toward its outer side, `up`, on side s (1: the wearer's left)
-  const at = (s, across, up) => [s * (cx + across * Math.cos(tilt)), cy + up, z0 - across * Math.sin(tilt)];
+  const at = (s, across, up) => [s * (cx + across * cosT), cy + up, z0 - across * sinT];
 
   const N = 28;
   for (const s of [1, -1]) {
-    const face = [s * Math.sin(tilt), 0, Math.cos(tilt)];
+    const face = [s * sinT, 0, cosT];
     const rim = [];
     for (let k = 0; k <= N; k++) { const [a, b] = outline(k / N); rim.push(at(s, a, b)); }
     mesh.tube(rim, r, { around: 6, side: face, skin, closed: true });
@@ -250,7 +256,7 @@ export function glassesOf(body, v, kind) {
   }
   // the bridge: from one rim's inner side to the other's, a little above their middles, arched up and forward
   const yb = 0.3 * hh, inner = acrossAt(0.3) + r * 0.5, a = at(1, -inner, yb), b = at(-1, -inner, yb), bridge = [];
-  for (let k = 0; k <= 6; k++) { const t = k / 6, arch = Math.sin(Math.PI * t); bridge.push([lerp(a[0], b[0], t), a[1] + 0.003 * arch, a[2] + 0.002 * arch]); }
+  for (let k = 0; k <= 6; k++) { const t = k / 6, arch = steady(Math.sin(Math.PI * t)); bridge.push([lerp(a[0], b[0], t), a[1] + 0.003 * arch, a[2] + 0.002 * arch]); }
   mesh.tube(bridge, r, { around: 6, side: [0, 1, 0], skin });
   return mesh.done();
 }
