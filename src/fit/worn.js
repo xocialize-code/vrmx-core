@@ -15,7 +15,7 @@
 // The target body is the merged model's own body skin under the same shaped skeleton, measured with
 // the measurer (FITTING.md §4) — the same body measureEdits measures, without writing a file.
 
-import { readAccessor } from '../glb.js';
+import { readAccessor, parseGlb } from '../glb.js';
 import { parents } from '../math.js';
 import { bodyRig, bodyShape, composeWorld, groundLift, soleSamples, bodyEdited, mul, scaleM, invert as invert4 } from '../edit/body.js';
 import { humanBones } from '../measure/bodyMeasure.js';
@@ -27,7 +27,8 @@ import { bodyWeights } from './weights.js';
 
 import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
-import { makeGarment, OUTFIT_BUILDER_VERSION } from '../outfit/build.js';
+import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones } from '../outfit/build.js';
+import { garmentModel, garmentNameOf } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
 import { layerOf } from '../outfit/families.js';
@@ -472,19 +473,10 @@ const outfitBodies = new WeakMap(); // Spec's json → its outfit body
  * garments' joints are Spec's. → { ok: true, body, on } | { ok: false, refused }
  */
 function recipeContext(specModel, json, sk, cache, plan) {
-  let body = outfitBodies.get(specModel.json);
-  if (!body) {
-    try { body = outfitBody(specModel); } catch (e) { return { ok: false, refused: `Spec's body could not be read for outfits: ${e.message}` }; }
-    outfitBodies.set(specModel.json, body);
-  }
-  if (body.meshWorld) return { ok: false, refused: 'Spec\'s body mesh is not in bind space' };
+  const kept = specBuilds(specModel, cache);
+  if (kept.refused) return { ok: false, refused: kept.refused };
+  const body = kept.body;
   for (const n of body.skinJoints) if ((json.nodes[n]?.name ?? null) !== (specModel.json.nodes[n]?.name ?? null)) return { ok: false, refused: 'the merged model does not keep Spec\'s nodes' };
-  // the garments built on Spec, kept with the caller's cache: a garment is built there once for every item that
-  // needs it (the check that an item is what its recipe builds, and what a tail is built over)
-  let kept = cache.get(SPEC_BUILDS);
-  if (!kept || kept.body !== body) { kept = { body, memo: new Map() }; cache.set(SPEC_BUILDS, kept); }
-  // (a session that changes an outfit many times builds many garments: the kept ones start again past this many)
-  if (kept.memo.size > SPEC_BUILDS_KEPT) kept.memo.clear();
   if (sk.identity) return { ok: true, body, on: null, memo: kept.memo, onSpec: kept.memo, plan };
   const joints = {};
   for (const [bone, node] of Object.entries(sk.humanBones || {})) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
@@ -492,6 +484,23 @@ function recipeContext(specModel, json, sk, cache, plan) {
   return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map(), onSpec: kept.memo, plan };
 }
 const SPEC_BUILDS = 'outfit:built on Spec', SPEC_BUILDS_KEPT = 64;
+
+// Spec's outfit body (cached by Spec's glTF) and the garments built on it, kept with the caller's cache: a garment is
+// built there once for every item that needs it (the check that an item is what its recipe builds, what a tail is
+// built over, and an item prepared with its recipe's bones). → { body, memo } | { refused }
+function specBuilds(specModel, cache) {
+  let body = outfitBodies.get(specModel.json);
+  if (!body) {
+    try { body = outfitBody(specModel); } catch (e) { return { refused: `Spec's body could not be read for outfits: ${e.message}` }; }
+    outfitBodies.set(specModel.json, body);
+  }
+  if (body.meshWorld) return { refused: 'Spec\'s body mesh is not in bind space' };
+  let kept = cache.get(SPEC_BUILDS);
+  if (!kept || kept.body !== body) { kept = { body, memo: new Map() }; cache.set(SPEC_BUILDS, kept); }
+  // (a session that changes an outfit many times builds many garments: the kept ones start again past this many)
+  if (kept.memo.size > SPEC_BUILDS_KEPT) kept.memo.clear();
+  return kept;
+}
 
 /**
  * What lies over other clothes and is built over the ones worn under it (FITTING.md §5.8 rule 7): an accessory that
@@ -647,14 +656,28 @@ const close = (a, b, tol) => { for (let i = 0; i < a.length; i++) if (Math.abs(a
 
 /**
  * Which built part each of an item's vertex lists is (FITTING.md §5.8): the item's model is what its recipe builds on
- * Spec, part for part, a lined part twice (the lining, the same vertices with its normals turned). Cached with the
- * build on Spec. → { built, map: [{ k, lining }], covered } | { refused }
+ * Spec, part for part, a lined part twice (the lining, the same vertices with its normals turned); and its own bones
+ * are the ones its recipe builds. The build and the parts are kept in the cache, under the item's id, its positions
+ * and its recipe: nothing else is, since nothing else is covered by that key. The bones are read at every call (an
+ * item of the same id, mesh and recipe may come with other bones, and the merged model's nodes are numbered by
+ * what else is worn). → { built, map: [{ k, lining }], covered, own } | { refused } | { refused, bones: true, built,
+ * map } (its mesh is its recipe's and its bones are not)
  */
 function recipeFrame(it, g, body, cache, memo = null) {
   const doc = it.recipe;
   const key = `recipe:${it.id}:${hashFloats(g.pos)}:${hashText(JSON.stringify(doc))}`;
   let f = cache.get(key);
-  if (f) return f;
+  if (!f) { f = meshFrame(g, doc, body, memo); cache.set(key, f); }
+  if (f.refused) return f;
+  const b = ownBones(g, f.built, f.map, body);
+  if (b.refused) return { refused: b.refused, bones: true, built: f.built, map: f.map };
+  f.own = b.own;
+  return f;
+}
+
+// the part of recipeFrame its cache key covers: the build on Spec, and which built part each vertex list is
+function meshFrame(g, doc, body, memo) {
+  let f;
   if (doc?.format !== RECIPE_FORMAT || !doc.recipe) f = { refused: 'its recipe is not an outfit recipe document' };
   else if (doc.builder !== OUTFIT_BUILDER_VERSION) f = { refused: `made by outfit builder ${doc.builder ?? '?'}; this is ${OUTFIT_BUILDER_VERSION}` };
   else {
@@ -671,28 +694,90 @@ function recipeFrame(it, g, body, cache, memo = null) {
         map.push({ k, lining: dot < 0 });
       }
       f = map.length === g.parts.length ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
-      // and its own bones (a skirt's chains, outfit/swing.js) are the ones its recipe builds, each where it builds it
-      if (!f.refused) {
-        const J = body.skinJoints.length, bones = built.rig?.bones || [], used = new Set();
-        for (const { k } of map) { const b = built.parts[k]; for (let i = 0; i < b.joints.length; i++) if (b.weights[i] > 0 && b.joints[i] >= J) used.add(b.joints[i] - J); }
-        const nodes = new Map();
-        for (const k of used) {
-          const o = bones[k] && g.own?.get(bones[k].name);
-          if (!o || Math.abs(o.at[0] - bones[k].at[0]) > 1e-4 || Math.abs(o.at[1] - bones[k].at[1]) > 1e-4 || Math.abs(o.at[2] - bones[k].at[2]) > 1e-4) { f = { refused: 'its own bones are not the ones its recipe builds' }; break; }
-          nodes.set(k, o.node);
-        }
-        if (!f.refused && (g.own?.size || 0) !== used.size) f = { refused: 'it has bones of its own that its recipe does not build' };
-        // (and the nodes that follow the legs are the recipe's: the same bones, by the same share of their turn)
-        if (!f.refused) {
-          const fol = bones.filter((b) => b.follow);
-          if (fol.length !== (g.follow?.size || 0) || fol.some((b) => { const o = g.follow.get(b.name); return !o || o.bone !== b.follow.bone || Math.abs(o.weight - b.follow.weight) > 1e-5; })) f = { refused: 'its own bones do not follow the legs as its recipe builds them' };
-        }
-        if (!f.refused) f.own = nodes;
-      }
     }
   }
-  cache.set(key, f);
   return f;
+}
+
+// An item's own bones (a skirt's chains, outfit/swing.js) against the ones its recipe builds, each where it builds
+// it, and the nodes that follow the legs. → { own: Map(the recipe's bone → the item's node for it) } | { refused }
+function ownBones(g, built, map, body) {
+  const J = body.skinJoints.length, bones = built.rig?.bones || [], used = new Set();
+  for (const { k } of map) { const b = built.parts[k]; for (let i = 0; i < b.joints.length; i++) if (b.weights[i] > 0 && b.joints[i] >= J) used.add(b.joints[i] - J); }
+  const own = new Map();
+  for (const k of used) {
+    const o = bones[k] && g.own?.get(bones[k].name);
+    if (!o || Math.abs(o.at[0] - bones[k].at[0]) > 1e-4 || Math.abs(o.at[1] - bones[k].at[1]) > 1e-4 || Math.abs(o.at[2] - bones[k].at[2]) > 1e-4) return { refused: 'its own bones are not the ones its recipe builds' };
+    own.set(k, o.node);
+  }
+  if ((g.own?.size || 0) !== used.size) return { refused: 'it has bones of its own that its recipe does not build' };
+  // (and the nodes that follow the legs are the recipe's: the same bones, by the same share of their turn)
+  const fol = bones.filter((b) => b.follow);
+  if (fol.length !== (g.follow?.size || 0) || fol.some((b) => { const o = g.follow.get(b.name); return !o || o.bone !== b.follow.bone || Math.abs(o.weight - b.follow.weight) > 1e-5; })) return { refused: 'its own bones do not follow the legs as its recipe builds them' };
+  return { own };
+}
+
+const rigged = new WeakMap(); // an item's model bytes → what recipeRig found for them: { body, doc, out }
+
+/**
+ * A worn item whose own bones are not the ones its recipe builds, prepared with its recipe's (FITTING.md §5.8): where
+ * its mesh is what its recipe builds on Spec, part for part, its model is written again as the builder writes the
+ * garment now (the mesh, the bones, the weights, the springs, the colliders and what follows the legs), in the item's
+ * own look (its materials, textures, pictures and UVs as they are). The item's file is not changed: this is what is
+ * worn in its place. So an item made before a chain's plan changed is still built for the body and over what is
+ * worn, as one made now is.
+ *
+ * item: as readItem gives it; doc: its recipe document (outfit/item.js recipeOfItem); specModel: Spec's glTF
+ * ({ json, bin }); cache: the caller's fit cache (the builds on Spec are kept there, for the fit that follows).
+ * → null (it is worn as it is: its bones are its recipe's, or it is not an item this is done for) |
+ *   { model (model.glb's bytes), rig ({ humanBones }, for its manifest), why (what was found of its own bones) }
+ */
+export function recipeRig(item, doc, specModel, cache = new Map()) {
+  const m = item?.manifest;
+  if (!m || m.kind !== 'worn' || !specModel || doc?.format !== RECIPE_FORMAT || !doc.recipe || doc.builder !== OUTFIT_BUILDER_VERSION) return null;
+  const bytes = item.entries?.get(m.model?.file || 'model.glb');
+  if (!bytes) return null;
+  const kept = specBuilds(specModel, cache);
+  if (kept.refused) return null;
+  // (found once for a model's bytes, while its manifest and its recipe are the ones it was found for)
+  const text = `${m.name}:${JSON.stringify(m.rig?.humanBones || {})}:${JSON.stringify(doc)}`, had = rigged.get(bytes);
+  if (had && had.body === kept.body && had.doc === text) return had.out;
+  const out = rigFor(m, bytes, doc, specModel, kept, cache);
+  rigged.set(bytes, { body: kept.body, doc: text, out });
+  return out;
+}
+
+function rigFor(m, bytes, doc, specModel, kept, cache) {
+  const { json, bin } = parseGlb(bytes);
+  const human = new Set(Object.values(m.rig?.humanBones || {}));
+  // nothing could differ where it has no bones of its own and nothing in its recipe swings: no build is spent on it
+  const hasOwn = (json.skins || []).some((s) => (s.joints || []).some((n) => !human.has(n)));
+  if (!hasOwn && !mayHaveBones(doc.recipe, doc.build?.over || [])) return null;
+  const g = itemGeometry(json, bin, null, { rig: m.rig?.humanBones || {}, all: true });
+  if (!g) return null;
+  const f = recipeFrame({ id: m.id, recipe: doc }, g, kept.body, cache, kept.memo);
+  if (!f.bones) return null;
+  // each built part's primitives in the item's model: its cloth, and its lining (the same vertices, turned)
+  const prims = new Map();
+  for (const mesh of json.meshes || []) for (const p of mesh.primitives || []) {
+    const q = g.parts.findIndex((x) => x.acc === p.attributes?.POSITION && x.normalAcc === (p.attributes?.NORMAL ?? null));
+    if (q < 0) continue;
+    const key = `${f.map[q].k}:${f.map[q].lining}`;
+    if (prims.has(key)) return null; // two of its vertex lists are the same built part: not a model this writer made
+    prims.set(key, p);
+  }
+  if (prims.size !== g.parts.length) return null;
+  // (under the name it was written under, which names its node and its colliders: read back from its mesh's)
+  const name = garmentNameOf(json.meshes?.[0]?.name) || m.name;
+  if (!name) return null;
+  try {
+    const made = garmentModel(specModel, kept.body, f.built, doc.recipe, { name, lookOf: { json, bin, prim: (k, lining) => prims.get(`${k}:${lining}`) || null } });
+    if (made.kind !== 'worn') return null;
+    // (and it must have used every part the item has: a model with a part its recipe no longer builds is left as it is)
+    const again = parseGlb(made.glb).json, count = (again.meshes || []).reduce((n, x) => n + (x.primitives || []).length, 0);
+    if (count !== prims.size) return null;
+    return { model: made.glb, rig: made.rig, why: f.refused };
+  } catch { return null; }
 }
 
 /**

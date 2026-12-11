@@ -51,6 +51,14 @@ export function buildValues(recipe) {
   return Object.assign(v, recipe.values);
 }
 
+/**
+ * Whether a garment built from this recipe, over these, could have bones of its own (makeGarment's `rig`): only cloth
+ * that swings has, and it swings by its own recipe's `swing` or, for an apron or a robe, by the dress's or the skirt's
+ * under it (./layers.js swingOf). False: it has none, for certain. True: it may. (Wearing asks, to spare a build:
+ * fit/worn.js recipeRig.)
+ */
+export const mayHaveBones = (recipe, over = []) => [recipe, ...over].some((r) => (buildValues(r).swing ?? 0) > 0);
+
 const isLegs = (fam) => fam === 'legs';
 const isUpper = (fam) => fam === 'top' || fam === 'outer' || fam === 'dress';
 

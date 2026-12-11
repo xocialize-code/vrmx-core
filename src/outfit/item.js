@@ -17,9 +17,9 @@
 // picture paint the item's textures again. Without the picture the item is not made.
 
 import { clone } from '../bytes.js';
-import { parseGlb, readAccessor } from '../glb.js';
+import { parseGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { invert, multiply, parents, worldMatrix } from '../math.js';
-import { extractItemModel } from '../item-writer.js';
+import { extractItemModel, textureRefs } from '../item-writer.js';
 import { createItem, writeItem, readItem } from '../vrmxw.js';
 import { itemTypeOf, FAMILIES } from './families.js';
 import { PRESETS } from './presets.js';
@@ -206,12 +206,61 @@ function addRig(json, srcBin, body, rig, name, acc) {
   return json.skins.length - 1;
 }
 
+const safeName = (name) => name.replace(/[^\w-]+/g, '_');
+
+/**
+ * The name a garment's model was written under, read back from its mesh's name: garmentModel names the mesh it cuts
+ * `${the name made safe}_${the name}` (item-writer.js extractItemModel puts its label before the source mesh's name).
+ * → the name, or null where the mesh's name is not of that shape
+ */
+export function garmentNameOf(meshName) {
+  if (typeof meshName !== 'string') return null;
+  for (let i = meshName.indexOf('_'); i >= 0; i = meshName.indexOf('_', i + 1)) {
+    const name = meshName.slice(i + 1);
+    if (name && safeName(name) === meshName.slice(0, i)) return name;
+  }
+  return null;
+}
+
+// Materials carried from another model into this one as they are, each once, with their textures, samplers and
+// pictures (the pictures' bytes untouched). → (that model's material index) → this model's
+function carrier(json, view, from) {
+  const mats = new Map(), texs = new Map(), imgs = new Map(), samps = new Map();
+  const once = (map, k, make) => { if (!map.has(k)) map.set(k, make()); return map.get(k); };
+  const image = (i) => once(imgs, i, () => {
+    const img = from.json.images[i];
+    if (img.bufferView === undefined) throw new Error(`picture ${i} of the look to carry is outside its file`);
+    (json.images ||= []).push({ ...(img.name ? { name: img.name } : {}), mimeType: img.mimeType || 'image/png', bufferView: view(bufferViewBytes(from.json, from.bin, img.bufferView)) });
+    return json.images.length - 1;
+  });
+  const sampler = (i) => once(samps, i, () => { (json.samplers ||= []).push(clone(from.json.samplers[i])); return json.samplers.length - 1; });
+  const texture = (i) => once(texs, i, () => {
+    const t = from.json.textures[i], out = { ...clone(t) };
+    if (t.source !== undefined) out.source = image(t.source);
+    if (t.sampler !== undefined) out.sampler = sampler(t.sampler);
+    (json.textures ||= []).push(out);
+    return json.textures.length - 1;
+  });
+  return (i) => once(mats, i, () => {
+    if (!from.json.materials?.[i]) throw new Error('a part of the look to carry has no material');
+    const mat = clone(from.json.materials[i]), refs = [];
+    textureRefs(mat, refs);
+    for (const ref of refs) ref.index = texture(ref.index);
+    json.materials.push(mat);
+    return json.materials.length - 1;
+  });
+}
+
 /**
  * A built garment as an item's model, cut out of Spec. spec: Spec's bytes or { json, bin }; built: makeGarment's.
  * opts.pictures: { id: tile } (./picture.js readPictures), for a look whose pattern is a picture.
+ * opts.lookOf: the look of another model of this same garment, carried as it is in place of the recipe's (its
+ * materials, textures and pictures untouched, and its UVs): { json, bin, prim: (k, lining) → that model's primitive
+ * for built part k, its cloth or its lining }. Nothing is baked. The mesh, the bones, the weights and the springs are
+ * the ones written from `built` either way (wearing uses it: fit/worn.js recipeRig).
  * → { glb, rig, kind ('worn' | 'pin'), attach (for a pin), springs }
  */
-export function garmentModel(spec, body, built, recipe, { name = 'Garment', pictures = null } = {}) {
+export function garmentModel(spec, body, built, recipe, { name = 'Garment', pictures = null, lookOf = null } = {}) {
   const { json: src, bin: srcBin } = spec instanceof Uint8Array ? parseGlb(spec) : spec;
   const json = clone(src);
   const { acc, view, done } = appender(json, srcBin);
@@ -224,14 +273,22 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
   json.materials ||= [];
   const flats = new Map();
   let liningMat = null;
-  built.parts.forEach((p, k) => {
+  // (a carried look brings its own materials: none is made here, and a lined garment is lined as its recipe says)
+  const carry = lookOf ? carrier(json, view, lookOf) : null;
+  const carried = (k, lining) => {
+    const o = lookOf.prim(k, lining);
+    if (!o || o.attributes?.TEXCOORD_0 == null) throw new Error(`the look to carry has no ${lining ? 'lining' : 'cloth'} for ${built.parts[k].name}`);
+    return o;
+  };
+  if (!carry) built.parts.forEach((p, k) => {
     if (needsBake(looks[k])) return;
     const colour = (looks[k]?.colors?.base || '').toLowerCase();
     if (flats.has(colour)) return;
     json.materials.push(lookMaterial({ ...recipe, look: looks[k] }, looks[k] === recipe.look ? name : `${name}_${p.name}`));
     flats.set(colour, json.materials.length - 1);
   });
-  if (hasLining(recipe.look)) { json.materials.push(lookMaterial(recipe, `${name}_lining`, { lining: true })); liningMat = json.materials.length - 1; }
+  if (carry) liningMat = hasLining(recipe.look) ? -1 : null;
+  else if (hasLining(recipe.look)) { json.materials.push(lookMaterial(recipe, `${name}_lining`, { lining: true })); liningMat = json.materials.length - 1; }
   // a baked picture as the item's next texture → the texture's index
   const picture = (b, imageName) => {
     json.images ||= []; json.textures ||= []; json.samplers ||= [];
@@ -242,7 +299,14 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
   };
   const primitives = built.parts.flatMap((p, k) => {
     let material = flats.get((looks[k]?.colors?.base || '').toLowerCase()), uv = p.uv, inside = liningMat;
-    if (needsBake(looks[k])) {
+    if (carry) {
+      // the other model's own material and UVs for this part, and its lining's material
+      const o = carried(k, false), u = readAccessor(lookOf.json, lookOf.bin, o.attributes.TEXCOORD_0);
+      if (u.length !== p.count * 2) throw new Error(`the look to carry has other vertices than ${p.name}`);
+      material = carry(o.material);
+      uv = Float32Array.from(u);
+      if (liningMat != null) inside = carry(carried(k, true).material);
+    } else if (needsBake(looks[k])) {
       // the part's look as a texture of its own, on its own UVs (./bake.js)
       const b = bakePart(p, looks[k], { pictures }), own = built.parts.length > 1 ? `${name}_${p.name}` : name;
       json.materials.push(bakedMaterial(recipe, own, picture(b, `${name}_${p.name}`), !!b.alpha));
@@ -265,7 +329,7 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
   });
   json.meshes.push({ name, primitives });
   const mesh = json.meshes.length - 1;
-  const safe = name.replace(/[^\w-]+/g, '_');
+  const safe = safeName(name);
   if (pin) {
     // a pin follows its bone (a hat the head): under that node, placed where it sits on Spec. Every vertex was
     // weighted wholly to the bone, so this moves nothing

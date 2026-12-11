@@ -55,7 +55,7 @@ export function metaFromVrm(json) {
 }
 
 // every {index: textureId} object inside a material 
-function textureRefs(obj, found) {
+export function textureRefs(obj, found) {
   if (Array.isArray(obj)) {
     for (const v of obj) textureRefs(v, found);
   } else if (obj && typeof obj === 'object') {

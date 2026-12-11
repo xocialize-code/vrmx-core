@@ -12,7 +12,7 @@ import { layerTextures } from '../layers/documents.js';
 import { mergeItemModel } from '../edit/merge.js';
 import { closetOf, itemOf } from './ops.js';
 import { prepareItemModel, methodFor, rebuilds } from './fit.js';
-import { fitMerged, specContextFor, specModelFor } from '../fit/index.js';
+import { fitMerged, specContextFor, specModelFor, recipeRig } from '../fit/index.js';
 import { recipeOfItem } from '../outfit/item.js';
 import { effectiveMeta } from '../character/details.js';
 import { statesOf } from '../states/index.js';
@@ -40,10 +40,17 @@ const licence = (item, state) => {
  * What the saved look wears, each piece prepared for wearing (prepareItemModel): the hair piece and
  * the worn items in layer order (inner first, FITTING.md §5.5; worn order among equals).
  * opts.adjust: false leaves the fine-tuning out (for a live view that applies it itself).
- * → { hair: { model, humanBones, prepared, item, id, adjust (its fine-tuning, for the bake to write) } | null, items: [{ id, prepared, item, entry, specFit }],
- *     lift, pieces: [licence records], methods: { id: method } }
+ * opts.spec: spec.vrm's bytes. With them, a worn item that keeps its outfit recipe and whose own bones are not the
+ * ones its recipe builds (one made before a chain's plan changed) is prepared with its recipe's bones, in its own
+ * look (fit/worn.js recipeRig; FITTING.md §5.8 rule 8, proposed); `bones` says which and why. No caller gives them
+ * yet (drawAvatar's `recipeBones`): where they are given, give them wherever the pieces are merged, so a live view
+ * and a save wear the same model. opts.cache: the fit cache the fit that follows is given (the garments built on
+ * Spec are kept there).
+ * → { hair: { model, humanBones, prepared, item, id, adjust (its fine-tuning, for the bake to write) } | null,
+ *     items: [{ id, prepared, item, entry, specFit, recipe (its recipe document, or null) }],
+ *     lift, pieces: [licence records], methods: { id: method }, bones: { id: why its own bones were set aside } }
  */
-export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = true } = {}) {
+export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = true, spec = null, cache = null } = {}) {
   const pieces = [];
   const methods = {};
   let hair = null;
@@ -64,18 +71,25 @@ export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = t
   }
   worn.sort((a, b) => a.layer - b.layer || a.k - b.k);
   const items = [];
+  const bones = {};
+  const specModel = spec ? specModelFor(spec) : null;
   let lift = 0;
   for (const { id, e, item } of worn) {
     const state = closet.worn.states?.[id] ?? null;
     // a Spec-fitted item's hand adjustments come after the automatic fit (VRMXA §7.5): fit/index.js applies them
-    const spec = methodFor(item.manifest, e?.fitting) === 'spec-fit';
-    const prepared = prepareItemModel(item.entries.get(item.manifest.model?.file || 'model.glb'), item.manifest, { state, adjust: adjust && !spec ? e?.fitting?.adjust : null, fitting: e?.fitting || null });
-    items.push({ id, prepared, item, entry: e, specFit: spec });
+    const specFit = methodFor(item.manifest, e?.fitting) === 'spec-fit';
+    const recipe = await recipeOfItem(item);
+    // its recipe's bones where its own are not the ones its recipe builds (FITTING.md §5.8): the model worn is then
+    // the garment as the builder writes it now, in the item's own look
+    const rig = specModel && recipe ? recipeRig(item, recipe, specModel, cache || new Map()) : null;
+    if (rig) bones[id] = rig.why;
+    const prepared = prepareItemModel(rig ? rig.model : item.entries.get(item.manifest.model?.file || 'model.glb'), rig ? { ...item.manifest, rig: rig.rig } : item.manifest, { state, adjust: adjust && !specFit ? e?.fitting?.adjust : null, fitting: e?.fitting || null });
+    items.push({ id, prepared, item, entry: e, specFit, recipe });
     pieces.push(licence(item, prepared.state));
     methods[id] = prepared.method;
     lift = Math.max(lift, prepared.lift);
   }
-  return { hair, items, lift, pieces, methods };
+  return { hair, items, lift, pieces, methods, bones };
 }
 
 /**
@@ -99,16 +113,23 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
  * meta (VRM meta fields to set over the character's own details, which are carried whole), fitCache, fitWeights (false: Spec-fitted items
  * keep their own weights instead of the body's under them, FITTING.md §5.6), hideSkin (false: no skin is hidden
  * under the worn items; by default it is, VRMXA §5.2, D37, except under an item with fit.hideSkin false) }.
- * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null) }
+ * opts.recipeBones: true prepares a worn item whose own bones are not the ones its recipe builds with its recipe's
+ * (wornPieces with Spec given; FITTING.md §5.8 rule 8, proposed). OFF unless asked for: one bar of its measure, a
+ * cost, was not met (vrmx-studio Docs/plans/CLOTHING-NEXT.md, "An item's own bones"), and turning it on is the
+ * operator's decision. Off, such an item is worn as it was made, as before.
+ * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null),
+ *     bones ({ id: why }: the worn items drawn with their recipe's bones, their own set aside; wornPieces) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = false } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
-  const w = await wornPieces(bundle);
+  // (one cache for the pieces and the fit: a garment is built on Spec once for both)
+  fitCache ||= new Map();
+  const w = await wornPieces(bundle, recipeBones ? { spec, cache: fitCache } : {});
   // an item that keeps its outfit recipe is built again from it on this body (FITTING.md §5.8), and one worn over
   // other clothes (an apron, a tie, a belt, a tail) over the worn items under it: so every worn item's recipe is
   // read, for what is worn under what (fit/worn.js wornPlan)
   const fitItems = [];
-  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: await recipeOfItem(x.item) });
+  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.recipe });
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
     hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,
@@ -138,7 +159,7 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
     bytes = h.bytes;
     hidden = h.report;
   }
-  return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden };
+  return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden, bones: w.bones };
 }
 
 // what a fit did, for a report: per item its method, rule, timing, pushes and warnings; for one built again from its
