@@ -42,10 +42,10 @@ const licence = (item, state) => {
  * opts.adjust: false leaves the fine-tuning out (for a live view that applies it itself).
  * opts.spec: spec.vrm's bytes. With them, a worn item that keeps its outfit recipe and whose own bones are not the
  * ones its recipe builds (one made before a chain's plan changed) is prepared with its recipe's bones, in its own
- * look (fit/worn.js recipeRig; FITTING.md §5.8 rule 8, proposed); `bones` says which and why. No caller gives them
- * yet (drawAvatar's `recipeBones`): where they are given, give them wherever the pieces are merged, so a live view
- * and a save wear the same model. opts.cache: the fit cache the fit that follows is given (the garments built on
- * Spec are kept there).
+ * look (fit/worn.js recipeRig; FITTING.md §5.8 rule 8); `bones` says which and why. drawAvatar gives them (its
+ * `recipeBones`, on by default): give them wherever the pieces are merged, so a live view and a save wear the same
+ * model. Without them an item is prepared as it was made. opts.cache: the fit cache the fit that follows is given
+ * (the garments built on Spec are kept there).
  * → { hair: { model, humanBones, prepared, item, id, adjust (its fine-tuning, for the bake to write) } | null,
  *     items: [{ id, prepared, item, entry, specFit, recipe (its recipe document or null, read only when `spec`
  *       is given; undefined otherwise) }],
@@ -116,14 +116,14 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
  * meta (VRM meta fields to set over the character's own details, which are carried whole), fitCache, fitWeights (false: Spec-fitted items
  * keep their own weights instead of the body's under them, FITTING.md §5.6), hideSkin (false: no skin is hidden
  * under the worn items; by default it is, VRMXA §5.2, D37, except under an item with fit.hideSkin false) }.
- * opts.recipeBones: true prepares a worn item whose own bones are not the ones its recipe builds with its recipe's
- * (wornPieces with Spec given; FITTING.md §5.8 rule 8, proposed). OFF unless asked for: one bar of its measure, a
- * cost, was not met (vrmx-studio Docs/plans/CLOTHING-NEXT.md, "An item's own bones"), and turning it on is the
- * operator's decision. Off, such an item is worn as it was made, as before.
+ * opts.recipeBones (default true): a worn item whose own bones are not the ones its recipe builds is prepared with
+ * its recipe's (wornPieces with Spec given; FITTING.md §5.8 rule 8). On by the operator's decision of 2026-12-10,
+ * which set aside one bar of its measure, a cost (vrmx-studio Docs/plans/CLOTHING-NEXT.md, "An item's own
+ * bones"). false: such an item is worn as it was made.
  * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null),
  *     bones ({ id: why }: the worn items drawn with their recipe's bones, their own set aside; wornPieces) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = false } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   // (one cache for the pieces and the fit: a garment is built on Spec once for both)
   fitCache ||= new Map();

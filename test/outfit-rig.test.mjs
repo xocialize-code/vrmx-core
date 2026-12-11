@@ -3,11 +3,11 @@
 //   - what is kept between draws (the fit cache) holds only what its key covers: the build and the parts. The bones
 //     are read at every call, since the merged model's nodes are numbered by what else is worn, and an item of the
 //     same id, mesh and recipe may come with other bones;
-//   - an item made before a chain's plan changed (its mesh its recipe's, its bones not) can be prepared with its
+//   - an item made before a chain's plan changed (its mesh its recipe's, its bones not) is prepared with its
 //     recipe's bones, in its own look, where worn pieces are prepared (closet/avatar.js wornPieces, given Spec). So
-//     it is still built for the body and over what is worn, as one made now is. This is built and OFF: drawAvatar
-//     asks for it only with `recipeBones: true`, which no caller gives (one bar of its measure, a cost, was not met;
-//     turning it on is the operator's decision). Off, such an item is worn as it was made.
+//     it is still built for the body and over what is worn, as one made now is. drawAvatar does it by default
+//     (`recipeBones`, on by the operator's decision of 2026-12-10); with `recipeBones: false` such an item is worn
+//     as it was made.
 // test/data/tail-first-chain.vrmxw is a cat's tail at Swing 100 % as the first chain wrote it (rooted at the tail's
 // root, before 1a8392f rooted the chain a quarter along): the same mesh as now, seven joints where there are five.
 // The tests need spec.vrm (found as for the other tests) and skip without it.
@@ -109,9 +109,10 @@ test('an item whose bones are not its recipe\'s is prepared with its recipe\'s: 
   assert.equal(recipeRig(now, doc, specModelFor(spec()), new Map()), null);
 });
 
-test('asked for (recipeBones), worn it is the item made now: built for the body and over what is worn, and said', { skip: noSpec, timeout: 240000 }, async () => {
+test('worn, it is the item made now: built for the body and over what is worn, and said', { skip: noSpec, timeout: 240000 }, async () => {
   const old = firstChain(), now = await madeNow(old), skirt = await item('skirt');
-  const ON = { recipeBones: true };
+  // (drawn as every caller draws: recipeBones is on by default)
+  const ON = {};
   for (const shape of [null, TALL]) for (const set of [(x) => [x], (x) => [skirt, x]]) {
     const a = await drawn(set(old), shape, undefined, { ...ON, hideSkin: false }), b = await drawn(set(now), shape, undefined, { ...ON, hideSkin: false });
     assert.ok(same(a.r.bytes, b.r.bytes), 'the same avatar.vrm as with the item made now');
@@ -120,8 +121,10 @@ test('asked for (recipeBones), worn it is the item made now: built for the body 
     const h = await drawn(set(old), shape, undefined, ON), hb = await drawn(set(now), shape, undefined, ON);
     assert.ok(sameButCloset(h.r.bytes, hb.r.bytes), 'with the skin hidden, the same but for the closet\'s hash');
     assert.deepEqual({ ...h.r.hidden, ms: null }, { ...hb.r.hidden, ms: null });
-    // not asked for, as every caller draws today: the item is worn as it was made, and nothing is said of its bones
-    const off = await drawn(set(old), shape, undefined, { hideSkin: false });
+    // asked for by name it is the same draw
+    assert.ok(same((await drawn(set(old), shape, undefined, { recipeBones: true, hideSkin: false })).r.bytes, a.r.bytes));
+    // switched off: the item is worn as it was made, and nothing is said of its bones
+    const off = await drawn(set(old), shape, undefined, { recipeBones: false, hideSkin: false });
     assert.deepEqual(off.r.bones, {});
     assert.equal(off.methods.at(-1), shape ? 'bones' : off.methods.at(-1));
     assert.equal(same(off.r.bytes, a.r.bytes), false);
