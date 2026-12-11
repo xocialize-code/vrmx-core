@@ -421,6 +421,19 @@ test('an outfit holds clothes: what is worn with a hair is no part of one (VRMXA
   assert.deepEqual(c().worn.states, { [pin]: 'stowed' });
   assert.deepEqual([r.removed.sort(), r.added.sort()], [[top, pants, sword].sort(), [dress, hat].sort()]);
   assert.deepEqual(outfitStatus(c()), { outfit: eve, name: 'Evening', changed: false });
+  // the same table after an outfit is applied as after one is saved
+  await setState(b, pin, 'held'); assert.equal(changed(), false);
+  await setState(b, pin, 'stowed'); assert.equal(changed(), false);
+  await takeOff(b, clip); assert.equal(changed(), false);
+  await putOn(b, clip); assert.equal(changed(), false);
+  await changeHair(b, null); assert.equal(changed(), false);
+  await changeHair(b, hair); assert.equal(changed(), false);
+  await putOn(b, sword); assert.equal(changed(), true);
+  await setState(b, sword, 'stowed'); assert.equal(changed(), true);
+  await takeOff(b, sword); assert.equal(changed(), false);
+  await takeOff(b, hat); assert.equal(changed(), true);
+  await putOn(b, hat); assert.equal(changed(), false);
+  assert.deepEqual(c().worn.states, { [pin]: 'stowed' });
 
   // an older file's outfit that lists such an item, with a state for it: a valid file, read and ignored
   const older = '00000000-0000-4000-8000-00000000a1de';
