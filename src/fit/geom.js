@@ -4,6 +4,7 @@
 
 /** Vertex normals of a triangle mesh (area-weighted face normals, normalised). → Float32Array */
 import { hypot } from '../math.js';
+
 export function vertexNormals(verts, tris) {
   const n = new Float32Array(verts.length);
   for (let t = 0; t < tris.length; t += 3) {
@@ -54,7 +55,7 @@ export function triangleGrid(verts, tris, cell = 0.015) {
     const fill = start.slice(0, total);
     const list = new Int32Array(start[total]);
     for (let t = 0; t < nt; t++) for (let x = span[t * 6]; x <= span[t * 6 + 3]; x++) for (let y = span[t * 6 + 1]; y <= span[t * 6 + 4]; y++) for (let z = span[t * 6 + 2]; z <= span[t * 6 + 5]; z++) list[fill[key(x, y, z)]++] = t;
-    return { cell, min, dims, key, start, list, stamp: new Int32Array(nt), tick: 0 };
+    return { cell, min, dims, key, start, list, span, stamp: new Int32Array(nt), tick: 0 };
   }
   const lists = new Map();
   for (let t = 0; t < nt; t++) for (let x = span[t * 6]; x <= span[t * 6 + 3]; x++) for (let y = span[t * 6 + 1]; y <= span[t * 6 + 4]; y++) for (let z = span[t * 6 + 2]; z <= span[t * 6 + 5]; z++) {
@@ -65,7 +66,7 @@ export function triangleGrid(verts, tris, cell = 0.015) {
   }
   const cells = new Map();
   for (const [k, l] of lists) cells.set(k, Int32Array.from(l));
-  return { cell, min, dims, cells, key, stamp: new Int32Array(nt), tick: 0 };
+  return { cell, min, dims, cells, key, span, stamp: new Int32Array(nt), tick: 0 };
 }
 
 // the triangles of one cell: [array, from, to)
@@ -123,6 +124,21 @@ export function makeSurface(verts, tris, { normals = null, cell = 0.015 } = {}) 
 
 const A3 = [0, 0, 0], B3 = [0, 0, 0], C3 = [0, 0, 0], OUT = [0, 0, 0, 0, 0, 0];
 
+// a search box of more cells than this takes a bound first (nearest)
+const NEAR_CELLS = 64;
+// is triangle t met before triangle u by a scan of the cells from (lx, ly, lz) on, x outermost and z innermost: by
+// the first cell of each that the scan comes to (the low corner of its span, no lower than the scan's own), and in
+// one cell by its number (a cell lists its triangles in their order)
+function metFirst(span, t, u, lx, ly, lz) {
+  const tx = Math.max(span[t * 6], lx), ux = Math.max(span[u * 6], lx);
+  if (tx !== ux) return tx < ux;
+  const ty = Math.max(span[t * 6 + 1], ly), uy = Math.max(span[u * 6 + 1], ly);
+  if (ty !== uy) return ty < uy;
+  const tz = Math.max(span[t * 6 + 2], lz), uz = Math.max(span[u * 6 + 2], lz);
+  if (tz !== uz) return tz < uz;
+  return t < u;
+}
+
 /**
  * The nearest point of a surface to p within `radius` (metres). → null when nothing is that close, else
  * { d (signed: + outside), q: [x, y, z], n: [x, y, z] (interpolated normal at q), tri }
@@ -135,12 +151,19 @@ export function nearest(surface, p, radius = 0.015, out = null) {
   const lz = Math.max(0, Math.floor((p[2] - radius - grid.min[2]) / grid.cell)), hz = Math.min(grid.dims[2] - 1, Math.floor((p[2] + radius - grid.min[2]) / grid.cell));
   let best = radius * radius, bt = -1;
   let q0 = 0, q1 = 0, q2 = 0, b0 = 0, b1 = 0, b2 = 0;
-  const stamp = grid.stamp, tick = ++grid.tick;
-  for (let x = lx; x <= hx; x++) for (let y = ly; y <= hy; y++) for (let z = lz; z <= hz; z++) {
+  const stamp = grid.stamp, span = grid.span, cell = grid.cell, gm = grid.min, tick = ++grid.tick;
+  // A wide search (its box is many cells) looks first in the cells beside p, and then passes over every cell farther
+  // off than the nearest triangle found so far. Its answer is what the whole scan's always was: the triangle at the
+  // smallest distance, and of several at one distance the one the whole scan would meet first (metFirst), whatever
+  // order they are come to in here.
+  const wide = (hx - lx + 1) * (hy - ly + 1) * (hz - lz + 1) > NEAR_CELLS;
+  // (a little over the best: a cell's distance is rounded, and a cell that holds a triangle as near must not be passed)
+  let lim = best * (1 + 1e-9) + 1e-18;
+  const tryCell = (x, y, z) => {
     const r = cellRange(grid, grid.key(x, y, z));
-    if (!r) continue;
-    const [list, from, to] = r;
-    for (let k = from; k < to; k++) {
+    if (!r) return;
+    const list = r[0], to = r[2];
+    for (let k = r[1]; k < to; k++) {
       const t = list[k];
       if (stamp[t] === tick) continue;
       stamp[t] = tick;
@@ -149,7 +172,35 @@ export function nearest(surface, p, radius = 0.015, out = null) {
       B3[0] = verts[b]; B3[1] = verts[b + 1]; B3[2] = verts[b + 2];
       C3[0] = verts[cc]; C3[1] = verts[cc + 1]; C3[2] = verts[cc + 2];
       const d2 = closestOnTriangle(p, A3, B3, C3, OUT);
-      if (d2 < best) { best = d2; bt = t; q0 = OUT[0]; q1 = OUT[1]; q2 = OUT[2]; b0 = OUT[3]; b1 = OUT[4]; b2 = OUT[5]; }
+      if (d2 < best || (wide && d2 === best && bt >= 0 && metFirst(span, t, bt, lx, ly, lz))) {
+        best = d2; bt = t; q0 = OUT[0]; q1 = OUT[1]; q2 = OUT[2]; b0 = OUT[3]; b1 = OUT[4]; b2 = OUT[5];
+        lim = best * (1 + 1e-9) + 1e-18;
+      }
+    }
+  };
+  if (!wide) {
+    for (let x = lx; x <= hx; x++) for (let y = ly; y <= hy; y++) for (let z = lz; z <= hz; z++) tryCell(x, y, z);
+  } else {
+    const cx = Math.floor((p[0] - gm[0]) / cell), cy = Math.floor((p[1] - gm[1]) / cell), cz = Math.floor((p[2] - gm[2]) / cell);
+    const x1 = Math.min(hx, cx + 1), y1 = Math.min(hy, cy + 1), z1 = Math.min(hz, cz + 1);
+    for (let x = Math.max(lx, cx - 1); x <= x1; x++) for (let y = Math.max(ly, cy - 1); y <= y1; y++) for (let z = Math.max(lz, cz - 1); z <= z1; z++) tryCell(x, y, z);
+    for (let x = lx; x <= hx; x++) {
+      const x0 = gm[0] + x * cell;
+      let ex = p[0] < x0 ? x0 - p[0] : p[0] > x0 + cell ? p[0] - x0 - cell : 0;
+      ex *= ex;
+      if (ex > lim) continue;
+      for (let y = ly; y <= hy; y++) {
+        const y0 = gm[1] + y * cell;
+        let ey = p[1] < y0 ? y0 - p[1] : p[1] > y0 + cell ? p[1] - y0 - cell : 0;
+        ey = ex + ey * ey;
+        if (ey > lim) continue;
+        for (let z = lz; z <= hz; z++) {
+          const z0 = gm[2] + z * cell;
+          const ez = p[2] < z0 ? z0 - p[2] : p[2] > z0 + cell ? p[2] - z0 - cell : 0;
+          if (ey + ez * ez > lim) continue;
+          tryCell(x, y, z);
+        }
+      }
     }
   }
   if (bt < 0) return null;
@@ -164,6 +215,37 @@ export function nearest(surface, p, radius = 0.015, out = null) {
   const o = out || { d: 0, q: [0, 0, 0], n: [0, 0, 0], tri: 0, bary: [0, 0, 0] };
   o.d = sign * dist; o.q[0] = q0; o.q[1] = q1; o.q[2] = q2; o.n[0] = n0; o.n[1] = n1; o.n[2] = n2; o.tri = bt; o.bary[0] = b0; o.bary[1] = b1; o.bary[2] = b2;
   return o;
+}
+
+/**
+ * What `nearest` must give, by the plain scan of every cell of the search box, as it was first written: the triangle
+ * at the smallest distance, and of several at one distance the first the scan meets. Kept for the test that holds
+ * `nearest` to it (test/geom-nearest.test.mjs); nothing else calls it. → { d (not signed), q, tri, bary } or null
+ */
+export function nearestByScan(surface, p, radius = 0.015) {
+  const { grid, verts, tris } = surface;
+  const lx = Math.max(0, Math.floor((p[0] - radius - grid.min[0]) / grid.cell)), hx = Math.min(grid.dims[0] - 1, Math.floor((p[0] + radius - grid.min[0]) / grid.cell));
+  const ly = Math.max(0, Math.floor((p[1] - radius - grid.min[1]) / grid.cell)), hy = Math.min(grid.dims[1] - 1, Math.floor((p[1] + radius - grid.min[1]) / grid.cell));
+  const lz = Math.max(0, Math.floor((p[2] - radius - grid.min[2]) / grid.cell)), hz = Math.min(grid.dims[2] - 1, Math.floor((p[2] + radius - grid.min[2]) / grid.cell));
+  let best = radius * radius, bt = -1, q = null, bary = null;
+  const stamp = grid.stamp, tick = ++grid.tick;
+  for (let x = lx; x <= hx; x++) for (let y = ly; y <= hy; y++) for (let z = lz; z <= hz; z++) {
+    const r = cellRange(grid, grid.key(x, y, z));
+    if (!r) continue;
+    const [list, from, to] = r;
+    for (let k = from; k < to; k++) {
+      const t = list[k];
+      if (stamp[t] === tick) continue;
+      stamp[t] = tick;
+      const a = tris[t * 3] * 3, b = tris[t * 3 + 1] * 3, cc = tris[t * 3 + 2] * 3;
+      A3[0] = verts[a]; A3[1] = verts[a + 1]; A3[2] = verts[a + 2];
+      B3[0] = verts[b]; B3[1] = verts[b + 1]; B3[2] = verts[b + 2];
+      C3[0] = verts[cc]; C3[1] = verts[cc + 1]; C3[2] = verts[cc + 2];
+      const d2 = closestOnTriangle(p, A3, B3, C3, OUT);
+      if (d2 < best) { best = d2; bt = t; q = [OUT[0], OUT[1], OUT[2]]; bary = [OUT[3], OUT[4], OUT[5]]; }
+    }
+  }
+  return bt < 0 ? null : { d: Math.sqrt(best), q, tri: bt, bary };
 }
 
 /**
