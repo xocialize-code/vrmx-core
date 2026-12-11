@@ -4,7 +4,7 @@
 
 export {
   ClosetError, emptyCloset, closetOf, slotProblems, closetProblems, avatarIsCurrent, itemOf, addItem, displacedBy, putOn, takeOff, setState,
-  applyOutfit, outfitStatus, saveOutfit, makeOutfit, renameOutfit, duplicateOutfit, deleteOutfit, setFitting, changeHair, removeItem,
+  applyOutfit, outfitStatus, saveOutfit, makeOutfit, renameOutfit, duplicateOutfit, deleteOutfit, goesWithHair, inOutfits, outfitItems, setFitting, changeHair, removeItem,
   copyOut, updateItem, closetSnapshot, restoreCloset,
 } from './ops.js';
 export { slotsClash } from './slots.js';

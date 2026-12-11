@@ -8,6 +8,7 @@ import { createBundle, readBundle, writeBundle, checkBundle, readItem, writeItem
 import {
   addItem, putOn, takeOff, setState, applyOutfit, outfitStatus, saveOutfit, makeOutfit, renameOutfit, duplicateOutfit, deleteOutfit,
   setFitting, changeHair, removeItem, copyOut, updateItem, closetSnapshot, restoreCloset, closetOf, ClosetError, slotProblems,
+  goesWithHair, inOutfits, outfitItems,
 } from '../src/closet/index.js';
 import { fixture, codes, same } from './helpers.mjs';
 
@@ -359,4 +360,91 @@ test('a change that leaves the look alone keeps avatar.vrm current; one that cha
   ({ problems } = await holds(read, 'worn'));
   assert.ok(codes(problems, 'warning').includes('bundle.avatar-stale'), 'not redrawn: the checker says so (C6)');
   assert.equal(read.manifest.avatar.of.closet, of, 'avatar.of still names what avatar.vrm was made from');
+});
+
+test('an outfit holds clothes: what is worn with a hair is no part of one (VRMXA §7.3; CLOSET.md §5.5, §5.12)', async () => {
+  // two items made with the hair (VRMX-W §11 origin.withHair): a plain one, and one with states
+  const hair = await idOf(HAIR);
+  const withHair = async (bytes, id, name) => {
+    const it = await readItem(bytes);
+    Object.assign(it.manifest, { id, name, origin: { ...(it.manifest.origin || {}), made: 'authored', withHair: hair } });
+    return writeItem(it);
+  };
+  const clip = '00000000-0000-4000-8000-0000000c11b1', pin = '00000000-0000-4000-8000-0000000c11b2';
+  const b = newChar();
+  const [top, pants, dress, sword, hat] = [await idOf(TOP), await idOf(PANTS), await idOf(DRESS), await idOf(SWORD), await idOf(HAT)];
+  for (const x of [TOP, PANTS, DRESS, SWORD, HAT, HAIR, await withHair(HAT, clip, 'Clip'), await withHair(SWORD, pin, 'Pin')]) await addItem(b, x);
+  const c = () => closetOf(b), entry = (id) => c().items.find((e) => e.id === id);
+  const changed = () => outfitStatus(c()).changed;
+
+  // the rule, as one test of an entry
+  assert.equal(goesWithHair(entry(clip)), true);
+  assert.equal(goesWithHair(entry(top)), false);
+  assert.equal(goesWithHair(entry(hair)), false);
+  assert.deepEqual([top, hair, clip, null].map((id) => inOutfits(id && entry(id))), [true, false, false, false]);
+  assert.deepEqual(outfitItems(c(), [top, clip, 'not-in-the-closet', pin, pants]), [top, 'not-in-the-closet', pants]);
+
+  // saved from what is worn: the clothes and their states, though the hair's things are worn too
+  await changeHair(b, hair);
+  await putOn(b, top); await putOn(b, clip); await putOn(b, pants); await putOn(b, pin, { state: 'stowed' }); await putOn(b, sword, { state: 'stowed' });
+  const { id: day } = await saveOutfit(b, 'Day');
+  assert.deepEqual(c().outfits[0].items, [top, pants, sword]);
+  assert.deepEqual(c().outfits[0].states, { [sword]: 'stowed' });
+  assert.deepEqual(c().worn.items, [top, clip, pants, pin, sword]);
+  assert.deepEqual(outfitStatus(c()), { outfit: day, name: 'Day', changed: false });
+
+  // what changes an outfit's status: the clothes and their states. Not the hair, and not what is worn with it
+  await changeHair(b, null); assert.equal(changed(), false);
+  await changeHair(b, hair); assert.equal(changed(), false);
+  await takeOff(b, clip); assert.equal(changed(), false);
+  await putOn(b, clip); assert.equal(changed(), false);
+  await setState(b, pin, 'held'); assert.equal(changed(), false);
+  await setState(b, pin, 'stowed'); assert.equal(changed(), false);
+  await takeOff(b, pants); assert.equal(changed(), true);
+  await putOn(b, pants); assert.equal(changed(), false);
+  await putOn(b, hat); assert.equal(changed(), true);
+  await takeOff(b, hat); assert.equal(changed(), false);
+  await setState(b, sword, 'held'); assert.equal(changed(), true);
+  await setState(b, sword, 'stowed'); assert.equal(changed(), false);
+
+  // made from a list: an item that goes with a hair is left out, and named
+  assert.deepEqual((await makeOutfit(b, { name: 'Plain', items: [top] })).left, []);
+  const { id: eve, left } = await makeOutfit(b, { name: 'Evening', items: [dress, clip, hat], states: { [pin]: 'held' } });
+  assert.deepEqual(left, [clip]);
+  assert.deepEqual(c().outfits.find((o) => o.id === eve), { id: eve, name: 'Evening', items: [dress, hat], states: {}, thumbnail: null });
+  await refused(makeOutfit(b, { name: 'Bad', items: [dress, hair] }), 'slot'); // a hair piece is refused, as before
+
+  // applied: the clothes are replaced; what is worn with the hair stays, in its state, after the clothes
+  const before = c().worn.items; // [top, pants, sword, clip, pin] in some order
+  const r = await applyOutfit(b, eve);
+  assert.deepEqual(c().worn.items, [dress, hat, ...before.filter((x) => x === clip || x === pin)]);
+  assert.deepEqual(c().worn.states, { [pin]: 'stowed' });
+  assert.deepEqual([r.removed.sort(), r.added.sort()], [[top, pants, sword].sort(), [dress, hat].sort()]);
+  assert.deepEqual(outfitStatus(c()), { outfit: eve, name: 'Evening', changed: false });
+
+  // an older file's outfit that lists such an item, with a state for it: a valid file, read and ignored
+  const older = '00000000-0000-4000-8000-00000000a1de';
+  const doc = c(); doc.outfits.push({ id: older, name: 'Older', items: [top, pin, clip], states: { [pin]: 'held' }, thumbnail: null });
+  setDocument(b, 'closet', doc);
+  await holds(b, 'an outfit that lists an item worn with a hair');
+  await takeOff(b, clip);
+  await applyOutfit(b, older);
+  assert.deepEqual(c().worn.items, [top, pin]); // the clip, off, is not put on by it; the pin stays
+  assert.deepEqual(c().worn.states, { [pin]: 'stowed' }); // in the state it had, not the outfit's
+  assert.equal(changed(), false);
+  await takeOff(b, pin); assert.equal(changed(), false);
+  await saveOutfit(b, null, { over: older }); // saved again, it holds the clothes
+  assert.deepEqual(c().outfits.find((o) => o.id === older).items, [top]);
+  await holds(b, 'outfits as clothes');
+
+  // one that says it goes with the hair but sits in a slot that takes one item: the outfit's clothes win the slot
+  const odd = '00000000-0000-4000-8000-0000000c11b3';
+  await addItem(b, await withHair(DRESS, odd, 'Odd'));
+  await putOn(b, odd); // (takes the top off: a onepiece)
+  await putOn(b, clip);
+  assert.deepEqual(c().worn.items, [odd, clip]);
+  const r2 = await applyOutfit(b, eve);
+  assert.deepEqual(c().worn.items, [dress, hat, clip]);
+  assert.deepEqual([r2.removed, r2.added.sort()], [[odd], [dress, hat].sort()]);
+  await holds(b, 'an item of the hair in a slot the outfit fills');
 });

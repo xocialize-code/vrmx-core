@@ -120,7 +120,7 @@ const USAGE = `usage: vrmxa <command> [options]
            <file.vrmxa> fit <item> <key=value …> <out.vrmxa>      fine-tune: loose, size, up, forward, right, auto, ease
            <file.vrmxa> hair <item|none> <out.vrmxa>
            <file.vrmxa> outfit-apply <outfit> <out.vrmxa>
-           <file.vrmxa> outfit-save <name> <out.vrmxa>            save what is worn as an outfit
+           <file.vrmxa> outfit-save <name> <out.vrmxa>            save the clothes worn as an outfit
            <file.vrmxa> outfit-delete <outfit> <out.vrmxa>
            <file.vrmxa> remove <item> <out.vrmxa>                 (--take-off: take it off first)
            <file.vrmxa> refit <item> <source.vrm> <out.vrmxa>     fit a garment brought in by its bones again from its source
@@ -553,7 +553,7 @@ async function closet(file, op, ...rest) {
         break;
       }
       case 'hair': { const id = rest[0] === 'none' ? null : findItem(bundle, rest[0]).id; if (id) await honourOrRefuse(bundle, [id], 'hair'); result = await closetOps.changeHair(bundle, id); break; }
-      case 'outfit-apply': { const o = findOutfit(bundle, rest[0]); const worn = closetOps.closetOf(bundle).worn.items; await honourOrRefuse(bundle, (o.items || []).filter((x) => !worn.includes(x)), 'outfit-apply'); result = await closetOps.applyOutfit(bundle, o.id); break; }
+      case 'outfit-apply': { const o = findOutfit(bundle, rest[0]); const c = closetOps.closetOf(bundle), worn = c.worn.items; await honourOrRefuse(bundle, closetOps.outfitItems(c, o.items).filter((x) => !worn.includes(x)), 'outfit-apply'); result = await closetOps.applyOutfit(bundle, o.id); break; }
       case 'outfit-save': result = await closetOps.saveOutfit(bundle, rest[0]); break;
       case 'outfit-delete': result = await closetOps.deleteOutfit(bundle, findOutfit(bundle, rest[0]).id); break;
       case 'remove': result = await closetOps.removeItem(bundle, findItem(bundle, rest[0]).id, { takeOff: flags.has('--take-off') }); break;

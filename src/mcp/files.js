@@ -99,7 +99,7 @@ const closetFacts = (bundle) => {
   return {
     items: c.items.map((e) => ({ id: e.id, name: e.name, slot: e.slot, kind: e.kind, worn: c.worn.items.includes(e.id), hair: c.hair === e.id, state: c.worn.items.includes(e.id) ? (c.worn.states[e.id] || e.states?.[0]?.name || null) : null, states: (e.states || []).map((s) => s.name), fitting: e.fitting || null })),
     worn: c.worn.items.map(name), hair: c.hair ? name(c.hair) : null,
-    outfits: c.outfits.map((o) => ({ id: o.id, name: o.name, items: (o.items || []).length })), outfit: closetOps.outfitStatus(c),
+    outfits: c.outfits.map((o) => ({ id: o.id, name: o.name, items: closetOps.outfitItems(c, o.items).length })), outfit: closetOps.outfitStatus(c),
   };
 };
 // HON-1 with the app closed: a piece whose maker doesn't allow changes or passing it on, or one that would tighten the
@@ -131,9 +131,9 @@ function fileCommands(s) {
       run: ({ item, state }) => s.change(`${item}: ${state}`, async (b) => { await closetOps.setState(b, findItem(b, item).id, state); return { closet: closetFacts(b) }; }) },
     'choose-hair': { area: 'closet', kind: 'change', description: 'Wear one of the closet\'s hair pieces (an id or a name), or none (null).', args: { id: 'string | null' }, content: CLOSET_CONTENT,
       run: ({ id }) => s.change(id ? `Hair ${id}` : 'No hair', async (b) => { const hid = id ? findItem(b, id).id : null; if (hid) honourOrAsk(b, [hid], 'choose-hair'); await closetOps.changeHair(b, hid); return { closet: closetFacts(b) }; }) },
-    'apply-outfit': { area: 'closet', kind: 'change', description: 'Wear an outfit (an id or a name): everything worn is replaced by it; the hair stays.', args: { outfit: 'string' }, content: CLOSET_CONTENT,
-      run: ({ outfit }) => s.change(`Wear ${outfit}`, async (b) => { const o = findOutfit(b, outfit); const worn = closetOps.closetOf(b).worn.items; honourOrAsk(b, (o.items || []).filter((x) => !worn.includes(x)), 'apply-outfit'); await closetOps.applyOutfit(b, o.id); return { closet: closetFacts(b) }; }) },
-    'save-outfit': { area: 'closet', kind: 'change', description: 'Save what is worn as a new outfit.', args: { name: 'string, optional' }, content: CLOSET_CONTENT,
+    'apply-outfit': { area: 'closet', kind: 'change', description: 'Wear an outfit (an id or a name): the clothes worn are replaced by it; the hair and what is worn with it stay.', args: { outfit: 'string' }, content: CLOSET_CONTENT,
+      run: ({ outfit }) => s.change(`Wear ${outfit}`, async (b) => { const o = findOutfit(b, outfit); const c = closetOps.closetOf(b); honourOrAsk(b, closetOps.outfitItems(c, o.items).filter((x) => !c.worn.items.includes(x)), 'apply-outfit'); await closetOps.applyOutfit(b, o.id); return { closet: closetFacts(b) }; }) },
+    'save-outfit': { area: 'closet', kind: 'change', description: 'Save the clothes worn as a new outfit.', args: { name: 'string, optional' }, content: CLOSET_CONTENT,
       run: ({ name }) => s.change(`Save outfit ${name ?? ''}`.trim(), async (b) => ({ id: await closetOps.saveOutfit(b, name), closet: closetFacts(b) })) },
     'delete-outfit': { area: 'closet', kind: 'change', description: 'Delete an outfit; what is worn stays.', args: { outfit: 'string' }, content: CLOSET_CONTENT,
       run: ({ outfit }) => s.change(`Delete outfit ${outfit}`, async (b) => { await closetOps.deleteOutfit(b, findOutfit(b, outfit).id); return { closet: closetFacts(b) }; }) },

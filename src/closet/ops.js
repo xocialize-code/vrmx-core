@@ -54,6 +54,26 @@ const stateNames = (e) => (Array.isArray(e?.states) ? e.states.map((s) => s.name
 const isDefault = (e, name) => !stateNames(e).length || stateNames(e)[0] === name;
 const fits = (opts, what) => { if (opts.canFit === false) fail('needs-fitting', `${what} changes what the character wears, which takes an app that can fit (CLOSET.md §3)`); };
 
+// ---- what outfits hold (VRMXA §7.3) --------------------------------------------------------------
+
+/**
+ * Does a closet entry go with a hair (VRMX-W §11 `origin.withHair`)? Such an item is worn with its hair, whatever
+ * the clothes: it is no part of outfits.
+ */
+export const goesWithHair = (entry) => !!entry && entry.slot !== 'hair' && !!entry.origin?.withHair;
+
+/** Is a closet entry something outfits hold: not a hair piece (VRMXA D4), and not an item that goes with one? */
+export const inOutfits = (entry) => !!entry && entry.slot !== 'hair' && !goesWithHair(entry);
+
+/**
+ * Of a list of item ids, those an outfit holds: all but the ones that go with a hair. An id with no entry in the
+ * closet is kept (only an item known to be a hair's is left out), and a hair piece in such a list is the slot rules'
+ * to refuse.
+ */
+export function outfitItems(closet, ids) {
+  return (ids || []).filter((id) => !goesWithHair(entryOf(closet, id)));
+}
+
 // ---- the rules ----------------------------------------------------------------------------------
 
 /**
@@ -333,14 +353,24 @@ export async function setState(bundle, id, state, opts = {}) {
 
 // ---- §5.5 apply an outfit, §5.12 outfits ---------------------------------------------------------------------
 
-/** Apply an outfit (§5.5): everything worn is replaced by its items, in the states it records. → { removed, added } */
+/**
+ * Apply an outfit (§5.5): the clothes worn are replaced by its items, in the states it records. What is worn with
+ * the hair (goesWithHair) stays, in the state it has, listed after the clothes; an outfit's own such ids, in an
+ * older file, are not put on. (Such an item is an accessory, and the slot rules let any number of those be worn. One
+ * that sits in a slot the outfit fills comes off: the outfit's clothes win.) → { removed, added }
+ */
 export async function applyOutfit(bundle, outfitId, opts = {}) {
   fits(opts, 'Applying an outfit');
   const closet = closetOf(bundle);
   const o = closet.outfits.find((x) => x.id === outfitId) || fail('no-outfit', `there is no outfit ${outfitId}`);
   const before = closet.worn.items;
-  closet.worn.items = [...(o.items || [])];
-  closet.worn.states = clone(o.states || {});
+  const withHair = (id) => goesWithHair(entryOf(closet, id));
+  const own = outfitItems(closet, o.items), kept = [];
+  for (const id of before.filter(withHair)) if (!slotProblems(closet, [...own, ...kept, id]).length) kept.push(id);
+  const states = Object.fromEntries(Object.entries(clone(o.states || {})).filter(([id]) => !withHair(id)));
+  for (const id of kept) if (Object.hasOwn(closet.worn.states, id)) states[id] = closet.worn.states[id];
+  closet.worn.items = [...own, ...kept];
+  closet.worn.states = states;
   closet.worn.outfit = o.id;
   for (const id of closet.worn.items) recordMethod(closet, id, (await itemOf(bundle, id)).manifest.fit);
   await commit(bundle, { closet, look: true });
@@ -348,14 +378,18 @@ export async function applyOutfit(bundle, outfitId, opts = {}) {
   return { removed: before.filter((x) => !closet.worn.items.includes(x)), added: closet.worn.items.filter((x) => !before.includes(x)) };
 }
 
-/** Does what is worn still match the outfit last applied (PRD CLO-12)? → { outfit (id or null), name, changed } */
+/**
+ * Do the clothes worn still match the outfit last applied (PRD CLO-12)? What goes with the hair is left out on both
+ * sides, with its states: changing the hair, or what is worn with it, changes no outfit.
+ * → { outfit (id or null), name, changed }
+ */
 export function outfitStatus(closet) {
   const c = closet?.worn ? closet : closetOf({ docs: { closet } });
   const o = c.worn.outfit != null ? c.outfits.find((x) => x.id === c.worn.outfit) : null;
   if (!o) return { outfit: null, name: null, changed: false };
-  const a = [...c.worn.items].sort(), b = [...(o.items || [])].sort();
+  const a = outfitItems(c, c.worn.items).sort(), b = outfitItems(c, o.items).sort();
   const sameItems = a.length === b.length && a.every((x, i) => x === b[i]);
-  const st = (s) => JSON.stringify(Object.entries(s || {}).sort());
+  const st = (s) => JSON.stringify(Object.entries(s || {}).filter(([id]) => !goesWithHair(entryOf(c, id))).sort());
   return { outfit: o.id, name: o.name, changed: !sameItems || st(c.worn.states) !== st(o.states) };
 }
 
@@ -374,11 +408,12 @@ function outfitBody(closet, items, states) {
 
 /**
  * Save what is worn as an outfit (§5.12): a new one named `name`, or over an existing one
- * (opts.over, its id: "update from what is worn"). Any app may. → { id }
+ * (opts.over, its id: "update from what is worn"). The clothes worn: what is worn with the hair is not part of it.
+ * Any app may. → { id }
  */
 export async function saveOutfit(bundle, name, opts = {}) {
   const closet = closetOf(bundle);
-  const body = outfitBody(closet, closet.worn.items, closet.worn.states);
+  const body = outfitBody(closet, outfitItems(closet, closet.worn.items), closet.worn.states);
   let id;
   if (opts.over != null) {
     const o = closet.outfits.find((x) => x.id === opts.over) || fail('no-outfit', `there is no outfit ${opts.over}`);
@@ -395,10 +430,14 @@ export async function saveOutfit(bundle, name, opts = {}) {
   return { id };
 }
 
-/** Make or change an outfit by listing its items and states directly (§5.12). Any app may. → { id } */
+/**
+ * Make or change an outfit by listing its items and states directly (§5.12). An item that goes with a hair is left
+ * out of it and named in `left`. Any app may. → { id, left: [ids] }
+ */
 export async function makeOutfit(bundle, { id = null, name, items, states = {} }, opts = {}) {
   const closet = closetOf(bundle);
-  const body = outfitBody(closet, items || [], states);
+  const given = items || [], held = outfitItems(closet, given);
+  const body = outfitBody(closet, held, states);
   if (id != null && closet.outfits.some((o) => o.id === id)) {
     const o = closet.outfits.find((x) => x.id === id);
     Object.assign(o, body);
@@ -409,7 +448,7 @@ export async function makeOutfit(bundle, { id = null, name, items, states = {} }
     closet.outfits.push({ id, name: String(name).trim(), ...body, thumbnail: null });
   }
   await commit(bundle, { closet });
-  return { id };
+  return { id, left: given.filter((x) => !held.includes(x)) };
 }
 
 /** Rename an outfit (§5.12). */
