@@ -15,6 +15,7 @@
 // cloth's own size, so a baked pattern is as fine on every sheet.
 
 import { sheets } from './sheets.js';
+import { hypot } from '../math.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -41,7 +42,7 @@ function knot(mesh, front, { at, z, top, bottom, tall, proud, skin, over = 0 }) 
   // its place in its rectangle by how far it is along the cloth, across its middle row and down its middle column: as
   // the knot is made, whatever the chest it stands on (so its picture is the same on every body)
   const made = rows.map(([dy, out, wide]) => KNOT_COLS.map((s) => [(s * wide) / 2, dy, (Math.abs(s) === 1 ? 0 : (s === 0 ? 1 : 0.86) * out) * (proud + 0.001 + over)]));
-  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const far = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   const across = [0], downs = [0];
   for (let c = 1; c < KNOT_COLS.length; c++) across.push(across[c - 1] + far(made[2][c], made[2][c - 1]));
   for (let r = 1; r < made.length; r++) downs.push(downs[r - 1] + far(made[r][2], made[r - 1][2]));

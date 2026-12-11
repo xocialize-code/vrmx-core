@@ -10,6 +10,8 @@
 // picture by path; `load(path)` returns it (see `pictureLoader`), or a picture may be given inline.
 
 // ---- colour, for the adjust layer ----------------------------------------------------------------------
+import { hypot } from '../math.js';
+
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const srgb = (l) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
 const fLab = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
@@ -155,7 +157,7 @@ export function flattenTarget(target, layers, opts = {}) {
         if (fill.type === 'solid') c = fill.color;
         else {
           const e = eyeAt(x);
-          const tt = fill.type === 'linear' ? (y + 0.5 - (e.cy - e.ry)) / (2 * e.ry) : Math.hypot((x + 0.5 - e.cx) / e.rx, (y + 0.5 - e.cy) / e.ry);
+          const tt = fill.type === 'linear' ? (y + 0.5 - (e.cy - e.ry)) / (2 * e.ry) : hypot((x + 0.5 - e.cx) / e.rx, (y + 0.5 - e.cy) / e.ry);
           c = lerpStops(fill.stops, tt < 0 ? 0 : tt > 1 ? 1 : tt);
         }
         sa = mask ? mask[k + 3] / 255 : 1; if (sa === 0) continue;

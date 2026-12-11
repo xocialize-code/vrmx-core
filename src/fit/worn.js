@@ -16,7 +16,7 @@
 // the measurer (FITTING.md §4) — the same body measureEdits measures, without writing a file.
 
 import { readAccessor, parseGlb } from '../glb.js';
-import { parents } from '../math.js';
+import { parents, hypot } from '../math.js';
 import { bodyRig, bodyShape, composeWorld, groundLift, soleSamples, bodyEdited, mul, scaleM, invert as invert4 } from '../edit/body.js';
 import { humanBones } from '../measure/bodyMeasure.js';
 import { readSkin, measuredContext, zoneOfBone, ZONE_INDEX, sOf, girthAt } from './body.js';
@@ -413,7 +413,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
       if (preN) {
         // the bake turns normals by M's inverse transpose; going back is Mᵀ
         const q = apply3(transpose3(M), [r.normals[i * 3], r.normals[i * 3 + 1], r.normals[i * 3 + 2]]);
-        const l = Math.hypot(q[0], q[1], q[2]) || 1;
+        const l = hypot(q[0], q[1], q[2]) || 1;
         preN[i * 3] = q[0] / l; preN[i * 3 + 1] = q[1] / l; preN[i * 3 + 2] = q[2] / l;
       }
       if (preT) r.targets.forEach((d, k) => {
@@ -849,7 +849,7 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
       pre[v] = x[0]; pre[v + 1] = x[1]; pre[v + 2] = x[2];
       if (preN) {
         const m = apply3(transpose3(M), [s * b.normal[i * 3], s * b.normal[i * 3 + 1], s * b.normal[i * 3 + 2]]);
-        const l = Math.hypot(m[0], m[1], m[2]) || 1;
+        const l = hypot(m[0], m[1], m[2]) || 1;
         preN[v] = m[0] / l; preN[v + 1] = m[1] / l; preN[v + 2] = m[2] / l;
       }
     }

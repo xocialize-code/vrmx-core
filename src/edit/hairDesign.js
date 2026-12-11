@@ -8,6 +8,8 @@
 // The design is part of the avatar edits (edits.json `hairDesign`), so a .vrmxa keeps it.
 
 // The strand's cross section, by name (EDITS.md §6), simplest first.
+import { hypot } from '../math.js';
+
 export const CROSS_SECTIONS = ['Flat', 'Diamond', 'Triangle', 'Bottomless Triangle'];
 
 export const HAIR_PARAMS = [
@@ -84,12 +86,12 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mulS = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const norm = (a) => { const l = hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /** Thin a raw stroke: drop points closer than `minGap` to the last kept one. */
 export function thinStroke(points, minGap = 0.002) {
   const out = [];
-  for (const p of points) if (!out.length || Math.hypot(...sub(p, out[out.length - 1])) >= minGap) out.push(p);
+  for (const p of points) if (!out.length || hypot(...sub(p, out[out.length - 1])) >= minGap) out.push(p);
   return out;
 }
 
@@ -108,7 +110,7 @@ export function smoothStroke(points, n) {
   }
   dense.push(points[points.length - 1]);
   const len = [0];
-  for (let i = 1; i < dense.length; i++) len.push(len[i - 1] + Math.hypot(...sub(dense[i], dense[i - 1])));
+  for (let i = 1; i < dense.length; i++) len.push(len[i - 1] + hypot(...sub(dense[i], dense[i - 1])));
   const total = len[len.length - 1] || 1;
   const out = [];
   let j = 1;

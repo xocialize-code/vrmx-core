@@ -13,7 +13,7 @@
 
 import { parseGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { concat, clone } from '../bytes.js';
-import { invert, parents, worldMatrix, transformPoint, IDENTITY } from '../math.js';
+import { invert, parents, worldMatrix, transformPoint, IDENTITY, hypot } from '../math.js';
 import { extractItemModel } from '../item-writer.js';
 import { ITEM_TYPES } from '../vocab.js';
 import { placeMatrix, cleanPlace, specRig, WIDE } from '../import/onSpec.js';
@@ -54,7 +54,7 @@ function plainPrims(json, bin) {
         for (let i = 0; i < nor.length; i += 3) {
           const v = [nor[i], nor[i + 1], nor[i + 2]];
           const x = r[0] * v[0] + r[1] * v[1] + r[2] * v[2], y = r[4] * v[0] + r[5] * v[1] + r[6] * v[2], z = r[8] * v[0] + r[9] * v[1] + r[10] * v[2];
-          const l = Math.hypot(x, y, z) || 1;
+          const l = hypot(x, y, z) || 1;
           N.set([x / l, y / l, z / l], i);
         }
       }
@@ -137,7 +137,7 @@ export function specLandmarks(spec) {
   const fb = b.faceBox;
   return {
     centre: [hips[0], 0, hips[2]], shoulder: shoulder[1] + 0.02, hips: hips[1] - 0.03, waist: spine ? spine[1] : hips[1] + 0.08, knee: knee[1],
-    ankle: feet[1] + 0.02, ground: 0, feetMid: feet, feetWidth: Math.hypot(...at('leftFoot').map((v, i) => v - at('rightFoot')[i])) + 0.12,
+    ankle: feet[1] + 0.02, ground: 0, feetMid: feet, feetWidth: hypot(...at('leftFoot').map((v, i) => v - at('rightFoot')[i])) + 0.12,
     neck: neck ? [neck[0], neck[1] - 0.04, neck[2] + 0.02] : null, headTop: Number.isFinite(fb.max[1]) ? fb.max[1] : at('head')[1] + 0.2,
     headWidth: Number.isFinite(fb.max[0]) ? fb.max[0] - fb.min[0] : 0.18, headCentre: Number.isFinite(fb.max[0]) ? fb.max.map((v, i) => (v + fb.min[i]) / 2) : at('head'),
     eyes: avg(at('leftEye'), at('rightEye')), faceFront: Number.isFinite(fb.max[2]) ? fb.max[2] : null,
@@ -269,7 +269,7 @@ export function bindToSpec(glb, spec, opts = {}) {
     for (let i = 0; i < p.pos.length; i += 3) p.pos.set(transformPoint(P, [p.pos[i], p.pos[i + 1], p.pos[i + 2]]), i);
     if (p.nor) for (let i = 0; i < p.nor.length; i += 3) {
       const v = [P[0] * p.nor[i] + P[4] * p.nor[i + 1] + P[8] * p.nor[i + 2], P[1] * p.nor[i] + P[5] * p.nor[i + 1] + P[9] * p.nor[i + 2], P[2] * p.nor[i] + P[6] * p.nor[i + 1] + P[10] * p.nor[i + 2]];
-      const l = Math.hypot(...v) || 1;
+      const l = hypot(...v) || 1;
       p.nor.set(v.map((x) => x / l), i);
     }
   }

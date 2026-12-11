@@ -22,6 +22,7 @@ import { paintBlush, overlayColour, hairStrandTexture } from '../pixels.js';
 import { HAIR_MARK } from '../merge.js';
 import { readAccessor } from '../../glb.js';
 import { fitPositions, turnVectors, adjustEdited } from '../../closet/fit.js';
+import { hypot } from '../../math.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
 const BODY_SKIN = /(^|_)Body_\d+_SKIN/i;
@@ -384,7 +385,7 @@ export function createLiveEdits(vrm, data) {
       for (const x of objs) {
         if ((x.parent?.name || '') !== nodeName || !x.shape?.offset) continue;
         const orig = followOrig.colliders.get(x) || { offset: x.shape.offset.toArray(), tail: x.shape.tail?.toArray?.() || null, radius: x.shape.radius };
-        if (Math.hypot(orig.offset[0] - off0[0], orig.offset[1] - off0[1], orig.offset[2] - off0[2]) < 1e-6) { obj = x; break; }
+        if (hypot(orig.offset[0] - off0[0], orig.offset[1] - off0[1], orig.offset[2] - off0[2]) < 1e-6) { obj = x; break; }
       }
       if (!obj) continue;
       if (!followOrig.colliders.has(obj)) followOrig.colliders.set(obj, { offset: obj.shape.offset.toArray(), tail: obj.shape.tail?.toArray?.() || null, radius: obj.shape.radius });
@@ -523,7 +524,7 @@ export function createLiveEdits(vrm, data) {
       const n = Math.round(paramOf(group, 'smooth'));
       const strands = group.strands.map((s) => {
         const restPts = smoothStroke(s.points, n);
-        const minR = restPts.map((p) => Math.min(radius, Math.hypot(p[0] - centre[0], p[1] - centre[1], p[2] - centre[2])) * 0.98);
+        const minR = restPts.map((p) => Math.min(radius, hypot(p[0] - centre[0], p[1] - centre[1], p[2] - centre[2])) * 0.98);
         return { rest: restPts, n, minR, x: null, px: null };
       });
       const px = hairStrandTexture({ texWidth: paramOf(group, 'texWidth'), highlight: paramOf(group, 'highlight'), offset: paramOf(group, 'offset') }, group.color);

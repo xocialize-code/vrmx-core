@@ -11,7 +11,7 @@
 // hand in the importer is refitted as if it hadn't been (`placeUnknown` in the result says so).
 
 import { parseGlb, buildGlb } from '../glb.js';
-import { invert, multiply, parents } from '../math.js';
+import { invert, multiply, parents, hypot } from '../math.js';
 import { readItem } from '../vrmxw.js';
 import { writeVec3, SPEC_FIT_SLOTS } from '../closet/fit.js';
 import { setOrigin, saveItem } from '../item/edit.js';
@@ -91,7 +91,7 @@ export async function refitFromSource(item, source, spec, { fileName = 'source.v
       const fwd = ws > 1e-6 ? B.map((x) => x / ws) : null;
       const nv = [g.normals[i * 3], g.normals[i * 3 + 1], g.normals[i * 3 + 2]];
       const q = fwd ? applyLin([fwd[0], fwd[4], fwd[8], 0, fwd[1], fwd[5], fwd[9], 0, fwd[2], fwd[6], fwd[10], 0, 0, 0, 0, 1], nv) : nv; // Bᵀ n
-      const l = Math.hypot(q[0], q[1], q[2]) || 1;
+      const l = hypot(q[0], q[1], q[2]) || 1;
       donorNrm.set([q[0] / l, q[1] / l, q[2] / l], i * 3);
     }
   }

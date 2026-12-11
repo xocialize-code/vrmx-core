@@ -23,6 +23,7 @@
 import { parseGlb, buildGlb, readAccessor, BinWriter } from '../glb.js';
 import { BONES, PARENT, presentParent, EXPRESSION_PRESETS } from './humanoid.js';
 import { qmul, qconj, qnorm, qslerp, qnear } from './quat.js';
+import { hypot } from '../math.js';
 
 export const DEFAULT_FPS = 30;
 const PRESETS = new Set(EXPRESSION_PRESETS);
@@ -47,7 +48,7 @@ function mmul(a, b) {
 const mpoint = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
 // the rotation part of a matrix as a quaternion (scale divided out)
 function mquat(m) {
-  const sx = Math.hypot(m[0], m[1], m[2]) || 1, sy = Math.hypot(m[4], m[5], m[6]) || 1, sz = Math.hypot(m[8], m[9], m[10]) || 1;
+  const sx = hypot(m[0], m[1], m[2]) || 1, sy = hypot(m[4], m[5], m[6]) || 1, sz = hypot(m[8], m[9], m[10]) || 1;
   const m11 = m[0] / sx, m12 = m[4] / sy, m13 = m[8] / sz, m21 = m[1] / sx, m22 = m[5] / sy, m23 = m[9] / sz, m31 = m[2] / sx, m32 = m[6] / sy, m33 = m[10] / sz;
   const tr = m11 + m22 + m33;
   let q;

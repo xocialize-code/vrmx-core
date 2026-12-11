@@ -19,6 +19,7 @@
 
 import { readAccessor } from '../glb.js';
 import { vroidMaterial, guessDonorParts } from './donorParts.js';
+import { hypot } from '../math.js';
 
 export const MEASURE_VERSION = 1;
 
@@ -69,7 +70,7 @@ const segmentOfBone = (b) => SEGMENT_OF[b] || (/^left.*(Thumb|Index|Middle|Ring|
 // ---- small vector helpers ----
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len = (a) => Math.hypot(a[0], a[1], a[2]);
+const len = (a) => hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -200,7 +201,7 @@ export function hull2(pts) {
   for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (upper.length >= 2 && cr(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
-const perimeter = (h) => h.reduce((s, q, i) => s + Math.hypot(h[(i + 1) % h.length][0] - q[0], h[(i + 1) % h.length][1] - q[1]), 0);
+const perimeter = (h) => h.reduce((s, q, i) => s + hypot(h[(i + 1) % h.length][0] - q[0], h[(i + 1) % h.length][1] - q[1]), 0);
 function centroid(h) {
   // area centroid of the polygon
   let A = 0, cx = 0, cy = 0;

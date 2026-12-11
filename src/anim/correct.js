@@ -35,6 +35,7 @@ import { poseAt, solePoints, makeRig } from './rig.js';
 import { track, contactSpans, treadmill, meanDeg, travel as travelOf, CONTACT } from './analyse.js';
 import { LEG, SIDES, FINGERS, BONES } from './humanoid.js';
 import { qmul, qconj, qnorm, qslerp, qrot, qbetween, qeuler, qyaw, qaxis, qnear, qid, sub, add, scale, len, cross, dot, smooth, rad } from './quat.js';
+import { hypot } from '../math.js';
 
 export const OPS = ['trim', 'speed', 'turn', 'loop', 'ground', 'pinFoot', 'lockFeet', 'travel', 'groundSpeed', 'offset', 'pose', 'thin', 'expression', 'gaze'];
 
@@ -113,13 +114,13 @@ function rangeWeight(f, a, b, ein, eout) {
 // log and exp of unit quaternions (rotation vectors), for blending angular motion
 function qlog(q) {
   const qq = q[3] < 0 ? q.map((v) => -v) : q;
-  const s = Math.hypot(qq[0], qq[1], qq[2]);
+  const s = hypot(qq[0], qq[1], qq[2]);
   if (s < 1e-9) return [qq[0] * 2, qq[1] * 2, qq[2] * 2];
   const a = 2 * Math.atan2(s, qq[3]);
   return [(qq[0] / s) * a, (qq[1] / s) * a, (qq[2] / s) * a];
 }
 function qexp(v) {
-  const a = Math.hypot(v[0], v[1], v[2]);
+  const a = hypot(v[0], v[1], v[2]);
   if (a < 1e-9) return qnorm([v[0] / 2, v[1] / 2, v[2] / 2, 1]);
   const s = Math.sin(a / 2) / a;
   return [v[0] * s, v[1] * s, v[2] * s, Math.cos(a / 2)];
@@ -434,7 +435,7 @@ const OPF = {
       out.hips[f * 3] += acc[0] / k;
       out.hips[f * 3 + 2] += acc[1] / k;
     }
-    const dist = Math.hypot(...acc);
+    const dist = hypot(...acc);
     const speed = clip.duration > 0 ? dist / clip.duration : 0;
     return { clip: out, details: { rootMotion: 'travel', speed: +(speed * (ctx.rig.scaleHeight / fig.scaleHeight)).toFixed(3) }, notes: [`travels ${(dist * 100).toFixed(0)} cm: ${speed.toFixed(2)} m/s`] };
   },

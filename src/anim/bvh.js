@@ -30,6 +30,8 @@
 // hip joints, twist bones) are folded into the next mapped bone because world rotations are used.
 
 // ------------------------------------------------------------------ math (quaternions are [x, y, z, w])
+import { hypot } from '../math.js';
+
 const qmul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
   a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -37,7 +39,7 @@ const qmul = (a, b) => [
   a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
 ];
 const qinv = (q) => [-q[0], -q[1], -q[2], q[3]];
-const qnorm = (q) => { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
+const qnorm = (q) => { const l = hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
 const qaxis = (x, y, z, deg) => { const h = (deg * Math.PI) / 360, s = Math.sin(h); return [x * s, y * s, z * s, Math.cos(h)]; };
 const qrot = (q, v) => {
   const [x, y, z, w] = q;
@@ -53,7 +55,7 @@ const qslerp = (a, b, t) => {
 };
 const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const vadd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const vlen = (a) => Math.hypot(a[0], a[1], a[2]);
+const vlen = (a) => hypot(a[0], a[1], a[2]);
 const vunit = (a) => { const l = vlen(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

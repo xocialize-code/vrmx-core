@@ -14,6 +14,7 @@
 // The amounts at ±1 are this library's own (estimated), as EDITS.md §4 lists them.
 
 import { readAccessor } from '../glb.js';
+import { hypot } from '../math.js';
 
 const S = (key, label) => ({ key, label, min: -1, max: 1 });
 export const BODY_PARTS = [
@@ -217,7 +218,7 @@ export function composeWorld(rig, sh, lift = 0) {
 
 const isWeight = (w) => w > 1e-6;
 // how far apart two matrices' places are
-const hypot3 = (a, b) => Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
+const hypot3 = (a, b) => hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
 
 /**
  * The skinning transform of each joint of a skin, shaped: world' · skin scale · inverse bind.
@@ -391,7 +392,7 @@ export function bakeBody(json, bin, edits, append) {
         const nn = new Float32Array(nr.length);
         for (let i = 0; i < count; i++) {
           const q = lb(nrmT, i, [nr[i * 3], nr[i * 3 + 1], nr[i * 3 + 2]]);
-          const l = Math.hypot(q[0], q[1], q[2]) || 1;
+          const l = hypot(q[0], q[1], q[2]) || 1;
           nn[i * 3] = q[0] / l; nn[i * 3 + 1] = q[1] / l; nn[i * 3 + 2] = q[2] / l;
         }
         r = writeFloats(json, bin, a.NORMAL, nn, append);
@@ -425,7 +426,7 @@ export function bakeBody(json, bin, edits, append) {
 
   // bones: keep each node's world rotation, take its shaped world position, scale 1
   const rot3 = (m) => { // the rotation part of a (scaled) matrix
-    const cols = [0, 4, 8].map((c) => { const l = Math.hypot(m[c], m[c + 1], m[c + 2]) || 1; return [m[c] / l, m[c + 1] / l, m[c + 2] / l]; });
+    const cols = [0, 4, 8].map((c) => { const l = hypot(m[c], m[c + 1], m[c + 2]) || 1; return [m[c] / l, m[c + 1] / l, m[c + 2] / l]; });
     return cols;
   };
   const restRot = rig.rest.map(rot3);
@@ -442,7 +443,7 @@ export function bakeBody(json, bin, edits, append) {
     N[i][12] = N[s][12]; N[i][13] = N[s][13]; N[i][14] = N[s][14];
   });
   // how much bigger each node's own frame became (for colliders, look-at)
-  const size = world.map((m, i) => [0, 4, 8].map((c) => Math.hypot(m[c], m[c + 1], m[c + 2]) / (Math.hypot(rig.rest[i][c], rig.rest[i][c + 1], rig.rest[i][c + 2]) || 1)));
+  const size = world.map((m, i) => [0, 4, 8].map((c) => hypot(m[c], m[c + 1], m[c + 2]) / (hypot(rig.rest[i][c], rig.rest[i][c + 1], rig.rest[i][c + 2]) || 1)));
   // a mesh that hangs under a bone without a skin (a pinned item, VRMXW §5.4: a hat, glasses, a tail) goes where the
   // shaped skeleton puts it, with its bone's size, as the live view shows it. The bones no longer scale, so the size
   // is written into the mesh's own place under its bone. (Until 2026-12-08 it kept its place as written: on a head

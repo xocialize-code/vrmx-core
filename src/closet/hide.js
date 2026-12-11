@@ -27,7 +27,7 @@
 import { parseGlb, buildGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { decodePng, encodePng } from '../edit/png.js';
 import { makeSurface, rayTriangle, nearest } from '../fit/geom.js';
-import { multiply, parents, localMatrix } from '../math.js';
+import { multiply, parents, localMatrix, hypot } from '../math.js';
 
 export const HIDE = Object.freeze({ out: 0.03, inward: 0.025, near: 0.02, margin: 0.015, gutter: 4, shared: 0.003 });
 const SKIN = /(^|_)(Face|Body)_\d+_SKIN/i;
@@ -290,7 +290,7 @@ function openEdges(garments, cell) {
     for (const { n, a, b } of edges.values()) {
       if (n !== 1) continue;
       const ax = g.pos[a * 3], ay = g.pos[a * 3 + 1], az = g.pos[a * 3 + 2], bx = g.pos[b * 3], by = g.pos[b * 3 + 1], bz = g.pos[b * 3 + 2];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay, bz - az) / 0.002));
+      const steps = Math.max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / 0.002));
       for (let s = 0; s <= steps; s++) pts.push(ax + (bx - ax) * s / steps, ay + (by - ay) * s / steps, az + (bz - az) * s / steps);
     }
   }
@@ -389,7 +389,7 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
   // → 0 not covered, else the garment's number + 1
   const coverAt = (x, y, z, nx, ny, nz) => {
     if (x < box[0][0] - out || x > box[1][0] + out || y < box[0][1] - out || y > box[1][1] + out || z < box[0][2] - out || z > box[1][2] + out) return 0;
-    const n = Math.hypot(nx, ny, nz) || 1;
+    const n = hypot(nx, ny, nz) || 1;
     o[0] = x; o[1] = y; o[2] = z; d[0] = nx / n; d[1] = ny / n; d[2] = nz / n;
     let tri = -1, px = 0, py = 0, pz = 0;
     const h = rayTriangle(surf, o, d, out);

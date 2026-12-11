@@ -6,6 +6,7 @@
 // an ear's inside and a fox tail's tip when a trim width is asked, the lenses of glasses that have them always.
 
 import { sheets } from './sheets.js';
+import { hypot } from '../math.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const DEG = Math.PI / 180;
@@ -21,7 +22,7 @@ function headOf(body) {
     let most = -1;
     for (let i = 0; i < H.length; i += 3) {
       if (Math.abs(H[i + 2] - z) > slab) continue;
-      const dx = H[i] - c[0], dy = H[i + 1] - c[1], r = Math.hypot(dx, dy);
+      const dx = H[i] - c[0], dy = H[i + 1] - c[1], r = hypot(dx, dy);
       if (r < 1e-6) continue;
       const along = dx * dir[0] + dy * dir[1];
       if (along / r > cone && along > most) most = along;

@@ -16,6 +16,8 @@
 // after, on the reshaped face, around landmarks moved the same way — so they fine-tune whatever head
 // was picked. All sizes and amounts here are this library's own (estimated).
 
+import { hypot } from '../math.js';
+
 export const HEAD_SHAPES = [
   { id: 'spec', label: 'Spec' },
   { id: 'egg', label: 'Egg (blank)' },
@@ -115,10 +117,10 @@ export function scanHead(lm, faceTris, bodyTris) {
     // only triangles around the head; each with its direction from the centre and angular size
     const m = [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3);
     const v = [m[0] - c[0], m[1] - c[1], m[2] - c[2]];
-    const r = Math.hypot(...v);
+    const r = hypot(...v);
     if (r > reach || r < 1e-6) continue;
     let ang = 0;
-    for (const p of t) ang = Math.max(ang, Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]));
+    for (const p of t) ang = Math.max(ang, hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]));
     tris.push({ t, dir: v.map((x) => x / r), cosMax: Math.cos(Math.min(Math.PI / 2, Math.asin(Math.min(1, ang / r)) + 0.01)) });
   }
   const R = new Float32Array(NLAT * NLON);
@@ -284,7 +286,7 @@ export function targetMap(head, face) {
       sx *= 1 - A.chinSlim * v.chinSlim * smooth((-lat - 25) / 30) * smooth((70 - Math.abs(lon)) / 30);
       // Forehead raises or lowers the upper front of the head
       sy *= 1 + A.forehead * v.forehead * windowAt(lat, lon, 40, 0, 25, 50, false);
-      r *= Math.hypot(u[0] * sx, u[1] * sy, u[2] * sz);
+      r *= hypot(u[0] * sx, u[1] * sy, u[2] * sz);
       r *= 1 + A.cheekbone * v.cheekbone * windowAt(lat, lon, -12, 62, 14, 22, true);
       r *= 1 + A.jawSize * v.jawSize * windowAt(lat, lon, -45, 52, 16, 26, true);
       r *= 1 + A.chinLength * v.chinLength * windowAt(lat, lon, -68, 0, 14, 22, false);
@@ -332,7 +334,7 @@ export function sampleMap(M, u) {
  */
 export function headWeight(head, x, y, z) {
   const { c, d, f } = head;
-  const r = Math.hypot(x - c[0], y - c[1], z - c[2]);
+  const r = hypot(x - c[0], y - c[1], z - c[2]);
   const gate = smooth((2.2 * d - r) / (0.4 * d));
   if (gate <= 0) return 0;
   const up = smooth((y - head.yNeck) / (0.35 * d));
@@ -346,7 +348,7 @@ export function movePoint(field, p, weight) {
   const { head, K } = field;
   const { c, f } = head;
   const v = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-  const r = Math.hypot(v[0], v[1], v[2]);
+  const r = hypot(v[0], v[1], v[2]);
   if (r < 1e-9) return p.slice();
   const w = weight ?? headWeight(head, p[0], p[1], p[2]);
   if (w <= 0) return p.slice();

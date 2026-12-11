@@ -15,7 +15,7 @@
 // Plain arrays, no three.js. Positions are worked in doubles and stored as Float32 only in the output.
 
 import { makeSurface, nearest, rayHit } from '../fit/geom.js';
-import { invert } from '../math.js';
+import { invert, hypot } from '../math.js';
 import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
@@ -233,7 +233,7 @@ const CUFF_FRAME = Object.freeze({ sleeve: 1 });
 // ---- a band round the neck, a limb or the waist ------------------------------------------------------------------
 
 const isRing = (fam, st) => fam === 'wrap' || (fam === 'neckwear' && st === 'choker');
-const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const apart = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const toward = (a, b) => { const l = apart(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l]; };
 // a joint on the left of the body, where the bands are measured (the other side is its mirror)
 const leftOf = (p) => (p ? [Math.abs(p[0]), p[1], p[2]] : null);
@@ -314,7 +314,7 @@ function squareToLimb(body, part, fam, st) {
   for (let i = 0; i < part.count; i++) {
     const k = 3 * i, u = line(P[k], P[k + 1], P[k + 2]);
     const d = N[k] * u[0] + N[k + 1] * u[1] + N[k + 2] * u[2];
-    const x = N[k] - d * u[0], y = N[k + 1] - d * u[1], z = N[k + 2] - d * u[2], l = Math.hypot(x, y, z);
+    const x = N[k] - d * u[0], y = N[k + 1] - d * u[1], z = N[k + 2] - d * u[2], l = hypot(x, y, z);
     if (l > 1e-3) { N[k] = x / l; N[k + 1] = y / l; N[k + 2] = z / l; }
   }
   return had;
@@ -476,13 +476,13 @@ function between(A, B, t) {
   const r = {};
   for (const k in A.r) r[k] = lerp(A.r[k], B.r[k], t);
   const n = [lerp(A.n[0], B.n[0], t), lerp(A.n[1], B.n[1], t), lerp(A.n[2], B.n[2], t)];
-  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  const l = hypot(n[0], n[1], n[2]) || 1;
   const q = { p: [lerp(A.p[0], B.p[0], t), lerp(A.p[1], B.p[1], t), lerp(A.p[2], B.p[2], t)], n: [n[0] / l, n[1] / l, n[2] / l], skin, r };
   // a vertex between two that lie on the same cut line lies on it too
   if (A.on && B.on) q.on = A.on & B.on;
   if (A.tp) {
     const m = [lerp(A.tn[0], B.tn[0], t), lerp(A.tn[1], B.tn[1], t), lerp(A.tn[2], B.tn[2], t)];
-    const k = Math.hypot(m[0], m[1], m[2]) || 1;
+    const k = hypot(m[0], m[1], m[2]) || 1;
     q.tp = [lerp(A.tp[0], B.tp[0], t), lerp(A.tp[1], B.tp[1], t), lerp(A.tp[2], B.tp[2], t)];
     q.tn = [m[0] / k, m[1] / k, m[2] / k];
   }
@@ -490,7 +490,7 @@ function between(A, B, t) {
     // a turned band's vertex: its place on Spec (s), the shell's cloth and its normal there (c, cn), how far it is
     // from the fold (e), and the shell's vertices it lies between (w: [[vertex, share]])
     const m = [lerp(A.cn[0], B.cn[0], t), lerp(A.cn[1], B.cn[1], t), lerp(A.cn[2], B.cn[2], t)];
-    const k = Math.hypot(m[0], m[1], m[2]) || 1;
+    const k = hypot(m[0], m[1], m[2]) || 1;
     q.s = [lerp(A.s[0], B.s[0], t), lerp(A.s[1], B.s[1], t), lerp(A.s[2], B.s[2], t)];
     q.c = [lerp(A.c[0], B.c[0], t), lerp(A.c[1], B.c[1], t), lerp(A.c[2], B.c[2], t)];
     q.cn = [m[0] / k, m[1] / k, m[2] / k];
@@ -923,7 +923,7 @@ function smoothFree(BV, BT, sh, passes) {
       for (let a = 0; a < 3; a++) { c[a] += P[k][a] * x; cn[a] += N[k][a] * x; s[a] += specP[k][a] * x; p[a] += V[k].p[a] * x; n[a] += V[k].n[a] * x; }
       e += Math.sqrt(from[k]) * x;
     }
-    const l = Math.hypot(cn[0], cn[1], cn[2]) || 1, m = Math.hypot(n[0], n[1], n[2]) || 1;
+    const l = hypot(cn[0], cn[1], cn[2]) || 1, m = hypot(n[0], n[1], n[2]) || 1;
     was.set(i, { w: q.w, c: q.c, cn: q.cn, s: q.s, e: q.e, p: q.p, n: q.n });
     q.w = [...w]; q.c = c; q.cn = [cn[0] / l, cn[1] / l, cn[2] / l]; q.s = s; q.e = Math.max(e, 0);
     q.p = p; q.n = [n[0] / m, n[1] / m, n[2] / m];
@@ -975,7 +975,7 @@ function turnBand(sh, band) {
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
     for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
   }
-  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  for (const n of N) { const l = hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   const mesh = {
     verts: V.map((q, i) => ({ p: q.p, n: q.n, skin: q.skin, r: q.r, s: specP[i], c: P[i], cn: N[i], e: Math.sqrt(from[i]), w: [[i, 1]] })),
     tris: T.map((t) => ({ v: t.v.slice(), uv: t.uv.slice() })),
@@ -984,7 +984,7 @@ function turnBand(sh, band) {
   if (band.radius) {
     // a round end: the width and the front line as one cut, with a rounded corner between them
     const r = band.radius;
-    cutAway(mesh, (q) => r - Math.hypot(Math.max(r - (band.width(q) - q.e), 0), Math.max(r - band.front(q), 0)), FAR);
+    cutAway(mesh, (q) => r - hypot(Math.max(r - (band.width(q) - q.e), 0), Math.max(r - band.front(q), 0)), FAR);
   } else cutAway(mesh, (q) => band.width(q) - q.e, FAR);
   if (band.cap) cutAway(mesh, band.cap, FAR);
   if (band.notch) cutAway(mesh, band.notch, NOTCH);
@@ -1008,7 +1008,7 @@ function calmed(N, beside, passes = CALM) {
     N = N.map((n, i) => {
       const m = [n[0], n[1], n[2]];
       for (const j of beside[i]) { m[0] += N[j][0]; m[1] += N[j][1]; m[2] += N[j][2]; }
-      const l = Math.hypot(m[0], m[1], m[2]) || 1;
+      const l = hypot(m[0], m[1], m[2]) || 1;
       return [m[0] / l, m[1] / l, m[2] / l];
     });
   }
@@ -1031,7 +1031,7 @@ function clothNormals(V, T, P) {
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
     for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
   }
-  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  for (const n of N) { const l = hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   return N;
 }
 
@@ -1117,14 +1117,14 @@ function turnLapels(sh, band) {
       const y0 = pts[0][0], y1 = pts[pts.length - 1][0], y = Math.min(Math.max(lap.gorgeY, y0), y1);
       const at = (h) => { let k = 1; while (k < pts.length - 1 && pts[k][0] < h) k++; const a = pts[k - 1], b = pts[k], t = clamp01((h - a[0]) / (b[0] - a[0] || 1)); return [lerp(a[1][0], b[1][0], t), lerp(a[1][1], b[1][1], t), lerp(a[1][2], b[1][2], t)]; };
       const G = at(y), lo = at(Math.max(y0, y - 0.025)), hi = at(Math.min(y1, y + 0.025));
-      const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], l = Math.hypot(d[0], d[1], d[2]) || 1;
+      const d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], l = hypot(d[0], d[1], d[2]) || 1;
       return { G, t: [d[0] / l, d[1] / l, d[2] / l] };
     });
     if (!frame[0] || !frame[1]) return null;
     // one frame for both sides, mirrored
     {
       const [l, r] = frame, G = [(r.G[0] - l.G[0]) / 2, (r.G[1] + l.G[1]) / 2, (r.G[2] + l.G[2]) / 2];
-      const t = [(r.t[0] - l.t[0]) / 2, (r.t[1] + l.t[1]) / 2, (r.t[2] + l.t[2]) / 2], n = Math.hypot(t[0], t[1], t[2]) || 1;
+      const t = [(r.t[0] - l.t[0]) / 2, (r.t[1] + l.t[1]) / 2, (r.t[2] + l.t[2]) / 2], n = hypot(t[0], t[1], t[2]) || 1;
       frame[1] = { G, t: [t[0] / n, t[1] / n, t[2] / n] };
       frame[0] = { G: [-G[0], G[1], G[2]], t: [-t[0] / n, t[1] / n, t[2] / n] };
     }
@@ -1147,7 +1147,7 @@ function turnLapels(sh, band) {
           const e1 = (e + 1) % 3, a = tri.v[e], b = tri.v[e1];
           if (a === x || b === x || !onSeam(a) || !onSeam(b)) continue;
           const A = verts[a].s, B = verts[b].s;
-          const ab = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), ax = Math.hypot(X[0] - A[0], X[1] - A[1], X[2] - A[2]), xb = Math.hypot(B[0] - X[0], B[1] - X[1], B[2] - X[2]);
+          const ab = hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), ax = hypot(X[0] - A[0], X[1] - A[1], X[2] - A[2]), xb = hypot(B[0] - X[0], B[1] - X[1], B[2] - X[2]);
           if (ax < 1e-7 || xb < 1e-7 || ax + xb - ab > 1e-7) continue;
           const t = ax / ab, uvX = [lerp(tri.uv[e][0], tri.uv[e1][0], t), lerp(tri.uv[e][1], tri.uv[e1][1], t)];
           const one = { v: tri.v.slice(), uv: tri.uv.slice() }, two = { v: tri.v.slice(), uv: tri.uv.slice() };
@@ -1205,7 +1205,7 @@ function reach(points, ys, cx, cz, nA, slab) {
     const x = points[i], y = points[i + 1], z = points[i + 2];
     for (let k = 0; k < ys.length; k++) {
       if (Math.abs(y - ys[k]) > slab) continue;
-      const dx = x - cx, dz = z - cz, r = Math.hypot(dx, dz);
+      const dx = x - cx, dz = z - cz, r = hypot(dx, dz);
       const a = Math.floor((((Math.atan2(dz, dx) / TAU) + 1) % 1) * nA) % nA;
       if (r > rings[k][a]) rings[k][a] = r;
     }
@@ -1286,7 +1286,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     const a = body.index[t], b = body.index[t + 1], c = body.index[t + 2];
     if (!low[a] || !low[b] || !low[c]) continue;
     const A = a * 3, B = b * 3, C = c * 3, P = body.pos;
-    const long = Math.max(Math.hypot(P[B] - P[A], P[B + 1] - P[A + 1], P[B + 2] - P[A + 2]), Math.hypot(P[C] - P[B], P[C + 1] - P[B + 1], P[C + 2] - P[B + 2]), Math.hypot(P[A] - P[C], P[A + 1] - P[C + 1], P[A + 2] - P[C + 2]));
+    const long = Math.max(hypot(P[B] - P[A], P[B + 1] - P[A + 1], P[B + 2] - P[A + 2]), hypot(P[C] - P[B], P[C + 1] - P[B + 1], P[C + 2] - P[B + 2]), hypot(P[A] - P[C], P[A + 1] - P[C + 1], P[A + 2] - P[C + 2]));
     const n = Math.min(12, Math.ceil(long / REACH_STEP));
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
       if ((i === 0 && j === 0) || (i === n && j === 0) || (i === 0 && j === n)) continue;
@@ -1463,7 +1463,7 @@ function hangStrip(body, v, L, sw, { depth: full, folds, kick, wave, from, to, i
       was[j] = lean;
       const d = i ? fell[j] : -HANG_TUCK;
       const q = underAt(u, d, e * u.nA);
-      const dx = q[0], dz = q[2] - u.cz, l = Math.hypot(dx, dz) || 1;
+      const dx = q[0], dz = q[2] - u.cz, l = hypot(dx, dz) || 1;
       const out = lean - inset * (stay || !i ? 1 : 0);
       const p = [q[0] + (dx / l) * out, q[1], q[2] + (dz / l) * out];
       row.push(p);
@@ -1477,7 +1477,7 @@ function hangStrip(body, v, L, sw, { depth: full, folds, kick, wave, from, to, i
   for (let j = 0; j <= nC; j++) {
     let far = 0;
     for (let i = rows + 1; i >= 0; i--) {
-      if (i <= rows) far += Math.hypot(grid[i + 1][j][0] - grid[i][j][0], grid[i + 1][j][1] - grid[i][j][1], grid[i + 1][j][2] - grid[i][j][2]);
+      if (i <= rows) far += hypot(grid[i + 1][j][0] - grid[i][j][0], grid[i + 1][j][1] - grid[i][j][1], grid[i + 1][j][2] - grid[i][j][2]);
       const q = verts[i * row + j];
       q.trim = Math.min(far, q.side);
       q.edges = edge ? { [edge]: far, ...(arc < 1 ? { [u.sides]: q.side } : {}) } : {};
@@ -1629,7 +1629,7 @@ function hoodOf(body, L, sh, s) {
       if (seen.has(i)) continue;
       seen.add(i);
       const dx = P[i][0] - cx, dz = P[i][2] - cz;
-      seam.push([Math.atan2(dx, -dz), Math.hypot(dx, dz), P[i][1], i]);
+      seam.push([Math.atan2(dx, -dz), hypot(dx, dz), P[i][1], i]);
     }
   }
   if (seam.length < 8) return null;
@@ -1721,8 +1721,8 @@ function hoodOf(body, L, sh, s) {
   for (let j = 0; j <= nC; j++) {
     // along the column from the rim's top, both ways: the rim is the hood's `neck` edge
     far[lipRow] = 0;
-    for (let i = lipRow + 1; i < rows; i++) far[i] = far[i - 1] + Math.hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i - 1) * (nC + 1) + j][c]));
-    for (let i = lipRow - 1; i >= 0; i--) far[i] = far[i + 1] + Math.hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i + 1) * (nC + 1) + j][c]));
+    for (let i = lipRow + 1; i < rows; i++) far[i] = far[i - 1] + hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i - 1) * (nC + 1) + j][c]));
+    for (let i = lipRow - 1; i >= 0; i--) far[i] = far[i + 1] + hypot(...[0, 1, 2].map((c) => pos[i * (nC + 1) + j][c] - pos[(i + 1) * (nC + 1) + j][c]));
     for (let i = 0; i < rows; i++) {
       const p = pos[i * (nC + 1) + j], h = nearest(cloth, p, 0.2, hit);
       const follow = h ? [0, 1, 2].map((c) => [flatT[h.tri * 3 + c], h.bary[c]]).filter((x) => x[1] > 1e-6) : [[seam[0][3], 1]];
@@ -1775,7 +1775,7 @@ function frillBand(body, v) {
     const phi = Math.atan2(dy, dx);
     if (phi < phi0 || phi > phi1) continue;
     const a = Math.min(nA - 1, Math.floor(((phi - phi0) / (phi1 - phi0)) * nA));
-    bins[a] = Math.max(bins[a], Math.hypot(dx, dy));
+    bins[a] = Math.max(bins[a], hypot(dx, dy));
   }
   const known = [...bins].filter((r) => r > 0);
   const fallback = known.length ? known.reduce((s, r) => s + r, 0) / known.length : 0.09;
@@ -1843,7 +1843,7 @@ function shellPart(body, sh, name) {
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
     for (const i of [a, b, c]) { N[i][0] += n[0]; N[i][1] += n[1]; N[i][2] += n[2]; }
   }
-  for (const n of N) { const l = Math.hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
+  for (const n of N) { const l = hypot(n[0], n[1], n[2]) || 1; n[0] /= l; n[1] /= l; n[2] /= l; }
   // The way the cloth faces at rest, as the bake reads it to lay a pattern (restClothNormal): from the positions as
   // they are kept (single precision), with + − × ÷ and a square root alone, so it is the same bits in every engine.
   // (Math.hypot differs in its last bit between V8 and JavaScriptCore: N above did on four of eight garments tried.)
@@ -1948,7 +1948,7 @@ function weldedNormals(pos, index) {
   }
   const n = new Array(pos.length).fill(0);
   for (let i = 0; i < pos.length; i += 3) {
-    const s = sums.get(key(i)) || [0, 1, 0], l = Math.hypot(s[0], s[1], s[2]) || 1;
+    const s = sums.get(key(i)) || [0, 1, 0], l = hypot(s[0], s[1], s[2]) || 1;
     n[i] = s[0] / l; n[i + 1] = s[1] / l; n[i + 2] = s[2] / l;
   }
   return n;
@@ -1966,7 +1966,7 @@ function smoothNormals(pos, index, joined = null) {
     const a = joined[k] * 3, b = joined[k + 1] * 3;
     for (let c = 0; c < 3; c++) n[a + c] = n[b + c] = n[a + c] + n[b + c];
   }
-  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+  for (let i = 0; i < n.length; i += 3) { const l = hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
   return Array.from(n);
 }
 
@@ -1979,7 +1979,7 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
       const [a, b, c] = [nrm[i], nrm[i + 1], nrm[i + 2]];
       const W = body.meshWorld; // the inverse's normal matrix is the world matrix's transpose
       const nx = W[0] * a + W[1] * b + W[2] * c, ny = W[4] * a + W[5] * b + W[6] * c, nz = W[8] * a + W[9] * b + W[10] * c;
-      const l = Math.hypot(nx, ny, nz) || 1;
+      const l = hypot(nx, ny, nz) || 1;
       nrm[i] = nx / l; nrm[i + 1] = ny / l; nrm[i + 2] = nz / l;
     }
   }
@@ -2193,14 +2193,14 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
         // a collar with lapels was lifted along normals evened out (turnLapels), and is again
         let M = N;
         if (grown.calm) {
-          const even = calmed(Array.from({ length: sh.V.length }, (_, k) => { const l = Math.hypot(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]) || 1; return [N[k * 3] / l, N[k * 3 + 1] / l, N[k * 3 + 2] / l]; }), besideOf(sh.V.length, sh.uses));
+          const even = calmed(Array.from({ length: sh.V.length }, (_, k) => { const l = hypot(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]) || 1; return [N[k * 3] / l, N[k * 3 + 1] / l, N[k * 3 + 2] / l]; }), besideOf(sh.V.length, sh.uses));
           M = new Float64Array(sh.V.length * 3);
           for (let k = 0; k < even.length; k++) { M[k * 3] = even[k][0]; M[k * 3 + 1] = even[k][1]; M[k * 3 + 2] = even[k][2]; }
         }
         for (let i = 0; i < part.count; i++) {
           q[0] = q[1] = q[2] = n[0] = n[1] = n[2] = 0;
           for (const [k, share] of grown.follow[from[i]]) for (let c = 0; c < 3; c++) { q[c] += S[first[k] * 3 + c] * share; n[c] += M[k * 3 + c] * share; }
-          const l = grown.lift[from[i]] / (Math.hypot(n[0], n[1], n[2]) || 1);
+          const l = grown.lift[from[i]] / (hypot(n[0], n[1], n[2]) || 1);
           for (let c = 0; c < 3; c++) P[i * 3 + c] = q[c] + n[c] * l;
         }
         // and its own normals, from where it now lies
@@ -2208,7 +2208,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
         for (let i = 0; i < from.length; i++) if (own[from[i]] < 0) own[from[i]] = i;
         const BN = windingNormals(grown.V.length, grown.T, P, own);
         for (let i = 0; i < part.count; i++) {
-          const k = from[i] * 3, l = Math.hypot(BN[k], BN[k + 1], BN[k + 2]);
+          const k = from[i] * 3, l = hypot(BN[k], BN[k + 1], BN[k + 2]);
           if (l) for (let c = 0; c < 3; c++) part.normal[i * 3 + c] = BN[k + c] / l;
         }
       }

@@ -19,6 +19,7 @@
 
 import { readAccessor } from '../glb.js';
 import { HEAD_TUNES, HEAD_DEFAULT, headShapeOf, scanHead, headField, moveHead, movePoint } from './headShape.js';
+import { hypot } from '../math.js';
 
 export const FACE_PARTS = [
   {
@@ -287,7 +288,7 @@ export function faceLandmarks(json, bin, parts = null) {
     };
     eyeL = eyePos(eyeNodes[0]); eyeR = eyePos(eyeNodes[1]);
   }
-  const d = Math.hypot(eyeL[0] - eyeR[0], eyeL[1] - eyeR[1], eyeL[2] - eyeR[2]);
+  const d = hypot(eyeL[0] - eyeR[0], eyeL[1] - eyeR[1], eyeL[2] - eyeR[2]);
   if (!(d > 1e-4)) return null;
   const mid = [(eyeL[0] + eyeR[0]) / 2, (eyeL[1] + eyeR[1]) / 2, (eyeL[2] + eyeR[2]) / 2];
 
@@ -312,7 +313,7 @@ export function faceLandmarks(json, bin, parts = null) {
     // blush ellipse in texture space: the UV spread of the skin within 0.35 d of the cheek point
     let ru = 0, rv = 0;
     for (const v of verts) {
-      if (Math.hypot(v[0] - c[0], v[1] - c[1], v[2] - c[2]) > 0.35 * d) continue;
+      if (hypot(v[0] - c[0], v[1] - c[1], v[2] - c[2]) > 0.35 * d) continue;
       ru = Math.max(ru, Math.abs(v[3] - c[3]));
       rv = Math.max(rv, Math.abs(v[4] - c[4]));
     }
@@ -355,7 +356,7 @@ const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3
 // smooth weight inside an ellipsoid around c, with its own reach up and down (1 at c, 0 at the edge)
 const ellipse = (x, y, z, c, rx, up, down, rz) => {
   const dy = y - c[1];
-  return smooth(1 - Math.hypot((x - c[0]) / rx, dy / (dy >= 0 ? up : down), (z - c[2]) / rz));
+  return smooth(1 - hypot((x - c[0]) / rx, dy / (dy >= 0 ? up : down), (z - c[2]) / rz));
 };
 
 /**

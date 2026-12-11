@@ -1,6 +1,8 @@
 // Small quaternion and vector arithmetic for the animation module: plain arrays [x, y, z, w] and
 // [x, y, z], so clips can be checked and corrected in Node with no three.js. Right-handed, Y up.
 
+import { hypot } from '../math.js';
+
 export const qid = () => [0, 0, 0, 1];
 export const qmul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
@@ -10,7 +12,7 @@ export const qmul = (a, b) => [
 ];
 export const qconj = (q) => [-q[0], -q[1], -q[2], q[3]];
 export function qnorm(q) {
-  const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  const l = hypot(q[0], q[1], q[2], q[3]) || 1;
   return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
 }
 export const qdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
@@ -29,7 +31,7 @@ export function qslerp(a, b, t) {
   return qnorm([a[0] * k0 + bx * k1, a[1] * k0 + by * k1, a[2] * k0 + bz * k1, a[3] * k0 + bw * k1]);
 }
 export function qaxis(axis, angle) {
-  const l = Math.hypot(...axis) || 1, s = Math.sin(angle / 2);
+  const l = hypot(...axis) || 1, s = Math.sin(angle / 2);
   return [(axis[0] / l) * s, (axis[1] / l) * s, (axis[2] / l) * s, Math.cos(angle / 2)];
 }
 export const qyaw = (angle) => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
@@ -49,12 +51,12 @@ export function qrot(q, v) {
 }
 /** The shortest rotation taking direction a onto direction b. */
 export function qbetween(a, b) {
-  const la = Math.hypot(...a) || 1, lb = Math.hypot(...b) || 1;
+  const la = hypot(...a) || 1, lb = hypot(...b) || 1;
   const u = a.map((v) => v / la), w = b.map((v) => v / lb);
   const d = dot(u, w);
   if (d < -0.999999) {
     let ax = cross([1, 0, 0], u);
-    if (Math.hypot(...ax) < 1e-6) ax = cross([0, 1, 0], u);
+    if (hypot(...ax) < 1e-6) ax = cross([0, 1, 0], u);
     return qaxis(ax, Math.PI);
   }
   const c = cross(u, w);
@@ -68,7 +70,7 @@ export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const len = (a) => Math.hypot(a[0], a[1], a[2]);
+export const len = (a) => hypot(a[0], a[1], a[2]);
 export const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 export const deg = (r) => (r * 180) / Math.PI;
 export const rad = (d) => (d * Math.PI) / 180;

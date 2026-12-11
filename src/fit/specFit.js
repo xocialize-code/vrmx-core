@@ -31,6 +31,7 @@
 
 import { SUB, sOf, hAt, radiusAt, girthAt, centreAt, estimatedAt, anchorS } from './body.js';
 import { nearest, rayHit, rayTriangle, weldGroups, groupNeighbours, boundaryGroups, makeSurface, vertexNormals } from './geom.js';
+import { hypot } from '../math.js';
 
 export const C_MIN = 0.003;          // FITTING.md §5.4: cloth stays at least 3 mm outside the skin
 export const SEARCH = 0.015;         // how far from the skin the source distances are looked for (metres)
@@ -61,7 +62,7 @@ function coordOn(seg, p, floorS) {
   const a = d[0] * fr.u[0] + d[1] * fr.u[1] + d[2] * fr.u[2] - c[0];
   const b = d[0] * fr.v[0] + d[1] * fr.v[1] + d[2] * fr.v[2] - c[1];
   const axial = d[0] * fr.n[0] + d[1] * fr.n[1] + d[2] * fr.n[2];
-  const r = Math.hypot(a, b);
+  const r = hypot(a, b);
   const th = Math.atan2(b, a);
   const e = r - radiusAt(seg, s, th, floorS);
   return { s, th, e, ax: axial, h };
@@ -384,7 +385,7 @@ export function moveGarment(coords, src, tgt, garment, opts = {}) {
     normals = new Float32Array(n * 3);
     for (let i = 0; i < n * 3; i += 3) {
       const x = garment.normals[i] + after[i] - before[i], y = garment.normals[i + 1] + after[i + 1] - before[i + 1], z = garment.normals[i + 2] + after[i + 2] - before[i + 2];
-      const l = Math.hypot(x, y, z);
+      const l = hypot(x, y, z);
       if (l < 1e-6) { normals[i] = garment.normals[i]; normals[i + 1] = garment.normals[i + 1]; normals[i + 2] = garment.normals[i + 2]; continue; }
       normals[i] = x / l; normals[i + 1] = y / l; normals[i + 2] = z / l;
     }

@@ -18,7 +18,7 @@
 // garments over them take the `relaxed` rule (§5.2, §5.4).
 
 import { readAccessor } from '../glb.js';
-import { invert, parents } from '../math.js';
+import { invert, parents, hypot } from '../math.js';
 import { section, PROFILE_N, MIN_COVERAGE, measureBody, humanBones } from '../measure/bodyMeasure.js';
 import { vroidMaterial, guessDonorParts, partSets } from '../measure/donorParts.js';
 import { vertexNormals, makeSurface } from './geom.js';
@@ -119,7 +119,7 @@ const ARM = ['upperArm', 'elbow', 'forearm', 'wrist'];
 
 const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len3 = (a) => Math.hypot(a[0], a[1], a[2]);
+const len3 = (a) => hypot(a[0], a[1], a[2]);
 const norm3 = (a) => { const l = len3(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

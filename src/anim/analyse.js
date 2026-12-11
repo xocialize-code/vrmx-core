@@ -10,6 +10,7 @@
 
 import { poseAt, solePoints, facingOf } from './rig.js';
 import { SIDES } from './humanoid.js';
+import { hypot } from '../math.js';
 
 export const CONTACT = 0.01;
 
@@ -66,7 +67,7 @@ export function contactSpans(T, ground = 0, { minFrames = 3 } = {}) {
       if (from < 0) { from = f; start = ft.pts; }
       const p = ft.pts[ft.low].at;
       if (ft.low !== pt) { slide += far; far = 0; anchor = p; pt = ft.low; }
-      far = Math.max(far, Math.hypot(p[0] - anchor[0], p[2] - anchor[2]));
+      far = Math.max(far, hypot(p[0] - anchor[0], p[2] - anchor[2]));
     }
     if (from >= 0) close(T.frames - 1);
   }
@@ -83,8 +84,8 @@ export function treadmill(spans, meanFacing = 0) {
   if (sp.length < 2) return { moving: false, speed: 0, direction: 0, coherence: 0 };
   const mv = [0, 0];
   let ms = 0;
-  for (const s of sp) { mv[0] += s.velocity[0] / sp.length; mv[1] += s.velocity[1] / sp.length; ms += Math.hypot(...s.velocity) / sp.length; }
-  const speed = Math.hypot(...mv), coherence = ms ? speed / ms : 0;
+  for (const s of sp) { mv[0] += s.velocity[0] / sp.length; mv[1] += s.velocity[1] / sp.length; ms += hypot(...s.velocity) / sp.length; }
+  const speed = hypot(...mv), coherence = ms ? speed / ms : 0;
   // the feet move backwards under a character going forwards: its way is the opposite of the feet's
   const heading = (Math.atan2(-mv[0], -mv[1]) * 180) / Math.PI;
   let direction = heading - meanFacing;
@@ -109,8 +110,8 @@ const jointMax = (a, b, fn) => { let m = 0; for (let j = 0; j < a.length; j++) m
 export function seam(T) {
   const P = posePoints(T), n = P.length;
   if (n < 4) return { gap: 0, roughness: 0, wrap: 0, p95: 0 };
-  const gap = jointMax(P[0], P[n - 1], (j) => Math.hypot(P[0][j][0] - P[n - 1][j][0], P[0][j][1] - P[n - 1][j][1], P[0][j][2] - P[n - 1][j][2]));
-  const d2 = (a, b, c) => jointMax(a, b, (j) => Math.hypot(a[j][0] - 2 * b[j][0] + c[j][0], a[j][1] - 2 * b[j][1] + c[j][1], a[j][2] - 2 * b[j][2] + c[j][2]));
+  const gap = jointMax(P[0], P[n - 1], (j) => hypot(P[0][j][0] - P[n - 1][j][0], P[0][j][1] - P[n - 1][j][1], P[0][j][2] - P[n - 1][j][2]));
+  const d2 = (a, b, c) => jointMax(a, b, (j) => hypot(a[j][0] - 2 * b[j][0] + c[j][0], a[j][1] - 2 * b[j][1] + c[j][1], a[j][2] - 2 * b[j][2] + c[j][2]));
   const inside = [];
   for (let f = 1; f < n - 1; f++) inside.push(d2(P[f + 1], P[f], P[f - 1]));
   inside.sort((a, b) => a - b);
@@ -123,8 +124,8 @@ export function seam(T) {
 export function travel(T) {
   const a = T.hips[0], b = T.hips[T.frames - 1];
   let far = 0;
-  for (const h of T.hips) far = Math.max(far, Math.hypot(h[0] - a[0], h[2] - a[2]));
-  return { net: Math.hypot(b[0] - a[0], b[2] - a[2]), far, vector: [b[0] - a[0], b[2] - a[2]] };
+  for (const h of T.hips) far = Math.max(far, hypot(h[0] - a[0], h[2] - a[2]));
+  return { net: hypot(b[0] - a[0], b[2] - a[2]), far, vector: [b[0] - a[0], b[2] - a[2]] };
 }
 
 /** Mean of angles in degrees (by their unit vectors). */

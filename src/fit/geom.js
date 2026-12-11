@@ -3,6 +3,7 @@
 // typed arrays, no three.js: the browser and Node run the same arithmetic.
 
 /** Vertex normals of a triangle mesh (area-weighted face normals, normalised). → Float32Array */
+import { hypot } from '../math.js';
 export function vertexNormals(verts, tris) {
   const n = new Float32Array(verts.length);
   for (let t = 0; t < tris.length; t += 3) {
@@ -13,7 +14,7 @@ export function vertexNormals(verts, tris) {
     for (const i of [a, b, c]) { n[i] += nx; n[i + 1] += ny; n[i + 2] += nz; }
   }
   for (let i = 0; i < n.length; i += 3) {
-    const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1;
+    const l = hypot(n[i], n[i + 1], n[i + 2]) || 1;
     n[i] /= l; n[i + 1] /= l; n[i + 2] /= l;
   }
   return n;
@@ -156,7 +157,7 @@ export function nearest(surface, p, radius = 0.015, out = null) {
   let n0 = b0 * normals[a] + b1 * normals[b] + b2 * normals[cc];
   let n1 = b0 * normals[a + 1] + b1 * normals[b + 1] + b2 * normals[cc + 1];
   let n2 = b0 * normals[a + 2] + b1 * normals[b + 2] + b2 * normals[cc + 2];
-  const l = Math.hypot(n0, n1, n2) || 1;
+  const l = hypot(n0, n1, n2) || 1;
   n0 /= l; n1 /= l; n2 /= l;
   const dist = Math.sqrt(best);
   const sign = (p[0] - q0) * n0 + (p[1] - q1) * n1 + (p[2] - q2) * n2 >= 0 ? 1 : -1;

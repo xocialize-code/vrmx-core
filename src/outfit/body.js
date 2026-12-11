@@ -7,7 +7,7 @@
 // sample of it.
 
 import { parseGlb, readAccessor } from '../glb.js';
-import { parents, worldMatrix } from '../math.js';
+import { parents, worldMatrix, hypot } from '../math.js';
 import { humanBones } from '../measure/meshRead.js';
 
 /** The body regions a vertex's weight is split into. */
@@ -126,7 +126,7 @@ export function outfitBody(vrm) {
     for (const i of [index[t], index[t + 1], index[t + 2]]) { const q = weldOf[i] * 3; weldNormal[q] += nx; weldNormal[q + 1] += ny; weldNormal[q + 2] += nz; }
   }
   for (let i = 0; i < weldCount; i++) {
-    const l = Math.hypot(weldNormal[i * 3], weldNormal[i * 3 + 1], weldNormal[i * 3 + 2]) || 1;
+    const l = hypot(weldNormal[i * 3], weldNormal[i * 3 + 1], weldNormal[i * 3 + 2]) || 1;
     weldNormal[i * 3] /= l; weldNormal[i * 3 + 1] /= l; weldNormal[i * 3 + 2] /= l;
   }
 
@@ -181,7 +181,7 @@ export function shapedOutfitBody(base, { Kof, joints }) {
     for (const i of [index[t], index[t + 1], index[t + 2]]) { const q = base.weldOf[i] * 3; weldNormal[q] += nx; weldNormal[q + 1] += ny; weldNormal[q + 2] += nz; }
   }
   for (let i = 0; i < base.weldCount; i++) {
-    const l = Math.hypot(weldNormal[i * 3], weldNormal[i * 3 + 1], weldNormal[i * 3 + 2]) || 1;
+    const l = hypot(weldNormal[i * 3], weldNormal[i * 3 + 1], weldNormal[i * 3 + 2]) || 1;
     weldNormal[i * 3] /= l; weldNormal[i * 3 + 1] /= l; weldNormal[i * 3 + 2] /= l;
   }
   // the head's points moved as the head joint moves (hats only read them)

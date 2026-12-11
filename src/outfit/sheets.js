@@ -2,6 +2,8 @@
 // one picture at the cloth's own size. What comes back is what build.js lathePart takes:
 // { verts: [{ p, uv, skin, trim, edges? }], tris, weld? }.
 
+import { hypot } from '../math.js';
+
 const GAP = 0.004; // between the sheets' rectangles on the picture (metres)
 
 /**
@@ -53,16 +55,16 @@ export function sheets({ named = true, weld = false } = {}) {
      */
     tube(path, radius, { around = 8, side = [1, 0, 0], skin, trim = null, closed = false, squash = [1, 1] } = {}) {
       const n = path.length, along = [0];
-      for (let k = 1; k < n; k++) along.push(along[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1], path[k][2] - path[k - 1][2]));
+      for (let k = 1; k < n; k++) along.push(along[k - 1] + hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1], path[k][2] - path[k - 1][2]));
       const total = along[n - 1] || 1, rOf = typeof radius === 'function' ? radius : () => radius;
       let widest = 0;
       const points = path.map((c, k) => {
         const a = path[closed ? (k - 1 + n - 1) % (n - 1) : Math.max(0, k - 1)], b = path[closed ? (k + 1) % (n - 1) : Math.min(n - 1, k + 1)];
         let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const tl = Math.hypot(...t) || 1; t = t.map((q) => q / tl);
+        const tl = hypot(...t) || 1; t = t.map((q) => q / tl);
         const dot = side[0] * t[0] + side[1] * t[1] + side[2] * t[2];
         let n1 = [side[0] - dot * t[0], side[1] - dot * t[1], side[2] - dot * t[2]];
-        const l1 = Math.hypot(...n1) || 1; n1 = n1.map((q) => q / l1);
+        const l1 = hypot(...n1) || 1; n1 = n1.map((q) => q / l1);
         const n2 = [t[1] * n1[2] - t[2] * n1[1], t[2] * n1[0] - t[0] * n1[2], t[0] * n1[1] - t[1] * n1[0]];
         const s = along[k] / total, r = Math.max(0, rOf(s)), tr = trim ? trim(s) : 1;
         const sk = typeof skin === 'function' ? skin(k) : skin;

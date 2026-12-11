@@ -20,7 +20,7 @@
 // the importer's place (move, turn, size) and the closet's fine-tuning cover small cases.
 
 import { parseGlb, buildGlb, readAccessor } from '../glb.js';
-import { invert, localMatrix, multiply, parents, worldMatrix, transformPoint, IDENTITY } from '../math.js';
+import { invert, localMatrix, multiply, parents, worldMatrix, transformPoint, IDENTITY, hypot } from '../math.js';
 import { decompose } from '../closet/fit.js';
 import { humanoidOf } from '../item-writer.js';
 
@@ -147,7 +147,7 @@ function writeFloats(json, bin, ai, data) {
 }
 
 const lin = (m, v) => [m[0] * v[0] + m[4] * v[1] + m[8] * v[2], m[1] * v[0] + m[5] * v[1] + m[9] * v[2], m[2] * v[0] + m[6] * v[1] + m[10] * v[2]];
-const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const norm = (v) => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 function setLocal(node, m) {
   const d = decompose(m);
@@ -179,7 +179,7 @@ function skinVertices(json, bin, meshIndex, jointMats) {
     for (let i = 0; i < pos.length / 3; i++) {
       const v = transformPoint(mats[i], [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
       out.set(v, i * 3);
-      travel = Math.max(travel, Math.hypot(v[0] - pos[i * 3], v[1] - pos[i * 3 + 1], v[2] - pos[i * 3 + 2]));
+      travel = Math.max(travel, hypot(v[0] - pos[i * 3], v[1] - pos[i * 3 + 1], v[2] - pos[i * 3 + 2]));
     }
     writeFloats(json, bin, p.attributes.POSITION, out);
     for (const name of ['NORMAL', 'TANGENT']) {
@@ -232,7 +232,7 @@ export function moveOntoSpec(model, humanBones, spec, { head = null } = {}) {
   const H = head && head.k > 0.75 && head.k < 1.33 ? multiply(localMatrix({ translation: head.to }), multiply(localMatrix({ scale: [head.k, head.k, head.k] }), localMatrix({ translation: head.from.map((v) => -v) }))) : null;
   const unscaled = (m) => {
     const o = m.slice();
-    for (const c of [0, 4, 8]) { const l = Math.hypot(o[c], o[c + 1], o[c + 2]) || 1; o[c] /= l; o[c + 1] /= l; o[c + 2] /= l; }
+    for (const c of [0, 4, 8]) { const l = hypot(o[c], o[c + 1], o[c + 2]) || 1; o[c] /= l; o[c + 1] /= l; o[c + 2] /= l; }
     return o;
   };
   for (const n of order) {
@@ -240,7 +240,7 @@ export function moveOntoSpec(model, humanBones, spec, { head = null } = {}) {
       const bone = boneOf.get(n);
       newW[n] = spec.bind.get(bone).slice();
       geo[n] = bone === 'head' && H ? multiply(H, oldW[n]) : newW[n];
-      moves[bone] = Math.round(Math.hypot(newW[n][12] - oldW[n][12], newW[n][13] - oldW[n][13], newW[n][14] - oldW[n][14]) * 1e5) / 1e5;
+      moves[bone] = Math.round(hypot(newW[n][12] - oldW[n][12], newW[n][13] - oldW[n][13], newW[n][14] - oldW[n][14]) * 1e5) / 1e5;
     } else {
       const a = nearestMapped(n);
       geo[n] = a === null ? oldW[n].slice() : multiply(geo[a], multiply(invert(oldW[a]) || IDENTITY, oldW[n]));

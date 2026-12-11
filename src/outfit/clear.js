@@ -18,6 +18,7 @@
 // part grown from the skin is pushed the way it was grown (the skin's normal each vertex came from), blended into
 // its own normal over that distance and evened out with its neighbours.
 import { makeSurface, nearest } from '../fit/geom.js';
+import { hypot } from '../math.js';
 
 const SEARCH = 0.06; // how far from an outer vertex inner cloth is looked for (metres)
 const SKIN_SEARCH = 0.05; // how far the nearest skin point is looked for, for which way is out; farther cloth goes by the bones
@@ -191,7 +192,7 @@ function recomputeNormals(part, smooth) {
   }
   const out = new Float32Array(pos.length);
   for (let i = 0; i < part.count; i++) {
-    const k = i * 3, v = smooth[i] * 3, l = Math.hypot(n[v], n[v + 1], n[v + 2]);
+    const k = i * 3, v = smooth[i] * 3, l = hypot(n[v], n[v + 1], n[v + 2]);
     if (!l) { out[k] = old[k]; out[k + 1] = old[k + 1]; out[k + 2] = old[k + 2]; continue; }
     const s = (side[find(smooth[i])] < 0 ? -1 : 1) / l;
     out[k] = n[v] * s; out[k + 1] = n[v + 1] * s; out[k + 2] = n[v + 2] * s;
@@ -218,7 +219,7 @@ function pastEdge(surface, open, hit, p) {
     const a = surface.tris[t + k] * 3, b = surface.tris[t + (k + 1) % 3] * 3;
     const ex = V[b] - V[a], ey = V[b + 1] - V[a + 1], ez = V[b + 2] - V[a + 2], l2 = ex * ex + ey * ey + ez * ez || 1;
     const u = Math.min(1, Math.max(0, ((q[0] - V[a]) * ex + (q[1] - V[a + 1]) * ey + (q[2] - V[a + 2]) * ez) / l2));
-    on = Math.hypot(q[0] - V[a] - u * ex, q[1] - V[a + 1] - u * ey, q[2] - V[a + 2] - u * ez) < 3e-4;
+    on = hypot(q[0] - V[a] - u * ex, q[1] - V[a + 1] - u * ey, q[2] - V[a + 2] - u * ez) < 3e-4;
   }
   if (!on) return false;
   const ox = p[0] - q[0], oy = p[1] - q[1], oz = p[2] - q[2], d = ox * hit.n[0] + oy * hit.n[1] + oz * hit.n[2];
@@ -239,7 +240,7 @@ function fromOpenEdge(part, place, near, reach) {
   while (front.length) {
     const next = new Set();
     for (const i of front) for (const j of near[i]) {
-      const l = d[i] + Math.hypot(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1], P[j * 3 + 2] - P[i * 3 + 2]);
+      const l = d[i] + hypot(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1], P[j * 3 + 2] - P[i * 3 + 2]);
       if (l < d[j] && l < reach) { d[j] = l; next.add(j); }
     }
     front = [...next];
@@ -257,8 +258,8 @@ function turnEdges(part, n, place, near, space) {
     zone.push(i);
     const k = i * 3, t = dist[i] / EDGE_REACH, w = t * t * (3 - 2 * t);
     space.back(R[k], R[k + 1], R[k + 2], o);
-    const r = Math.hypot(o[0], o[1], o[2]) || 1;
-    const x = o[0] / r + (n[k] - o[0] / r) * w, y = o[1] / r + (n[k + 1] - o[1] / r) * w, z = o[2] / r + (n[k + 2] - o[2] / r) * w, l = Math.hypot(x, y, z);
+    const r = hypot(o[0], o[1], o[2]) || 1;
+    const x = o[0] / r + (n[k] - o[0] / r) * w, y = o[1] / r + (n[k + 1] - o[1] / r) * w, z = o[2] / r + (n[k + 2] - o[2] / r) * w, l = hypot(x, y, z);
     if (l > 1e-6) { n[k] = x / l; n[k + 1] = y / l; n[k + 2] = z / l; }
   }
   const next = new Float32Array(zone.length * 3);
@@ -266,7 +267,7 @@ function turnEdges(part, n, place, near, space) {
     zone.forEach((i, q) => {
       let x = n[i * 3], y = n[i * 3 + 1], z = n[i * 3 + 2];
       for (const j of near[i]) { x += n[j * 3]; y += n[j * 3 + 1]; z += n[j * 3 + 2]; }
-      const l = Math.hypot(x, y, z);
+      const l = hypot(x, y, z);
       if (l > 1e-6) { next[q * 3] = x / l; next[q * 3 + 1] = y / l; next[q * 3 + 2] = z / l; } else { next[q * 3] = n[i * 3]; next[q * 3 + 1] = n[i * 3 + 1]; next[q * 3 + 2] = n[i * 3 + 2]; }
     });
     zone.forEach((i, q) => { n[i * 3] = next[q * 3]; n[i * 3 + 1] = next[q * 3 + 1]; n[i * 3 + 2] = next[q * 3 + 2]; });
@@ -310,7 +311,7 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false 
       if (count[place[i]] < 2) continue;
       if (f === j) {
         // (normals that cancel leave the first vertex's)
-        const l = Math.hypot(sum[j], sum[j + 1], sum[j + 2]);
+        const l = hypot(sum[j], sum[j + 1], sum[j + 2]);
         if (l > 1e-6) { n[j] = sum[j] / l; n[j + 1] = sum[j + 1] / l; n[j + 2] = sum[j + 2] / l; }
       } else { n[j] = n[f]; n[j + 1] = n[f + 1]; n[j + 2] = n[f + 2]; }
     }

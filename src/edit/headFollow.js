@@ -24,7 +24,7 @@
 // by body edits or another model's head needs the scan in the head bone's frame (not done here).
 
 import { readAccessor } from '../glb.js';
-import { parents, worldMatrix, invert, multiply, localMatrix, transformPoint } from '../math.js';
+import { parents, worldMatrix, invert, multiply, localMatrix, transformPoint, hypot } from '../math.js';
 import { HAIR_MARK } from './merge.js';
 import { movePoint, scanHead } from './headShape.js';
 
@@ -63,8 +63,8 @@ export function pieceParts(json, mark = 'piece') {
 // 14 directions: the axes and the cube's corners
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
   ...[-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z].map((v) => v / Math.sqrt(3)))))];
-const axisScale = (m) => (Math.hypot(m[0], m[1], m[2]) + Math.hypot(m[4], m[5], m[6]) + Math.hypot(m[8], m[9], m[10])) / 3;
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const axisScale = (m) => (hypot(m[0], m[1], m[2]) + hypot(m[4], m[5], m[6]) + hypot(m[8], m[9], m[10])) / 3;
+const dist = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /**
  * What following the head moves, for a field (headField's, or measuredHeadField's). null when there is nothing to

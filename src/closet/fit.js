@@ -34,7 +34,7 @@
 // correction (the body bake moves the feet).
 
 import { parseGlb, readAccessor } from '../glb.js';
-import { invert, worldMatrix, parents } from '../math.js';
+import { invert, worldMatrix, parents, hypot } from '../math.js';
 import { clone, isPlainObject } from '../bytes.js';
 import { showToNodes } from '../show.js';
 
@@ -142,7 +142,7 @@ export function turnVectors(vectors, adjust, basis = null, { unit = true, scale 
   for (let i = 0; i < vectors.length; i += 3) {
     const x = vectors[i], y = vectors[i + 1], z = vectors[i + 2];
     let a = r[0] * x + r[3] * y + r[6] * z, b = r[1] * x + r[4] * y + r[7] * z, c = r[2] * x + r[5] * y + r[8] * z;
-    if (unit) { const l = Math.hypot(a, b, c) || 1; a /= l; b /= l; c /= l; }
+    if (unit) { const l = hypot(a, b, c) || 1; a /= l; b /= l; c /= l; }
     out[i] = a * scale; out[i + 1] = b * scale; out[i + 2] = c * scale;
   }
   return out;
@@ -179,7 +179,7 @@ const KEYS_TRS = ['translation', 'rotation', 'scale', 'matrix'];
 
 /** A column-major 4×4 without shear → { translation, rotation (x, y, z, w), scale }. */
 export function decompose(m) {
-  const sx = Math.hypot(m[0], m[1], m[2]) || 1, sy = Math.hypot(m[4], m[5], m[6]) || 1, sz = Math.hypot(m[8], m[9], m[10]) || 1;
+  const sx = hypot(m[0], m[1], m[2]) || 1, sy = hypot(m[4], m[5], m[6]) || 1, sz = hypot(m[8], m[9], m[10]) || 1;
   const r = [m[0] / sx, m[1] / sx, m[2] / sx, m[4] / sy, m[5] / sy, m[6] / sy, m[8] / sz, m[9] / sz, m[10] / sz];
   // rotation matrix (column-major r) → quaternion
   const [m00, m10, m20, m01, m11, m21, m02, m12, m22] = r;
@@ -189,7 +189,7 @@ export function decompose(m) {
   else if (m00 > m11 && m00 > m22) { const s = Math.sqrt(1 + m00 - m11 - m22) * 2; q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
   else if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]; }
   else { const s = Math.sqrt(1 + m22 - m00 - m11) * 2; q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]; }
-  const l = Math.hypot(...q) || 1;
+  const l = hypot(...q) || 1;
   const t = (v) => Math.round(v * 1e7) / 1e7;
   return { translation: [m[12], m[13], m[14]].map(t), rotation: q.map((v) => t(v / l)), scale: [sx, sy, sz].map(t) };
 }

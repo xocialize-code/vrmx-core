@@ -8,7 +8,7 @@
 // written and the blush added as a primitive of the face mesh (§3.7; VRMXA §6.4, D45). Nothing here is DOM-bound: it runs in a browser and in Node alike.
 
 import { parseGlb, buildGlb, readAccessor, bufferViewBytes } from '../glb.js';
-import { invert, worldMatrix, transformPoint, parents } from '../math.js';
+import { invert, worldMatrix, transformPoint, parents, hypot } from '../math.js';
 import { readEdits, editsChangeLook } from './document.js';
 import { bakeBody, bodyEdited } from './body.js';
 import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, applyPatches, irisDiffers, appendView } from './face.js';
@@ -48,7 +48,7 @@ export function headFrame(json, bin) {
   if (!Number.isFinite(min[0])) return null;
   const inv = invert(world);
   const mid = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-  const sx = Math.hypot(world[0], world[1], world[2]) || 1;
+  const sx = hypot(world[0], world[1], world[2]) || 1;
   return { head, world, centre: transformPoint(inv, mid), radius: Math.max(max[0] - min[0], max[2] - min[2]) / 2 / sx };
 }
 
@@ -105,7 +105,7 @@ export function bakeHairDesign(json, bin, design, frame = headFrame(json, bin)) 
       pos.set(p, i * 3);
       const q = [m.normals[i * 3], m.normals[i * 3 + 1], m.normals[i * 3 + 2]];
       const d = [W[0] * q[0] + W[4] * q[1] + W[8] * q[2], W[1] * q[0] + W[5] * q[1] + W[9] * q[2], W[2] * q[0] + W[6] * q[1] + W[10] * q[2]];
-      const l = Math.hypot(...d) || 1;
+      const l = hypot(...d) || 1;
       nrm.set([d[0] / l, d[1] / l, d[2] / l], i * 3);
     }
     const attributes = {

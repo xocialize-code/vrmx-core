@@ -4,6 +4,8 @@
 // pixels (PRD REF-10). The formulas below are the ones EDITS.md states, written out.
 
 /** Overlay of one channel (base a, blend b, both 0 … 1), as W3C Compositing and Blending Level 1 defines it. */
+import { hypot } from '../math.js';
+
 export const overlay = (a, b) => (a < 0.5 ? 2 * a * b : 1 - 2 * (1 - a) * (1 - b));
 
 /** The blush's own layer is a neutral grey (EDITS.md §3.7), so its colour is overlay(0.5, colour). */
@@ -42,7 +44,7 @@ export function paintBlush(img, cheeks, colour, strength) {
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         // the pixel's centre, in units of the ellipse
-        const t = Math.hypot((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry);
+        const t = hypot((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry);
         const a = blushAlpha(t, s);
         if (a <= 0) continue;
         const i = (y * w + x) * 4;

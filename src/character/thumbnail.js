@@ -9,7 +9,7 @@
 // close to the stage's picture, not the same pixels. 2×2 samples a pixel.
 
 import { parseGlb, readAccessor } from '../glb.js';
-import { multiply, parents, worldMatrix } from '../math.js';
+import { multiply, parents, worldMatrix, hypot } from '../math.js';
 import { decodePng, encodePng, isPng } from '../edit/png.js';
 
 /** The stage's "bust" framing (app/src/stage/framing.js FRAMINGS.bust, STAGE_FOV). */
@@ -28,7 +28,7 @@ function accessor(json, bin, ai) {
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const norm = (a) => { const l = hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** The head bone's node and which way the model faces, for VRM 1.0 (+Z) and 0.x (−Z). */

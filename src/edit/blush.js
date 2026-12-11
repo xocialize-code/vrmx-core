@@ -8,6 +8,7 @@ import { appendView, blushOn, SHAPES } from './face.js';
 import { encodePng } from './png.js';
 import { blushRgb, blushAlpha, BLUSH_SPREAD } from './pixels.js';
 import { STATES, STATE_TABLE, STATE_BLUSH_COLOUR } from '../states/index.js';
+import { hypot } from '../math.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
 /** The blush texture's size: the blush is soft, so 256 texels are enough (the spike: two pixels off by two levels). */
@@ -47,7 +48,7 @@ function blushTexture(cheeks, colour, size = BLUSH_TEXELS) {
     const rx = Math.max(1, c.ru * BLUSH_SPREAD * size), ry = Math.max(1, c.rv * BLUSH_SPREAD * size);
     for (let y = Math.max(0, Math.floor(cy - ry)); y <= Math.min(size - 1, Math.ceil(cy + ry)); y++)
       for (let x = Math.max(0, Math.floor(cx - rx)); x <= Math.min(size - 1, Math.ceil(cx + rx)); x++) {
-        const t = Math.hypot((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry);
+        const t = hypot((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry);
         if (t < 1) {
           const i = (y * size + x) * 4 + 3;
           data[i] = Math.max(data[i], Math.round(blushAlpha(t, 1) * 255));

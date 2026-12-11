@@ -14,6 +14,7 @@ import { donorRig } from './onSpec.js';
 import { girthRatios } from '../fit/specFit.js';
 import { FITS, WARNS, FAILS } from '../fit/verdict.js';
 import { T_POSE_TOLERANCE } from '../measure/bodyMeasure.js';
+import { hypot } from '../math.js';
 
 /** The types that are garments: what Spec-fit brings onto Spec (VRMXW §6, §7). */
 export const GARMENT_TYPES = new Set(['top', 'pants', 'skirt', 'dress', 'coat']);
@@ -32,7 +33,7 @@ export function armAngles(json) {
     const a = rig.at(upper), b = rig.at(lower);
     if (!a || !b) return null;
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const len = Math.hypot(...d);
+    const len = hypot(...d);
     return len > 0 ? (Math.acos(Math.min(1, Math.abs(d[0]) / len)) * 180) / Math.PI : null;
   };
   return { left: angle('leftUpperArm', 'leftLowerArm'), right: angle('rightUpperArm', 'rightLowerArm') };

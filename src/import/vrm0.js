@@ -11,6 +11,7 @@
 
 import { buildGlb, checkAccessor, parseGlb } from '../glb.js';
 import { clone } from '../bytes.js';
+import { hypot } from '../math.js';
 
 const FLIP = [-1, 1, -1, 1]; // R = diag(−1, 1, −1): the turn, per row and column of a 4×4
 
@@ -174,7 +175,7 @@ const migrateVec3 = (v) => [-(Number(v?.x) || 0), Number(v?.y) || 0, Number(v?.z
 // 1.0 has no implicit 7 cm end joint: add it as a node so the last real joint can swing
 function addTail(nodes, last) {
   const t = nodes[last].translation || [0, 0, 0];
-  const len = Math.hypot(t[0], t[1], t[2]) || 1;
+  const len = hypot(t[0], t[1], t[2]) || 1;
   const s = 0.07 / len;
   nodes.push({ name: `${nodes[last].name || 'joint'}_end`, translation: [t[0] * s, t[1] * s, t[2] * s] });
   (nodes[last].children ||= []).push(nodes.length - 1);
