@@ -10,7 +10,7 @@ import { Validator } from '@cfworker/json-schema';
 import {
   FIELDS, fieldsOf, RECIPE_SCHEMA, newRecipe, checkRecipe, outfitBody, makeGarment, buildOutfit, swingOf, outfitItem, outfitItems,
   recipeOfItem, rebuildFromDocument,
-  SWING, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, tailRows, tailSkin, buildValues, itemTypeOf,
+  SWING, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, tailRows, tailSkin, buildValues, itemTypeOf, skirtWeights,
 } from '../src/outfit/index.js';
 import { tailLine, TAIL_CLEAR } from '../src/outfit/pins.js';
 import { parseGlb, readAccessor } from '../src/index.js';
@@ -116,18 +116,19 @@ test('a skirt with swing: twelve chains on roots that follow both legs, three bo
   let hem = Infinity; for (let i = 1; i < p.position.length; i += 3) hem = Math.min(hem, p.position[i]);
   const rootY = rig.bones[rig.springs[0].joints[0]].at[1];
   for (const sp of rig.springs) { assert.ok(Math.abs(rig.bones[sp.joints[0]].at[1] - Jt.leftUpperLeg[1]) < 0.02); assert.ok(Math.abs(rig.bones[sp.joints.at(-1)].at[1] - hem) < 1e-6); }
-  // weights: the cloth is the still skirt's, vertex for vertex; the hips keep the weight they had and the chains
-  // have the legs'; no leg bone is left under the roots; no more than three bones a vertex there
+  // weights: the cloth is the still skirt's, vertex for vertex; the hips keep the weight the lathe gives them and the
+  // chains have the legs'; no leg bone is left under the roots; no more than three bones a vertex there. (The still
+  // skirt's own weights are no longer the lathe's where its cloth lies close to the skin: ./outfit-slit.test.mjs)
   assert.deepEqual(p.position, ps.position);
   const hipsOf = (q, i) => { let w = 0; for (let k = 0; k < 4; k++) if (q.joints[i * 4 + k] === hips) w += q.weights[i * 4 + k]; return w; };
+  let top = -Infinity; for (let i = 1; i < p.position.length; i += 3) top = Math.max(top, p.position[i]);
+  const latheHips = (i) => skirtWeights(body(), { kneeY: -Infinity }, top, p.position[i * 3 + 1], 0).find(([j]) => j === hips)[1];
   let above = 0, below = 0, nb = 0;
   for (let i = 0; i < p.count; i++) {
     let sum = 0, own = 0, used = 0;
     for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; sum += w; if (w > 0) used++; if (p.joints[i * 4 + k] >= J) { own += w; assert.ok(p.joints[i * 4 + k] < J + rig.bones.length); assert.ok(!rig.bones[p.joints[i * 4 + k] - J].follow || !w, 'a node that follows a leg carries no cloth'); } }
     assert.ok(Math.abs(sum - 1) < 1e-5);
-    // (but where the still skirt has five bones and keeps four, at its hem just past the knee: there its hips' weight
-    // was raised to make one again, by 0.0005 at most on this skirt, and the swinging skirt keeps the lathe's own)
-    assert.ok(Math.abs(hipsOf(p, i) - hipsOf(ps, i)) < 0.001, `the hips keep their weight: ${hipsOf(p, i)} for ${hipsOf(ps, i)}`);
+    assert.ok(Math.abs(hipsOf(p, i) - latheHips(i)) < 1e-5, `the hips keep the lathe's weight: ${hipsOf(p, i)} for ${latheHips(i)}`);
     if (p.position[i * 3 + 1] > rootY + 0.02) above = Math.max(above, own);
     else if (p.position[i * 3 + 1] < rootY - 0.02) { assert.ok(Math.abs(own + hipsOf(p, i) - 1) < 1e-5, 'under the roots: the hips and the chains'); assert.ok(used <= 3); below += own; nb++; }
   }

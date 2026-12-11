@@ -13,6 +13,8 @@ export const HOODS = Object.freeze(['none', 'down']);
 /** Which arms or legs a band goes round. */
 export const SIDES = Object.freeze(['both', 'left', 'right']);
 export const LENSES = Object.freeze(['none', 'solid']);
+/** Where a skirt can be slit up from its hem (./build.js sweepSkirt cuts it): behind, at the wearer's left or right, or at both sides. */
+export const SLITS = Object.freeze(['none', 'back', 'left', 'right', 'sides']);
 /** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
 export const COLLARS = Object.freeze(['none', 'stand', 'flat', 'round']);
 export const CUFFS = Object.freeze(['none', 'band', 'turned']);
@@ -48,6 +50,8 @@ export const FIELDS = Object.freeze({
   tails: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how long the two tails under a bow\'s knot are (3 to 14 cm); 0 is none' },
   lens: { type: 'enum', values: LENSES, default: 'none', optional: true, means: 'what is in the rims of a pair of glasses: nothing, or a solid lens in the trim colour (dark in our presets; not see-through)' },
   swing: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how freely a skirt\'s cloth swings. Above 0 the cloth below the hips hangs from chains of the item\'s own bones, which follow the legs and are moved by springs: low, the cloth stays with the body; high, its hem trails behind a turn and swings back. Any value above 0 gives the item those bones, and the number only says how soft their springs are. Cloth that lies close on the legs is held stiff at any value. 0 is a cloth carried by the legs alone, with no bones of its own. A tail (a cat\'s, a fox\'s): above 0 it bends along one chain of its own bones, rooted on the hips, and is then written as a worn accessory skinned to that chain; 0 is the rigid tail pinned to the hips' },
+  slit: { type: 'enum', values: SLITS, default: 'none', optional: true, means: 'a slit cut up from a skirt\'s hem: behind, at the wearer\'s left or right, or at both sides. It is a narrow opening, a few centimetres wide at the hem, and each of its edges moves with the cloth on its own side. A skirt with pleats, with cloth that swings, or with a frill or a petticoat takes none' },
+  slitSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how far up a slit goes: from the hem (0) to 6 cm under the hips\' joint (1)' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
@@ -88,7 +92,7 @@ export const FAMILIES = Object.freeze({
   skirt: {
     label: 'Skirt',
     style: 'basic',
-    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat', 'swing']) },
+    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat', 'swing', 'slit', 'slitSize']) },
   },
   legs: {
     label: 'Legs',

@@ -34,6 +34,11 @@ import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail
  * 4 (2026-12-09): within 5 cm of its open edge a shell is pushed out over what is worn under it the way it was
  * grown from the skin, not along its own normal, which leans over the edge: a hem goes out and no longer down, and
  * an open front's two edges no longer cross (./clear.js turnEdges).
+ * (2026-12-11, still 4: no cloth is in another place, so an item made before is still what its recipe builds, and
+ * built again it has the new weights.) A skirt's and a dress's cloth, with nothing swinging, takes the skin's
+ * weights where it lies close to the legs, and in front of the legs the hips keep no more of it than a thigh raised
+ * level leaves room for (sweepSkirt; a robe's skirt and an apron's panel are as they were). A skirt takes a slit, a
+ * value recipes made before do not hold.
  */
 export const OUTFIT_BUILDER_VERSION = 4;
 
@@ -1249,6 +1254,69 @@ export function skirtWeights(body, L, topY, y, side) {
   return all.filter((s) => s[0] !== undefined);
 }
 
+// ---- cloth that lies close to the skin follows it ---------------------------------------------------------------
+//
+// The lathe's weights hang a skirt from the hips: every ring keeps a quarter on them, splits the legs' share by where
+// it is round the axis, and gives the lower legs half at most. Cloth that stands well off the legs can move so; cloth
+// that lies on a leg cannot, for the leg leaves it behind (a raised thigh comes up through it, a calf goes out of its
+// back). Two rules mend that, and where neither bites the lathe's weights are kept to the bit:
+//
+//  1. A ring that is tight (its closest cloth is near the skin for its depth below the hips' joint) takes the weights
+//     of the skin nearest each of its vertices, as a shell does. Only the hips and the four leg bones carry it (the
+//     trunk's share goes to the hips, a foot's to its lower leg).
+//  2. In front of the legs the hips keep no more of the cloth than a thigh raised level leaves room for, however
+//     loose the ring: a seated thigh otherwise comes up through the cloth that hangs in front of the hip's crease.
+//
+// What the two change is then made smooth over the cloth's grid. The cloth's places are not changed, only its weights,
+// and a cloth that swings (./swing.js) keeps the lathe's.
+const FOLLOW = Object.freeze({
+  tight: [0.2, 0.35], // a ring's least standoff over (its depth below the joint + `depth0`): tight below, loose above
+  depth0: 0.08,
+  web: 0.03, // in front, each side's skin is asked from this far off the middle, and the two joined over it
+  smooth: 2, // passes of a 1-2-1 blur, round the ring and down the rings
+});
+const sidesOf = new WeakMap();
+// the skin that is not arm or hand, as a surface for each side of the body (a triangle across the middle is in both),
+// and which of the five each skin joint's weight goes to
+function sideSurfaces(body) {
+  let s = sidesOf.get(body);
+  if (s) return s;
+  const R = BODY_REGIONS.length, ARM = BODY_REGIONS.indexOf('arm'), HAND = BODY_REGIONS.indexOf('hand');
+  const legs = (i) => body.regionW[i * R + ARM] + body.regionW[i * R + HAND] < 0.3;
+  const left = [], right = [], P = body.pos, I = body.index;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    if (!legs(a) || !legs(b) || !legs(c)) continue;
+    if (Math.max(P[a * 3], P[b * 3], P[c * 3]) >= 0) left.push(a, b, c);
+    if (Math.min(P[a * 3], P[b * 3], P[c * 3]) <= 0) right.push(a, b, c);
+  }
+  // 0 the hips, 1 and 2 the left and right upper legs, 3 and 4 the lower
+  const SLOT = { leftUpperLeg: 1, rightUpperLeg: 2, leftLowerLeg: 3, leftFoot: 3, leftToes: 3, rightLowerLeg: 4, rightFoot: 4, rightToes: 4 };
+  const slot = body.skinJoints.map((_, j) => SLOT[body.boneHuman[j]] ?? 0);
+  s = { left: makeSurface(P, Int32Array.from(left), { cell: 0.02 }), right: makeSurface(P, Int32Array.from(right), { cell: 0.02 }), slot };
+  sidesOf.set(body, s);
+  return s;
+}
+// the skin's weights at the point of one side's skin nearest to p, as the five; → its distance, or Infinity
+function sideWeights(body, surface, slot, p, radius, out) {
+  const h = nearest(surface, p, radius);
+  out.fill(0);
+  if (!h) return Infinity;
+  let sum = 0;
+  for (let k = 0; k < 3; k++) for (const [j, x] of body.skin[surface.tris[h.tri * 3 + k]]) { out[slot[j]] += x * h.bary[k]; sum += x * h.bary[k]; }
+  if (sum > 0) for (let i = 0; i < 5; i++) out[i] /= sum;
+  return Math.abs(h.d);
+}
+
+// ---- a slit -------------------------------------------------------------------------------------------------------
+//
+// A slit is an opening cut up from the hem: one column of the sweep's faces left out from the slit's top down, and
+// the two columns of vertices beside it drawn together at its top and apart toward the hem, so it is a narrow V. Its
+// two edges are vertices of their own, so each moves with the cloth on its own side.
+const SLIT_HALF = 1; // how far each edge stands from the slit's middle at the hem, in columns
+/** Where a skirt's slits are, as parts of a turn from the wearer's left through the front. */
+export const SLIT_AT = Object.freeze({ back: [0.75], left: [0], right: [0.5], sides: [0, 0.5] });
+
 // `hang`: how far below the hem something will hang from it (a frill, a petticoat; metres, 0 for nothing): the sweep is
 // then carried on that far under the hem, as rings of its own that the skirt does not use, and given back as `under`
 // (hangStrip builds on it).
@@ -1256,7 +1324,7 @@ export function skirtWeights(body, L, topY, y, side) {
 // back as `swing`, on roots that follow the legs as the lathe's weights do; at 0 it is weighted to the hips and the
 // legs, as it always was. The chains are planned on the body the garment is cut on (`cut`: its rings' top and hem
 // there, its hips' joint and its knees), so a garment has the same bones on every body it is built on.
-function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0, swing = 0, name = 'skirt', cut = null }) {
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0, swing = 0, name = 'skirt', cut = null, slit = null }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
   // Its columns: 64 round the sweep. With pleats, all the way round, every pleat has the same number of columns, a
   // multiple of four (4, 8, 12 …: the one that brings the whole nearest 64, so 48 to 96 for 6 to 24 pleats), so
@@ -1268,6 +1336,27 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
   pleats = whole ? Math.max(0, Math.round(pleats) || 0) : 0;
   const per = pleats > 0 ? Math.max(4, Math.round(64 / pleats / 4) * 4) : 0;
   const nR = 30, nA = per ? pleats * per : 64;
+  // slits (`slit`: { at: [parts of a turn], topY }): only in a sweep all the way round with no pleats and nothing
+  // swinging, and only when they are two rings tall or more. The sweep is then turned a column and a half, so that
+  // a slit's middle falls between two columns and the seam's column is no slit's edge (the seam's two columns are
+  // one place: with a slit beside it one of them would be left with no face, and an item drops such vertices).
+  // `cuts` are the columns on the near side of each slit, `cutTop` the ring their tops are on.
+  let cuts = null, cutTop = nR;
+  if (slit?.at?.length && whole && !pleats && !(swing > 0)) {
+    const k0 = Math.round((topY - Math.min(topY, slit.topY)) / (topY - hemY) * (nR - 1));
+    if (k0 <= nR - 3) { cutTop = Math.max(1, k0); cuts = slit.at.map((f) => (((Math.round(f * nA) + 1) % nA) + nA) % nA); from = -1.5 / nA; to = from + 1; }
+  }
+  // how far a slit's edge at ring k stands from its middle, in columns; and a slit's middle, as a part of a turn
+  const slitHalf = (k) => SLIT_HALF * ease(0, 1, (k - cutTop) / (nR - 1 - cutTop));
+  const slitMid = (c) => from + (c + 0.5) / nA;
+  const binAt = (f) => ((Math.floor(f * nA) % nA) + nA) % nA;
+  // which slit's edge vertex (k, a) is, and on which side of it: [the slit's column, -1 or 1], or null
+  const edgeOf = (k, a) => {
+    if (!cuts || k < cutTop || k >= nR) return null;
+    const m = ((a % nA) + nA) % nA;
+    for (const c of cuts) { if (m === c) return [c, -1]; if (m === (c + 1) % nA) return [c, 1]; }
+    return null;
+  };
   const waves = whole ? nA / 4 : 44;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
   const cz = L.hipsZ;
@@ -1321,11 +1410,22 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     rings.push(ring);
   }
   // the cloth's distance from the axis on ring k at angle step a, pleats and ruffle and all, with its angle
+  // the ring's size at a part of a turn: the size of the column it is in; in a sweep turned for a slit, whose
+  // columns fall between the plain sweep's, the size between the two columns beside it, so that the cloth is the
+  // plain skirt's surface still (and a slit's two edges are one place at its top)
+  const ringAt = (k, f) => {
+    if (!cuts) return rings[k][binAt(f)];
+    const u = f * nA, b0 = Math.floor(u);
+    return lerp(rings[k][((b0 % nA) + nA) % nA], rings[k][(((b0 + 1) % nA) + nA) % nA], u - b0);
+  };
   const radius = (k, a) => {
     const drop = topY - ys[k];
-    const f = from + (to - from) * (a / nA);
+    let f = from + (to - from) * (a / nA);
+    const e = edgeOf(k, a);
+    // a slit's edge: off its column, to where the V puts it
+    if (e) f = slitMid(e[0]) + e[1] * slitHalf(k) / nA;
     const th = f * TAU;
-    let r = rings[k][Math.floor(f * nA) % nA] + margin;
+    let r = ringAt(k, f) + margin;
     if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
     if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * waves)) * ease(0.06, 0, ys[k] - hemY);
     return [r, th, f];
@@ -1348,7 +1448,142 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
   const stepOf = (f) => ((f - from) / (to - from)) * nA;
   // the cloth's weights at ring k, angle step a: the lathe's, and with chains the legs' share of them given to the
   // chains (./swing.js)
-  let skinOf = (k, a) => skirtWeights(body, L, topY, ys[k], Math.cos(radius(k, a)[1]));
+  const lathe = (k, a) => skirtWeights(body, L, topY, ys[k], Math.cos(radius(k, a)[1]));
+  let skinOf = lathe;
+  // … and, with nothing swinging, the skin's own where the cloth lies close to it (above)
+  // (a whole sweep only: a robe's skirt and an apron's panel keep the lathe's weights. On a part sweep a few rings at
+  // the calf count as close to the legs under rings that hang free, and seated that band left a step in the hem)
+  let follows = false;
+  if (!(swing > 0) && whole) {
+    const J = body.boneIndexOfHuman, five = [J.hips, J.leftUpperLeg, J.rightUpperLeg, J.leftLowerLeg, J.rightLowerLeg];
+    const joint = body.joints.leftUpperLeg ?? body.joints.rightUpperLeg ?? [0, topY, cz], hipY = joint[1], hipZ = joint[2];
+    const { left, right, slot } = sideSurfaces(body), wl = new Float64Array(5), wr = new Float64Array(5);
+    const binOf = (a) => ((Math.floor((from + (to - from) * (a / nA)) * nA) % nA) + nA) % nA;
+    const cosB = Array.from({ length: nA }, (_, i) => Math.cos((i + 0.5) / nA * TAU)), sinB = Array.from({ length: nA }, (_, i) => Math.sin((i + 0.5) / nA * TAU));
+    // the skin's front down each column: the body's reach on the skirt's own rings, and on a few rows under its hem
+    // (the skin that meets the hem's cloth is as far from the joint as the cloth is, so a little lower)
+    const below = [];
+    for (let i = 1; i <= 6 && hemY - i * 0.015 > floorY; i++) below.push(hemY - i * 0.015);
+    const frontY = ys.slice(0, nR).concat(below);
+    let first = 0;
+    while (first < nR - 1 && ys[first] > hipY) first++;
+    // … bridged: where a straight line from the skin a little to one side to the skin a little to the other passes
+    // outside the skin between them, the line is taken. So the hollow between two thighs counts as filled, and the
+    // cloth in front of it has no more room than the cloth in front of the legs; a round front is left as it is
+    const span = Math.floor(nA / 8);
+    const frontR = body0.slice(0, nR).concat(below.length ? reach(pts, below, 0, cz, nA, 0.012) : []).map((ring) => {
+      const o = new Float32Array(nA);
+      for (let b = 0; b < nA; b++) {
+        let m = ring[b];
+        for (let i = 1; i <= span; i++) {
+          const pb = ((b - i) % nA + nA) % nA, px = cosB[pb] * ring[pb], pz = sinB[pb] * ring[pb];
+          for (let j = 1; j <= span; j++) {
+            const qb = (b + j) % nA, ex = cosB[qb] * ring[qb] - px, ez = sinB[qb] * ring[qb] - pz, den = cosB[b] * ez - sinB[b] * ex;
+            if (den > 1e-9) m = Math.max(m, (px * ez - pz * ex) / den);
+          }
+        }
+        o[b] = m;
+      }
+      return o;
+    });
+    // how tight each ring is: its closest cloth's distance from the skin, against its depth below the hips' joint
+    const tight = ys.slice(0, nR).map((y, k) => {
+      let least = Infinity;
+      for (let a = 0; a <= nA; a++) { const b = binOf(a); least = Math.min(least, rings[k][b] - body0[k][b]); }
+      return 1 - ease(FOLLOW.tight[0], FOLLOW.tight[1], least / (Math.max(0, hipY - y) + FOLLOW.depth0));
+    });
+    const slack = (topY - hemY) / (nR - 1) / 2 + 0.03;
+    // what each vertex's weights change by, as the five: worked out for the whole grid first, so it can be made smooth
+    const cols = nA + 1, delta = new Float64Array(nR * cols * 5), base = new Float64Array(nR * cols * 5);
+    for (let k = 0; k < nR; k++) for (let a = 0; a <= nA; a++) {
+      const o = (k * cols + a) * 5, out = [0, 0, 0, 0, 0];
+      for (const [j, w] of lathe(k, a)) out[five.indexOf(j)] += w;
+      for (let i = 0; i < 5; i++) base[o + i] = out[i];
+      // the cloth's own place on its ring, before a margin, pleats or a ruffle
+      const b = binOf(a), [, th, fAt] = radius(k, a), r = ringAt(k, fAt);
+      const x = Math.cos(th) * r, y = ys[k], z = cz + Math.sin(th) * r;
+      const t = tight[k];
+      if (t > 0) {
+        // In front, each side's skin is asked from no nearer the middle than the band's edge: between the legs the
+        // nearest skin is the trunk's, which would hold the middle of the cloth back while the cloth beside it goes
+        // with the legs. (Behind, the middle is left to the trunk: the legs go forward from under it.) Only the side
+        // a vertex is on is asked, and both in the band between them. The search goes no further than the ring's
+        // own skin is known to be on that side, and a little; if that finds nothing it goes further.
+        const web = Math.max(0.004, FOLLOW.web * ease(-0.3, 0.3, Math.sin(th)));
+        const ask = (surface, px, side, out5) => {
+          if (x * side <= -web) return Infinity;
+          let d2 = Infinity;
+          for (let b2 = 0; b2 < nA; b2++) {
+            if (cosB[b2] * side < -0.2 || !(body0[k][b2] > 0)) continue;
+            const ex = cosB[b2] * body0[k][b2] - px, ez = cz + sinB[b2] * body0[k][b2] - z, e2 = ex * ex + ez * ez;
+            if (e2 < d2) d2 = e2;
+          }
+          const p = [px, y, z], far = Math.sqrt(d2) + slack;
+          let d = sideWeights(body, surface, slot, p, far, out5);
+          if (d === Infinity) d = sideWeights(body, surface, slot, p, far * 2 + 0.05, out5);
+          if (d === Infinity) d = sideWeights(body, surface, slot, p, 0.6, out5);
+          return d;
+        };
+        const sL = ask(left, Math.max(x, web), 1, wl), sR = ask(right, Math.min(x, -web), -1, wr);
+        if (sL < Infinity || sR < Infinity) {
+          const sl = sR === Infinity ? 1 : sL === Infinity ? 0 : ease(-web, web, x);
+          for (let i = 0; i < 5; i++) out[i] = out[i] * (1 - t) + (wl[i] * sl + wr[i] * (1 - sl)) * t;
+        }
+      }
+      // In front of the legs, the hips keep no more of the cloth than a thigh raised level leaves room for. Cloth that
+      // is part the hips' turns less than the leg does, by the angle whose tangent is the hips' share over the
+      // legs'; the skin that meets it is the leg's as far from the joint as the cloth is, and the cloth must not
+      // fall behind the leg by more than the angle between the two (seen from the joint, from the side).
+      const front = Math.sin(th);
+      if (front > 0.2 && z > hipZ) {
+        const cy = hipY - y, czz = z - hipZ, out2 = cy * cy + czz * czz;
+        // the skin's front down this column, from the joint's height: the first of it as far out as the cloth
+        let sy = 0, sz = 0, found = false, py = 0, pz = 0, pr = -1;
+        for (let q = first; q < frontY.length; q++) {
+          const qy = hipY - frontY[q], qz = cz + front * frontR[q][b] - hipZ, qr = qy * qy + qz * qz;
+          if (qr >= out2 && qy >= 0) {
+            const u = pr >= 0 && qr > pr ? clamp01((out2 - pr) / (qr - pr)) : 1;
+            sy = pr >= 0 ? lerp(py, qy, u) : qy; sz = pr >= 0 ? lerp(pz, qz, u) : qz; found = true;
+            break;
+          }
+          py = qy; pz = qz; pr = qr;
+        }
+        // the angle from the skin's direction on to the cloth's, by its tangent
+        const dot = sy * cy + sz * czz, cross = sy * czz - sz * cy;
+        if (found && dot > 0 && cross >= 0) {
+          const tan = cross / dot, most = lerp(1, tan / (1 + tan), ease(0.2, 0.6, front));
+          if (out[0] > most) {
+            const legs = 1 - out[0], add = out[0] - most;
+            if (legs > 1e-6) for (let i = 1; i < 5; i++) out[i] += add * out[i] / legs;
+            else { const sl = ease(-FOLLOW.web, FOLLOW.web, x); out[1] += add * sl; out[2] += add * (1 - sl); }
+            out[0] = most;
+          }
+        }
+      }
+      for (let i = 0; i < 5; i++) { delta[o + i] = out[i] - base[o + i]; if (Math.abs(delta[o + i]) > 1e-9) follows = true; }
+    }
+    if (follows) {
+      // Made smooth, round the ring (all the way round a whole one) and down the rings: one vertex's nearest skin, or
+      // one column's room, is not its neighbour's, and weights that jump from vertex to vertex crease the cloth. A
+      // slit's two edges are not neighbours.
+      const tmp = new Float64Array(delta.length);
+      const at = (k, a, d) => {
+        const e = d ? edgeOf(k, a) : null;
+        const a2 = e && e[1] === -d ? a : a + d;
+        return (k * cols + (whole ? ((a2 % nA) + nA) % nA : Math.max(0, Math.min(nA, a2)))) * 5;
+      };
+      for (let pass = 0; pass < FOLLOW.smooth; pass++) {
+        for (let k = 0; k < nR; k++) for (let a = 0; a <= nA; a++) for (let i = 0; i < 5; i++) tmp[(k * cols + a) * 5 + i] = (delta[at(k, a, -1) + i] + 2 * delta[at(k, a, 0) + i] + delta[at(k, a, 1) + i]) / 4;
+        for (let k = 0; k < nR; k++) for (let a = 0; a <= nA; a++) for (let i = 0; i < 5; i++) delta[(k * cols + a) * 5 + i] = (tmp[(Math.max(0, k - 1) * cols + a) * 5 + i] + 2 * tmp[(k * cols + a) * 5 + i] + tmp[(Math.min(nR - 1, k + 1) * cols + a) * 5 + i]) / 4;
+      }
+      skinOf = (k, a) => {
+        const o = (k * cols + Math.max(0, Math.min(nA, Math.round(a)))) * 5, out = [0, 0, 0, 0, 0];
+        let sum = 0;
+        for (let i = 0; i < 5; i++) { out[i] = Math.max(0, base[o + i] + delta[o + i]); sum += out[i]; }
+        return out.map((w, i) => [five[i], w / sum]).filter((q) => q[0] !== undefined && q[1] > 0);
+      };
+    }
+  }
   let chains = null;
   if (swing > 0) {
     const hipY = body.joints.leftUpperLeg?.[1] ?? body.joints.rightUpperLeg?.[1] ?? topY, hips = body.boneIndexOfHuman.hips;
@@ -1363,19 +1598,27 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
       side: (k, f) => Math.cos(radius(k, stepOf(f))[1]),
       standoff: (k, f) => standoff(k, stepOf(f))[0],
     });
-    if (chains) skinOf = (k, a) => swingSkin(skirtWeights(body, L, topY, ys[k], Math.cos(radius(k, a)[1])), chains.skin(k, radius(k, a)[2]), hips);
+    if (chains) skinOf = (k, a) => swingSkin(lathe(k, a), chains.skin(k, radius(k, a)[2]), hips);
   }
   const verts = [];
   for (let k = 0; k < nR; k++) {
     for (let a = 0; a <= nA; a++) {
       const [r, th, f] = radius(k, a);
-      const sideDist = to - from < 1 ? Math.min(f - from, to - f) * TAU * r : 1;
+      // how far along the cloth from a side edge (a part sweep's), or from the nearest slit's edge
+      let sideDist = to - from < 1 ? Math.min(f - from, to - f) * TAU * r : 1;
+      if (cuts) {
+        const up = Math.max(0, ys[k] - ys[cutTop]), kk = Math.max(k, cutTop);
+        for (const c of cuts) for (const s of [-1, 1]) {
+          const turn = Math.abs((((f - slitMid(c) - s * slitHalf(kk) / nA) % 1) + 1.5) % 1 - 0.5);
+          sideDist = Math.min(sideDist, Math.hypot(turn * TAU * r, up));
+        }
+      }
       verts.push({
         p: [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r],
         skin: skinOf(k, a),
         uv: [a / nA, k / (nR - 1)],
         trim: Math.min(ys[k] - hemY, (topY - ys[k]) * 1.5, sideDist),
-        edges: { hem: ys[k] - hemY, waist: (topY - ys[k]) * 1.5, ...(to - from < 1 ? { [sides]: sideDist } : {}) },
+        edges: { hem: ys[k] - hemY, waist: (topY - ys[k]) * 1.5, ...(to - from < 1 || cuts ? { [sides]: sideDist } : {}) },
       });
     }
   }
@@ -1388,9 +1631,12 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
       for (let a = 0; a <= nA; a++) { const [r, th] = radius(k, a); row.push([Math.cos(th) * r, ys[k], cz + Math.sin(th) * r]); }
       grid.push(row);
     }
-    under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1), hemSkin: chains ? (a) => skinOf(nR - 1, a) : null };
+    under = { grid, nA, above: ys[nR - 2] - hemY, fits, cz, topY, from, to, sides, hemAt: (nR - 1) * (nA + 1), hemSkin: chains || follows ? (a) => skinOf(nR - 1, a) : null };
   }
-  return { verts, tris: gridTris(nR, nA, false), row: nA + 1, hemY, under, swing: chains };
+  // a slit's faces are left out from its top down; the face above its top keeps the half that is not flat
+  let tris = gridTris(nR, nA, false);
+  if (cuts) tris = tris.filter((_, i) => { const q = i >> 1, k = Math.floor(q / nA), a = q % nA; return !cuts.includes(a) || k < cutTop - 1 || (k === cutTop - 1 && !(i & 1)); });
+  return { verts, tris, row: nA + 1, hemY, under, swing: chains };
 }
 
 // the lower legs carry none of a ring that the chains carry this share of, or more
@@ -2067,7 +2313,11 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   let swept = null, robed = null, tailed = null;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
-    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)) }), flare: v.flare, arc: 1 };
+    // a skirt's slit: from the hem up, at most to 6 cm under the hips' joint; not with pleats, with cloth that swings
+    // or with anything hung from the hem (sweepSkirt, and here)
+    const slitAt = fam === 'skirt' && spec.fields.includes('slit') && !(hangs.frill + hangs.petticoat > 0) ? SLIT_AT[v.slit] : null;
+    const slit = slitAt ? { at: slitAt, topY: lerp(lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length), (body.joints.leftUpperLeg?.[1] ?? L.crotchY) - 0.06, clamp01(v.slitSize ?? FIELDS.slitSize.default)) } : null;
+    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)), slit }), flare: v.flare, arc: 1 };
     parts.push(swept.part = lathePart(body, swept.sw, 'skirt'));
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it

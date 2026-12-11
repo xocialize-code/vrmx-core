@@ -111,10 +111,11 @@ test('every garment matches the first generator\'s mesh where builder 3 keeps it
       assert.ok(d.length, `${at} is the generator's still, though: ${reason}`);
       if (got.name === 'shell') shellKept = false;
       left++; why[reason] = (why[reason] || 0) + 1;
-      // A swept part's rings are where they were in height, with their UVs and weights: only how far out each
-      // column is has changed. (With pleats that are not given 64 columns between them it is another mesh.)
-      const swept = got.name === 'skirt' || got.name === 'panel';
-      if (swept && got.count === want.count) for (const x of d) assert.ok(['position x', 'position z', 'bounds x', 'bounds z', 'trim'].includes(x), `${at}: ${x}`);
+      // A swept part's rings are where they were in height, with their UVs: how far out each column is has
+      // changed, and, on a skirt and a dress (a whole sweep takes the skin's weights where it lies close to it,
+      // ./outfit-slit.test.mjs), its weights. (With pleats that are not given 64 columns between them it is another mesh.)
+      const swept = got.name === 'skirt' || got.name === 'panel', whole = recipe.family === 'skirt' || recipe.family === 'dress';
+      if (swept && got.count === want.count) for (const x of d) assert.ok(['position x', 'position z', 'bounds x', 'bounds z', 'trim', ...(whole ? ['weights', 'joints'] : [])].includes(x), `${at}: ${x}`);
       else if (swept) assert.ok(v.pleats > 0, `${at}: other columns, without pleats to ask for them`);
       // and the headband its band: the frill's row alone has moved
       if (recipe.style === 'headband') for (const x of d) assert.ok(x.startsWith('position') || x.startsWith('bounds'), `${at}: ${x}`);
