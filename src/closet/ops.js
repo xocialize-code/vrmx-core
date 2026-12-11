@@ -21,6 +21,7 @@ import { avatarOf, setDocument, setEntry } from '../vrmxa.js';
 import { closetEntryFor, itemFromBareGlb, readItem, RefusedError, writeItem } from '../vrmxw.js';
 import { isZip } from '../zip.js';
 import { cleanFitting, methodFor, stateOf } from './fit.js';
+import { slotsClash } from './slots.js';
 
 export class ClosetError extends Error {
   constructor(code, message) {
@@ -70,8 +71,9 @@ export function slotProblems(closet, ids) {
     slots.get(e.slot).push(id);
   }
   if (new Set(ids).size !== ids.length) out.push('an item is listed twice');
-  for (const [s, list] of slots) if (list.length > 1 && s !== 'accessory' && s !== 'hair') out.push(`${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
-  if (slots.has('onepiece') && (slots.has('tops') || slots.has('bottoms'))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
+  // (one rule, ./slots.js; hair has its own line above)
+  for (const [s, list] of slots) if (list.length > 1 && s !== 'hair' && slotsClash(s, s)) out.push(`${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
+  if (slots.has('onepiece') && [...slots.keys()].some((s) => s !== 'onepiece' && slotsClash('onepiece', s))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
   return out;
 }
 
@@ -266,10 +268,7 @@ export function displacedBy(closet, id) {
     if (w === id) return false;
     const o = entryOf(closet, w);
     if (!o) return false;
-    if (e.slot !== 'accessory' && o.slot === e.slot) return true;
-    if (e.slot === 'onepiece' && (o.slot === 'tops' || o.slot === 'bottoms')) return true;
-    if ((e.slot === 'tops' || e.slot === 'bottoms') && o.slot === 'onepiece') return true;
-    return false;
+    return slotsClash(e.slot, o.slot);
   });
 }
 

@@ -266,11 +266,19 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   assert.deepEqual(codes(bare.findings), ['outfit.reading.repeat', 'outfit.reading.wrong-shape']);
   assert.equal(lengthBin(hemHeight(bare.recipes[1])), 'knee');
   // "above waist" is not trusted for a top (most hip-length tops were read so in step 2): the preset's length stays
-  const above = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }, { kind: 'crop', color: 'pink', length: 'above waist' }] });
+  // (each in a reading of its own: two tops in one reading cannot be worn together, and the second is set aside,
+  // test/outfit-wearing.test.mjs)
+  const above = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }] });
   assert.equal(above.recipes[0].values.length, PRESETS.shirt.values.length);
   assert.deepEqual(above.recipes[0].evidence['values.length'], { from: 'preset', how: 'guess', said: 'above waist' });
-  assert.equal(lengthBin(hemHeight(above.recipes[1])), 'above waist');
-  assert.ok(above.findings.every((f) => f.code === 'outfit.reading.length-kept'));
+  assert.deepEqual(codes(above.findings), ['outfit.reading.length-kept']);
+  const crop = fromReading({ garments: [{ kind: 'crop', color: 'pink', length: 'above waist' }] });
+  assert.equal(lengthBin(hemHeight(crop.recipes[0])), 'above waist');
+  assert.deepEqual(codes(crop.findings), ['outfit.reading.length-kept']);
+  // read together, the crop top is whole in what was set aside
+  const both = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }, { kind: 'crop', color: 'pink', length: 'above waist' }] });
+  assert.deepEqual(both.recipes, above.recipes);
+  assert.deepEqual(both.setAside.map((a) => a.recipe), crop.recipes);
 
   // wrappers, one garment each
   const wrapped = fromReading({ garments: [{ garments: [{ kind: 'boots', color: 'brown', length: 'knee' }] }] });

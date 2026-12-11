@@ -4,12 +4,18 @@
 // the evidence says how far to trust each field: a length is only a bin, a sleeve or a neckline only a first guess.
 //
 // What can't be read is reported as a trigger, the cases where Claude's help is offered: no JSON, JSON in the wrong
-// shape, and a garment outside the vocabulary.
+// shape, a garment outside the vocabulary, and a garment set aside.
+//
+// The recipes a reading gives can be worn together (./wearing.js; VRMX-A §7.2: one item in a slot, a dress with no top
+// and nothing on the legs). A picture can show more than that, and a reader can name what is not there, so: legs read
+// under a skirt or a dress are made as long socks (STAND_INS), the largest set that can be worn is kept, and every
+// other garment is set aside with what it could not be worn with, never dropped.
 
 import { FIELDS, FAMILIES, PATTERN_TYPES, fieldsOf } from './families.js';
 import { PRESETS, COLOUR_NAMES } from './presets.js';
 import { newRecipe, checkRecipe } from './recipe.js';
 import { SPEC_LANDMARKS, LENGTH_BINS, SLEEVE_BINS, binHeight, lengthForHeight, sleeveForBin } from './levels.js';
+import { wearableSet } from './wearing.js';
 
 /**
  * Length bins not written into a family's length, because the reader gives them wrongly more often than not.
@@ -19,7 +25,19 @@ import { SPEC_LANDMARKS, LENGTH_BINS, SLEEVE_BINS, binHeight, lengthForHeight, s
 export const UNTRUSTED_BINS = Object.freeze({ top: Object.freeze(['above waist']) });
 
 /** The triggers a reading can raise. */
-export const READING_TRIGGERS = Object.freeze(['no-json', 'wrong-shape', 'out-of-vocabulary']);
+export const READING_TRIGGERS = Object.freeze(['no-json', 'wrong-shape', 'out-of-vocabulary', 'set-aside']);
+
+/**
+ * Garments made as another when read beside a skirt or a dress, which the slots cannot wear them with: leggings, and
+ * trousers (which the reader has said for leggings, and for long socks, under a skirt or a dress), become socks at
+ * their full length, in the colour and pattern read. They stand in for tights. Shorts are not changed: a sock is no
+ * stand-in for them.
+ * `{ kind as asked: { preset, under: [families], values } }`
+ */
+export const STAND_INS = Object.freeze({
+  leggings: Object.freeze({ preset: 'socks', under: Object.freeze(['skirt', 'dress']), values: Object.freeze({ length: 1 }) }),
+  pants: Object.freeze({ preset: 'socks', under: Object.freeze(['skirt', 'dress']), values: Object.freeze({ length: 1 }) }),
+});
 
 /** The answer's JSON, from a reply that may wrap it in a code fence or in words; null when there is none. */
 export function replyJson(reply) {
@@ -40,9 +58,11 @@ const norm = (x) => (typeof x === 'string' ? x.trim().toLowerCase() : x);
 const kindName = (x) => norm(x)?.replace(/\s*\(.*\)\s*$/, '').replace(/[\s-]+/g, '');
 
 /**
- * A reader's reply (text or parsed JSON) → `{ recipes, triggers, findings }`. `recipes` holds one recipe for each
- * garment read, in the answer's order, repeats left out; `triggers` lists READING_TRIGGERS raised; `findings` says
- * what was dropped or set aside and why. `landmarks` is the body the bins are read against (Spec's by default).
+ * A reader's reply (text or parsed JSON) → `{ recipes, triggers, findings, setAside }`. `recipes` holds one recipe for
+ * each garment read that can be worn with the others, in the answer's order, repeats left out; `setAside` the garments
+ * read that cannot, each `{ recipe, said, where, with }` (`with`: the places in `recipes` of what it cannot be worn
+ * with); `triggers` lists READING_TRIGGERS raised; `findings` says what was dropped, stood in for or set aside and
+ * why. `landmarks` is the body the bins are read against (Spec's by default).
  */
 export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
   const triggers = new Set();
@@ -51,7 +71,7 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
   const json = replyJson(reply);
   if (json === null) {
     triggers.add('no-json');
-    return { recipes: [], triggers: [...triggers], findings: [{ severity: 'error', where: '', code: 'outfit.reading.no-json', message: 'the reply holds no JSON' }] };
+    return { recipes: [], triggers: [...triggers], findings: [{ severity: 'error', where: '', code: 'outfit.reading.no-json', message: 'the reply holds no JSON' }], setAside: [] };
   }
   let list;
   if (json && !Array.isArray(json) && Array.isArray(json.garments)) list = json.garments;
@@ -66,7 +86,8 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     if (g && typeof g === 'object' && Array.isArray(g.garments)) { triggers.add('wrong-shape'); flat.push(...g.garments); } else flat.push(g);
   }
 
-  const recipes = [];
+  let recipes = [];
+  const read = []; // beside each recipe: where it was read and the reader's word for it
   const seen = new Set();
   flat.forEach((g, i) => {
     const where = `/garments/${i}`;
@@ -133,6 +154,38 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     const problems = checkRecipe(r, { where });
     if (problems.length) findings.push(...problems);
     recipes.push(r);
+    read.push({ where, said: g.kind, kind: preset ?? family, as: `"${g.kind}"` });
   });
-  return { recipes, triggers: [...triggers], findings };
+
+  // legs under a skirt or a dress: the stand-in, in the garment's place
+  recipes = recipes.map((r, i) => {
+    const s = STAND_INS[read[i].kind];
+    const over = s && recipes.find((o) => s.under.includes(o.family));
+    if (!over) return r;
+    const t = newRecipe(s.preset);
+    Object.assign(t.values, s.values);
+    t.evidence.family = { from: 'reader', how: 'guess', said: read[i].said };
+    for (const k of Object.keys(s.values)) t.evidence[`values.${k}`] = { from: 'reader', how: 'guess', said: read[i].said };
+    for (const k of ['look.colors.base', 'look.pattern.type']) {
+      if (!r.evidence[k]) continue;
+      t.evidence[k] = r.evidence[k];
+      if (k === 'look.colors.base') t.look.colors.base = r.look.colors.base; else t.look.pattern.type = r.look.pattern.type;
+    }
+    note('outfit.reading.stand-in', `"${read[i].said}" cannot be worn with a ${over.family} (VRMX-A §7.2); it was made as long ${s.preset}, which stand in for it`, read[i].where);
+    read[i].as = `the long ${s.preset} made from "${read[i].said}"`;
+    const problems = checkRecipe(t, { where: read[i].where });
+    if (problems.length) findings.push(...problems);
+    return t;
+  });
+
+  // the largest set that can be worn together is kept; the rest is set aside, with what it clashes with
+  const { keep, aside } = wearableSet(recipes);
+  const setAside = aside.map((a) => {
+    const others = a.with.map((k) => read[k].as).join(' and ');
+    triggers.add('set-aside');
+    const what = read[a.index].as;
+    note('outfit.reading.set-aside', `${what[0].toUpperCase()}${what.slice(1)} cannot be worn with ${others} (VRMX-A §7.2); it was set aside`, read[a.index].where);
+    return { recipe: recipes[a.index], said: read[a.index].said, where: read[a.index].where, with: a.with.map((k) => keep.indexOf(k)) };
+  });
+  return { recipes: keep.map((k) => recipes[k]), triggers: [...triggers], findings, setAside };
 }

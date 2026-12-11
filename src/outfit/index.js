@@ -10,7 +10,8 @@ export {
   outfitLandmarks, SPEC_LANDMARKS, lengthSpan, measuresTop, hemHeight, lengthForHeight, LENGTH_BINS, lengthBin, binHeight,
   sleeveEnd, sleeveForEnd, SLEEVE_BINS, sleeveBin, sleeveForBin,
 } from './levels.js';
-export { READING_TRIGGERS, UNTRUSTED_BINS, replyJson, fromReading } from './reading.js';
+export { READING_TRIGGERS, UNTRUSTED_BINS, STAND_INS, replyJson, fromReading } from './reading.js';
+export { slotOfRecipe, cannotWearTogether, wearClashes, wornInOrder, wearableSet } from './wearing.js';
 export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body.js';
 export { makeGarment, buildValues, mayHaveBones, skirtWeights, detailFrame, ringSpan, BAND_NAMES, HANG_NAMES, HOOD_LIP, OUTFIT_BUILDER_VERSION } from './build.js';
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, garmentNameOf, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem, picturesOfItem } from './item.js';

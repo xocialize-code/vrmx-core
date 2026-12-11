@@ -7,6 +7,7 @@ export {
   applyOutfit, outfitStatus, saveOutfit, makeOutfit, renameOutfit, duplicateOutfit, deleteOutfit, setFitting, changeHair, removeItem,
   copyOut, updateItem, closetSnapshot, restoreCloset,
 } from './ops.js';
+export { slotsClash } from './slots.js';
 export {
   FIT_CONTROLS, EASES, HEM_ANCHORS, FIT_METHODS, adjustValue, adjustEdited, cleanFitting, fitPositions, turnMatrix, turnVectors, decompose, stateOf, itemTags,
   methodFor, liftOf, prepareItemModel, SPEC_FIT_SLOTS, REBUILT_SLOTS, rebuilds, writeVec3,
