@@ -582,8 +582,8 @@ test('items: a jacket with braid, buttons at its cuffs and a border, a bordered 
   assert.ok(want.length >= 5 && want.every((x) => / OPAQUE$/.test(x)), JSON.stringify(want));
   for (const edits of [{ 'body.slender': 1, 'body.waistSize': -1 }, { 'body.physique': 1, 'body.height': -1 }]) {
     const { ids, r } = await wear(edits), tag = JSON.stringify(edits);
-    // the jacket and the skirt are built again from their recipes on that body; boots, as all footwear, are laid on
-    // by their bones, their picture as it was baked
+    // the jacket and the skirt are built again from their recipes on that body; boots worn with a skirt are laid on
+    // by their bones, their picture as it was baked (worn with trousers they are built again: outfit-shod.test.mjs)
     assert.deepEqual(ids.map((id) => r.methods[id]), ['recipe', 'recipe', 'bones'], tag);
     assert.deepEqual(pictures(r.bytes), want, tag);
   }

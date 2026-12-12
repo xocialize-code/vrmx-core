@@ -27,7 +27,8 @@ import { bodyWeights } from './weights.js';
 
 import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
-import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones } from '../outfit/build.js';
+import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
+import { outfitLandmarks } from '../outfit/levels.js';
 import { garmentModel, garmentNameOf } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
@@ -50,7 +51,8 @@ export function specFits(manifest, fitting = null) {
 
 /**
  * The skeleton of a merged model shaped by the body edits, and each joint's skinning transform.
- * → { identity, K (node → 4×4 column-major), world, lift, ibm (node → 4×4) }
+ * → { identity, shaped (the body's own shape is edited: a lift alone is not that), K (node → 4×4 column-major),
+ *     world, lift, ibm (node → 4×4) }
  */
 export function shapedSkinning(json, bin, { body = {}, bones = {}, lift = 0 } = {}) {
   const rig = bodyRig(json);
@@ -71,7 +73,7 @@ export function shapedSkinning(json, bin, { body = {}, bones = {}, lift = 0 } = 
     if (!k) { k = mul(mul(world[node], scaleM(sh.skin[node])), ibm.get(node) || invert4(world[node])); K.set(node, k); }
     return k;
   };
-  return { identity, Kof, world, lift: up, ibm, rig, sh };
+  return { identity, shaped: bodyEdited(body), Kof, world, lift: up, ibm, rig, sh };
 }
 
 /**
@@ -321,7 +323,29 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   const apart = (it) => !!plan.byId.get(it.id)?.apart;
   // what is fitted here: the Spec-fitted items, an item worn over other clothes that keeps its source (§5.8), and a
   // pinned one that lies over clothes (a tail) where they are not the ones it was made over
-  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)));
+  // and a shoe or a boot that keeps its recipe, on a reshaped body, where a leg garment that keeps its recipe and is
+  // fitted to that body (built again from it, or Spec-fitted) comes down to it (§5.8 rule 9): carried by its bones it
+  // moves otherwise than that cloth does, and the two cross (the boot through the trousers on a tall body, the
+  // trousers through the boot on a thin one). Not on a body left as Spec's (a lift alone), not one switched off or
+  // adjusted by hand; with bare legs, a skirt or socks it rides its bones as before.
+  let shodIds = null;
+  const shod = (it) => {
+    if (!specModel || !sk.shaped) return false;
+    if (!shodIds) {
+      shodIds = new Set();
+      const kept = specBuilds(specModel, cache);
+      if (!kept.refused) {
+        const L = outfitLandmarks(kept.body.joints), reads = (x) => plan.byId.has(x.id);
+        const legs = items.filter((x) => reads(x) && x.recipe.recipe.family === 'legs' && specFits(x.manifest, x.fitting));
+        for (const x of items) {
+          if (!reads(x) || x.recipe.recipe.family !== 'footwear' || x.manifest?.kind === 'pin' || methodFor(x) !== 'bones' || x.fitting?.auto === false || x.fitting?.adjust) continue;
+          if (legs.some((l) => legsReach(l.recipe.recipe, x.recipe.recipe, L))) shodIds.add(x.id);
+        }
+      }
+    }
+    return shodIds.has(it.id);
+  };
+  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   if (moved && sk.identity) asked = asked.filter(apart);
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
@@ -356,7 +380,8 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     if (!g) { rec.method = methodFor(it) === 'pin' ? 'pin' : 'bones'; rec.refused = pin ? 'not pinned where it was made' : 'no skinned meshes to fit'; continue; }
     if (it.recipe && specModel) {
       const why = !recipes.ok ? recipes.refused : fitByRecipe(it, g, sk, recipes, cache, { weights, checks, verdict, spec, target, out, rec });
-      if (!why) { done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
+      // (a shoe built this way is no inner layer to what is Spec-fitted after it: it was none on its bones)
+      if (!why) { if (!shod(it)) done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
       rec.recipeRefused = why;
       // an item fitted by its bones stays on them, a pinned one on its bone
       if (again(it)) { rec.method = methodFor(it) === 'pin' ? 'pin' : 'bones'; continue; }

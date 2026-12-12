@@ -65,6 +65,19 @@ export function buildValues(recipe) {
 export const mayHaveBones = (recipe, over = []) => [recipe, ...over].some((r) => (buildValues(r).swing ?? 0) > 0);
 
 const isLegs = (fam) => fam === 'legs';
+// where a leg garment's hem is, and where a shoe's or a boot's top is (heights on the body it is cut on)
+const legsHemY = (v, L) => lerp(L.crotchY - 0.05, L.ankleY - 0.02, v.length);
+const footwearTopY = (st, v, L) => (st === 'boot' ? lerp(0.2, 0.46, v.length) : lerp(L.ankleY - 0.005, L.ankleY + 0.05, v.length));
+
+/**
+ * Whether a leg garment's cloth comes down to a shoe's or a boot's top (its hem at or below that top, on the
+ * landmarks L of the body both are cut on: ./levels.js outfitLandmarks): where it does, the two lie against each
+ * other. legs, footwear: recipes. False for any other pair.
+ */
+export function legsReach(legs, footwear, L) {
+  if (legs?.family !== 'legs' || footwear?.family !== 'footwear') return false;
+  return legsHemY(buildValues(legs), L) <= footwearTopY(footwear.style, buildValues(footwear), L);
+}
 const isUpper = (fam) => fam === 'top' || fam === 'outer' || fam === 'dress';
 
 // cloth offsets: clearance off the skin, ease (looseness), thickness, and relaxing passes
@@ -394,7 +407,7 @@ function outline(fam, st, v, L, J = null) {
     }
   } else if (isLegs(fam)) {
     const top = waistTopY(v, L);
-    const hemY = lerp(L.crotchY - 0.05, L.ankleY - 0.02, v.length);
+    const hemY = legsHemY(v, L);
     out.push({ hem: true, edge: 'waist', f: (q) => top - q.p[1] });
     out.push({ hem: true, edge: 'hem', f: (q) => q.p[1] - hemY });
   } else if (fam === 'apron') {
@@ -408,7 +421,7 @@ function outline(fam, st, v, L, J = null) {
     const top = lerp(L.ankleY + 0.05, L.crotchY - 0.07, v.length);
     out.push({ hem: true, edge: 'cuff', f: (q) => top - q.p[1] });
   } else if (fam === 'footwear') {
-    const top = st === 'boot' ? lerp(0.2, 0.46, v.length) : lerp(L.ankleY - 0.005, L.ankleY + 0.05, v.length);
+    const top = footwearTopY(st, v, L);
     out.push({ hem: true, edge: 'cuff', f: (q) => top - q.p[1] });
     out.push({ hem: true, edge: 'sole', trimOnly: true, f: (q) => (q.p[1] + 0.004) * 0.9 });
   } else if (fam === 'gloves') {
@@ -737,10 +750,11 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
     }
   }
   if (fam === 'footwear') {
-    // a sole under the foot, and room at the toe
+    // a sole under the foot, and room at the toe. How low a vertex is, is read where the cut put it (on the body the
+    // garment is cut on): a figure in shoes stands raised by their lift, so on that body nothing is as low
     const sole = 0.01 + v.thickness * 0.012;
     for (let i = 0; i < V.length; i++) {
-      const y0 = V[i].p[1];
+      const y0 = specP[i][1];
       if (y0 < 0.03) P[i][1] -= sole * (1 - y0 / 0.03);
       if (V[i].p[2] > L.toesZ - 0.02) P[i][2] += 0.008;
     }
