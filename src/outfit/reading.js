@@ -29,6 +29,26 @@ import { wearableSet } from './wearing.js';
  */
 export const UNTRUSTED_BINS = Object.freeze({ top: Object.freeze(['above waist']) });
 
+/**
+ * The question a picture reader is asked, whose reply `fromReading` takes: one ask for a picture of one figure. It is
+ * the question the scores were measured with, byte for byte, so it is changed only together with a new measure. A
+ * garment name it glosses ("tank (tank top)") may come back with its gloss; `fromReading` takes both.
+ */
+export const READING_QUESTION = `${[
+  'This picture shows a figure wearing an outfit. List every garment and accessory you can see, as JSON only, no other text, in exactly this shape:',
+  '{"garments":[{"kind":"...","color":"...","pattern":"...","length":"...","sleeve":"...","neckline":"..."}]}',
+  '',
+  'kind, one of:',
+  'tshirt (T-shirt), longsleeve (long-sleeved top), shirt (button-up shirt), tank (tank top), crop (crop top), hoodie (sweatshirt), jacket (jacket, open at the front), robe (long hooded robe), dress, apron, pants (trousers), shorts, leggings (leggings or tights), skirt, socks (socks or stockings), shoes, boots, gloves, beanie, witchhat (tall pointed hat), headband (frilled headband)',
+  'color (the main colour), one of: black, white, grey, red, pink, orange, yellow, green, blue, navy, purple, brown, beige',
+  'pattern, one of: none, stripes, plaid, dots, knit, denim, camo',
+  'length (where the hem ends; for socks and boots, where the top ends), one of: above waist, hip, above knee, knee, below knee, ankle, n/a',
+  'sleeve, one of: none, short, elbow, long, n/a',
+  'neckline, one of: crew, v, scoop, boat, turtle, n/a',
+  'Use n/a where a field does not apply. List each garment once.',
+  'Look from head to feet and include every item: hat or headband, top, outer layer, dress or apron, bottoms, leggings or tights, socks, shoes or boots, gloves. Most outfits have 3 to 6 items.',
+].join('\n')}\n`;
+
 /** The triggers a reading can raise. */
 export const READING_TRIGGERS = Object.freeze(['no-json', 'wrong-shape', 'out-of-vocabulary', 'set-aside']);
 
