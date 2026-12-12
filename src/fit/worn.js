@@ -327,7 +327,8 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   // fitted to that body (built again from it, or Spec-fitted) comes down to it (§5.8 rule 9): carried by its bones it
   // moves otherwise than that cloth does, and the two cross (the boot through the trousers on a tall body, the
   // trousers through the boot on a thin one). Not on a body left as Spec's (a lift alone), not one switched off or
-  // adjusted by hand; with bare legs, a skirt or socks it rides its bones as before.
+  // adjusted by hand; with bare legs, a skirt or socks it rides its bones as before. A sock that keeps its recipe is
+  // built again with such a shoe: on its bones it would cross the shoe built over it as the shoe crossed the trousers.
   let shodIds = null;
   const shod = (it) => {
     if (!specModel || !sk.shaped) return false;
@@ -340,6 +341,9 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
         for (const x of items) {
           if (!reads(x) || x.recipe.recipe.family !== 'footwear' || x.manifest?.kind === 'pin' || methodFor(x) !== 'bones' || x.fitting?.auto === false || x.fitting?.adjust) continue;
           if (legs.some((l) => legsReach(l.recipe.recipe, x.recipe.recipe, L))) shodIds.add(x.id);
+        }
+        if (shodIds.size) for (const x of items) {
+          if (reads(x) && x.recipe.recipe.family === 'socks' && x.manifest?.kind !== 'pin' && methodFor(x) === 'bones' && x.fitting?.auto !== false && !x.fitting?.adjust) shodIds.add(x.id);
         }
       }
     }
@@ -380,7 +384,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     if (!g) { rec.method = methodFor(it) === 'pin' ? 'pin' : 'bones'; rec.refused = pin ? 'not pinned where it was made' : 'no skinned meshes to fit'; continue; }
     if (it.recipe && specModel) {
       const why = !recipes.ok ? recipes.refused : fitByRecipe(it, g, sk, recipes, cache, { weights, checks, verdict, spec, target, out, rec });
-      // (a shoe built this way is no inner layer to what is Spec-fitted after it: it was none on its bones)
+      // (a shoe or a sock built this way is no inner layer to what is Spec-fitted after it: it was none on its bones)
       if (!why) { if (!shod(it)) done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(rec.fitted.pos, g.tris, { cell: 0.02 }) }); continue; }
       rec.recipeRefused = why;
       // an item fitted by its bones stays on them, a pinned one on its bone
