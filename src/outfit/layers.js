@@ -6,21 +6,22 @@
 // under nothing. The relation follows (layer, place in the list), so building in that order always has every inner
 // garment built first.
 //
-// One garment's layer depends on the outfit (layersOf): legwear in an outfit that holds a skirt lies under every other
-// garment that has a layer, whatever its place in the list (VRMX-A §7.2: legwear is worn under a skirt). Its top edge
-// then goes under the top that is tucked into the skirt, as it does when each garment is made alone; in the list's
-// order alone, tights named after the top lay over it and showed as a band above the skirt's waist. In an outfit
-// with no skirt nothing changes: the list's order decides between tights and a top, as it always has.
+// One garment's layer depends on the outfit (layersOf): legwear in an outfit that holds a skirt or a dress lies under
+// every other garment that has a layer, whatever its place in the list (VRMX-A §7.2: legwear is worn under a skirt and
+// under a dress). Its top edge then goes under the top that is tucked into the skirt, as it does when each garment is
+// made alone, and socks lie over it under a dress as under a skirt; in the list's order alone, tights named after the
+// top lay over it and showed as a band above the skirt's waist. In an outfit with neither nothing changes: leggings
+// are then the outer leg garment, and the list's order decides between them and a top or socks, as it always has.
 import { layerOfRecipe, itemTypeOf } from './families.js';
 import { makeGarment, buildValues } from './build.js';
 
-/** The layer of legwear worn under a skirt: under socks, tops and bands on the leg (layer 1 and up). */
+/** The layer of legwear worn under a skirt or a dress: under socks, tops and bands on the leg (layer 1 and up). */
 const LAYER_UNDER = 0.5;
 const isLegwear = (r) => itemTypeOf(r.family, r.style, r.values)?.slot === 'legwear';
-/** Each garment's layer in this outfit: its own (layerOfRecipe), or LAYER_UNDER for legwear where a skirt is worn. → [number | null] */
+/** Each garment's layer in this outfit: its own (layerOfRecipe), or LAYER_UNDER for legwear where a skirt or a dress is worn. → [number | null] */
 export function layersOf(recipes) {
-  const skirt = recipes.some((r) => r.family === 'skirt');
-  return recipes.map((r) => { const l = layerOfRecipe(r); return l !== null && skirt && isLegwear(r) ? LAYER_UNDER : l; });
+  const under = recipes.some((r) => r.family === 'skirt' || r.family === 'dress');
+  return recipes.map((r) => { const l = layerOfRecipe(r); return l !== null && under && isLegwear(r) ? LAYER_UNDER : l; });
 }
 const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
 
@@ -70,7 +71,7 @@ export function wornOver(recipes) {
 export function tuckOf(recipes, i) {
   const r = recipes[i];
   if (r?.family !== 'top') return null;
-  // (legwear under a skirt is not what a top lies out over: the top is tucked into the skirt, over the tights)
+  // (legwear under a skirt or a dress is not what a top lies out over: the top is tucked into the skirt, over the tights)
   const L = layersOf(recipes);
   const over = wornOver(recipes)[i].find((j) => recipes[j].family === 'skirt' || (recipes[j].family === 'legs' && L[j] !== LAYER_UNDER)) ?? null;
   if (r.values?.tuck === 'out') return { lies: 'out', by: 'tuck', over };

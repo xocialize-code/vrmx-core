@@ -214,7 +214,7 @@ test('items made before stay what they were (D48e): leggings written as pants in
 
 // Found by picture: made together with the tights after the top in the list, the tights lay over the top and showed
 // as a band above the skirt's waist (the tights rise higher than the skirt)
-test('in an outfit with a skirt, legwear lies under every other garment, whatever its place in the list', { skip: noSpec }, () => {
+test('in an outfit with a skirt or a dress, legwear lies under every other garment, whatever its place in the list', { skip: noSpec }, () => {
   const R = (ids) => ids.map((x) => { const [id, values] = Array.isArray(x) ? x : [x, {}]; const r = newRecipe(id); Object.assign(r.values, values); return r; });
   // tights after the top, and tights first: the top is over the tights, the skirt over both, and the tights are built first
   assert.deepEqual([layersOf(R(['tshirt', 'skirt', 'leggings'])), wornOver(R(['tshirt', 'skirt', 'leggings'])), buildOrder(R(['tshirt', 'skirt', 'leggings']))], [[1, 2, 0.5], [[2], [0, 2], []], [2, 0, 1]]);
@@ -228,11 +228,15 @@ test('in an outfit with a skirt, legwear lies under every other garment, whateve
     assert.deepEqual(tuckOf(rs, i), { lies: 'in', by: null, over: null }, ids.join());
   }
   assert.deepEqual(tuckOf(R([['hoodie', { tuck: 'out' }], 'skirt', 'leggings']), 0), { lies: 'out', by: 'tuck', over: 1 });
-  // with no skirt nothing changes: the list's order decides between tights and a top, and under a dress between
-  // tights and socks
+  // under a dress the same: socks lie over the tights in either order, and the dress over both
+  assert.deepEqual([layersOf(R(['dress', 'leggings', 'socks'])), layersOf(R(['dress', 'socks', 'leggings']))], [[2, 0.5, 1], [2, 1, 0.5]]);
+  assert.deepEqual(wornOver(R(['dress', 'socks', 'leggings'])), [[1, 2], [2], []]);
+  assert.deepEqual(wornOver(R(['dress', 'leggings', 'socks'])), [[1, 2], [], [1]]);
+  // with neither a skirt nor a dress nothing changes: leggings are the outer leg garment, and the list's order decides
+  // between them and a top or socks
   assert.deepEqual([layersOf(R(['tshirt', 'leggings'])), wornOver(R(['tshirt', 'leggings'])), wornOver(R(['leggings', 'tshirt']))], [[1, 1], [[], [0]], [[], [0]]]);
   assert.deepEqual(tuckOf(R(['leggings', 'tshirt']), 1), { lies: 'out', by: 'order', over: 0 });
-  assert.deepEqual([layersOf(R(['dress', 'leggings', 'socks'])), wornOver(R(['dress', 'socks', 'leggings']))[2]], [[2, 1, 1], [1]]);
+  assert.deepEqual([layersOf(R(['tshirt', 'socks', 'leggings'])), wornOver(R(['tshirt', 'socks', 'leggings']))[2], wornOver(R(['tshirt', 'leggings', 'socks']))[2]], [[1, 1, 1], [0, 1], [0, 1]]);
   // trousers are not legwear: a top and trousers with a skirt read (which cannot be worn) keep their layers
   assert.deepEqual(layersOf(R(['tshirt', 'pants', 'skirt'])), [1, 1, 2]);
   // built: either order gives the same three garments, and the tights are the tights made alone
@@ -245,4 +249,8 @@ test('in an outfit with a skirt, legwear lies under every other garment, whateve
   assert.deepEqual(pos(a[2]), pos(alone[0]));
   // and the top there is not the top built alone: it clears the tights under it
   assert.notDeepEqual(pos(a[0]), pos(buildOutfit(body, R(['tshirt']))[0]));
+  // a dress, socks and tights: either order of the two gives the same three garments
+  const d1 = buildOutfit(body, R(['dress', 'socks', 'leggings'])), d2 = buildOutfit(body, R(['dress', 'leggings', 'socks']));
+  assert.deepEqual([pos(d1[0]), pos(d1[1]), pos(d1[2])], [pos(d2[0]), pos(d2[2]), pos(d2[1])]);
+  assert.deepEqual(pos(d1[2]), pos(alone[0]));
 });
