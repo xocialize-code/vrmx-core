@@ -286,18 +286,18 @@ function turnEdges(part, n, place, near, space) {
  * 6 cm counted a shirt's neckline 38 mm below a choker pushed 23 of its 110 vertices out, by up to 32 mm.
  * A part grown from the skin (`part.grown`) is pushed, near its open edges, the way it was grown (turnEdges); a band
  * (`under`) is not: it comes with its normals set square to what it goes round.
- * edges: where a vertex's nearest inner point is on that cloth's open edge and to the side of it (pastEdge), push it
- * only as far as it is near that edge point, not along the edge's normal (FITTING.md §5.8 rule 9: footwear over socks
- * or a leg garment, a leg garment over footwear). A boot's top edge leans its normal down, and a trouser vertex 44 to
+ * edges: for each inner garment, true where a vertex whose nearest point of it is on its open edge and to the side
+ * of it (pastEdge) is pushed only as far as it is near that edge point, not along the edge's normal (FITTING.md §5.8
+ * rule 9: between footwear, socks and a leg garment; not a top's hem under trousers, whose push is meant). A boot's top edge leans its normal down, and a trouser vertex 44 to
  * 54 mm above it read as inside the boot: pushed out by 26 to 31 mm, a lump at the back of the calf.
  */
-export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = false } = {}) {
-  const layers = inner.filter((g) => g?.parts?.length);
+export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null } = {}) {
+  const keep = inner.map((g) => !!g?.parts?.length), layers = inner.filter((g, k) => keep[k]), edgeOf = edges ? edges.filter((e, k) => keep[k]) : null;
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
   const space = bindSpace(body);
   // each inner garment its own surface: with one surface over all of them the nearest cloth can be a deeper layer
   // while a looser one sits outside it
-  const surfaces = layers.map((g) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under || edges ? openSides(surface) : null }; });
+  const surfaces = layers.map((g, k) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under || edgeOf?.[k] ? openSides(surface) : null }; });
   const normals = outwardNormals(parts, skin, space, body);
   let moved = 0, most = 0;
   parts.forEach((part, k) => {

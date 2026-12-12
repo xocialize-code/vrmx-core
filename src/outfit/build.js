@@ -2475,8 +2475,10 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // footwear built over what is under it keeps its sole where it was: the push out over socks or trousers is not
   // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower)
   const soleWas = fam === 'footwear' && inner.length ? parts.map((p) => p.position.slice()) : null;
-  // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges)
-  const edges = fam === 'footwear' || inner.some((g) => g?.family === 'footwear');
+  // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges):
+  // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), and no other layer
+  const RULE9 = ['footwear', 'socks', 'legs'];
+  const edges = RULE9.includes(fam) && (fam === 'footwear' || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges }) : { moved: 0, most: 0 };
   if (soleWas) {
     let low = Infinity;

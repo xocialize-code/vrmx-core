@@ -604,7 +604,7 @@ export function wornPlan(items) {
   // not drawn as made, shaped round that leg garment, but built over what it is worn over: as made it went round the
   // trousers, and the boot and the trousers built over it stood out by up to 77 mm
   const overLegs = new Set(); R.forEach((r, j) => { if (r.family === 'legs') for (const i of over[j]) overLegs.add(i); });
-  const unmade = (it, k) => R[k].family === 'socks' && overLegs.has(k) && it.manifest?.kind !== 'pin' && it.fitting?.auto !== false && (it.recipe.build?.over || []).some((o) => o?.family === 'legs');
+  const unmade = (it, k) => R[k].family === 'socks' && overLegs.has(k) && it.manifest?.kind !== 'pin' && it.fitting?.auto !== false && !it.fitting?.adjust && (it.recipe.build?.over || []).some((o) => o?.family === 'legs');
   const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it) || ordered(it, k) || unmade(it, k), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
