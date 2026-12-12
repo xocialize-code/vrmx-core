@@ -1,14 +1,14 @@
 // An outfit's layers (vrmx-studio Docs/plans/OUTFIT-PLAN.md step 3 slice 5): which garments each one is worn over, the
 // order to build them in, and the whole outfit built so that every outer garment clears the cloth under it.
 //
-// A garment is worn over another when its layer (families.js layerOf: its family's, or its style's own) is higher, or the same with the
-// garment later in the outfit's list. Families without a layer (footwear, gloves, headwear) are worn over nothing and
+// A garment is worn over another when its layer (families.js layerOfRecipe: its family's, its style's own, or a top's
+// worn out) is higher, or the same with the garment later in the outfit's list. Families without a layer (footwear, gloves, headwear) are worn over nothing and
 // under nothing. The relation follows (layer, place in the list), so building in that order always has every inner
 // garment built first.
-import { layerOf as styleLayer } from './families.js';
+import { layerOfRecipe } from './families.js';
 import { makeGarment, buildValues } from './build.js';
 
-const layerOf = (r) => styleLayer(r.family, r.style);
+const layerOf = (r) => layerOfRecipe(r);
 const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
 
 /**
@@ -45,6 +45,20 @@ export function wornOver(recipes) {
       return lj !== null && (lj < li || (lj === li && j < i));
     });
   });
+}
+
+/**
+ * How a top lies in its outfit, for what shows it: `out` when it is worn over a skirt or trousers there, by its
+ * `tuck` or, with trousers and no `tuck`, by the outfit's order (the later of the two is over the other); `in`
+ * otherwise. `over`: the first skirt or trousers it is worn over there (its index), or null.
+ * → { lies: 'in' | 'out', by: 'tuck' | 'order' | null, over }, or null for a garment that is not a top
+ */
+export function tuckOf(recipes, i) {
+  const r = recipes[i];
+  if (r?.family !== 'top') return null;
+  const over = wornOver(recipes)[i].find((j) => recipes[j].family === 'skirt' || recipes[j].family === 'legs') ?? null;
+  if (r.values?.tuck === 'out') return { lies: 'out', by: 'tuck', over };
+  return over !== null ? { lies: 'out', by: 'order', over } : { lies: 'in', by: null, over: null };
 }
 
 /** The order to build an outfit in: every garment after the garments it is worn over. → indices */

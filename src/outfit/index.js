@@ -1,6 +1,6 @@
 // Outfits from recipes (vrmx-studio Docs/plans/OUTFIT-PLAN.md §3.2): the recipe, its vocabulary and presets, the
 // body levels its values are measured against, the reader adapter, and the builders.
-export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, LAYER_OF, itemTypeOf, layerOf, PATTERN_TYPES, PRINT_MODES, SHADINGS, EDGES, CLOSURES, COLLARS, CUFFS, HOODS, SIDES, LENSES, SLITS, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, DETAILS_OF, detailsOf, closuresOf, sleeved, edgesOf, laceEdgesOf, borderEdgesOf, fieldsOf, opensFront, lapelsOf } from './families.js';
+export { FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, LAYER_OF, itemTypeOf, layerOf, layerOfRecipe, TUCKS, PATTERN_TYPES, PRINT_MODES, SHADINGS, EDGES, CLOSURES, COLLARS, CUFFS, HOODS, SIDES, LENSES, SLITS, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, DETAILS_OF, detailsOf, closuresOf, sleeved, edgesOf, laceEdgesOf, borderEdgesOf, fieldsOf, opensFront, lapelsOf } from './families.js';
 export { PRESETS, PRESET_IDS, COLOUR_NAMES } from './presets.js';
 export {
   RECIPE_VERSION, RECIPE_SCHEMA, EVIDENCE_FROM, EVIDENCE_HOW, LEGACY_KINDS,
@@ -15,7 +15,7 @@ export { slotOfRecipe, cannotWearTogether, wearClashes, wornInOrder, wearableSet
 export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body.js';
 export { makeGarment, buildValues, mayHaveBones, skirtWeights, detailFrame, ringSpan, BAND_NAMES, HANG_NAMES, HOOD_LIP, OUTFIT_BUILDER_VERSION } from './build.js';
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, garmentNameOf, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem, picturesOfItem } from './item.js';
-export { underOf, swingOf, wornOver, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
+export { underOf, swingOf, wornOver, tuckOf, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
 export { SWING, planSwing, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, rigRest, tailRows, tailSkin, planTail } from './swing.js';
 export { TAIL_CLEAR, tailLine } from './pins.js';
 export { clearInner, clothThickness, layerGap } from './clear.js';

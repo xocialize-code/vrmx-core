@@ -15,6 +15,8 @@ export const SIDES = Object.freeze(['both', 'left', 'right']);
 export const LENSES = Object.freeze(['none', 'solid']);
 /** Where a skirt can be slit up from its hem (./build.js sweepSkirt cuts it): behind, at the wearer's left or right, or at both sides. */
 export const SLITS = Object.freeze(['none', 'back', 'left', 'right', 'sides']);
+/** How a top is worn with a skirt or trousers (./layers.js): tucked in, under them, or out, over them. */
+export const TUCKS = Object.freeze(['in', 'out']);
 /** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
 export const COLLARS = Object.freeze(['none', 'stand', 'flat', 'round']);
 export const CUFFS = Object.freeze(['none', 'band', 'turned']);
@@ -52,6 +54,7 @@ export const FIELDS = Object.freeze({
   swing: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how freely a skirt\'s cloth swings. Above 0 the cloth below the hips hangs from chains of the item\'s own bones, which follow the legs and are moved by springs: low, the cloth stays with the body; high, its hem trails behind a turn and swings back. Any value above 0 gives the item those bones, and the number only says how soft their springs are. Cloth that lies close on the legs is held stiff at any value. 0 is a cloth carried by the legs alone, with no bones of its own. A tail (a cat\'s, a fox\'s): above 0 it bends along one chain of its own bones, rooted on the hips, and is then written as a worn accessory skinned to that chain; 0 is the rigid tail pinned to the hips' },
   slit: { type: 'enum', values: SLITS, default: 'none', optional: true, means: 'a slit cut up from a skirt\'s hem: behind, at the wearer\'s left or right, or at both sides. It is a narrow opening, a few centimetres wide at the hem, and each of its edges moves with the cloth on its own side. A skirt with pleats, with cloth that swings, or with a frill or a petticoat takes none' },
   slitSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how far up a slit goes: from the hem (0) to 6 cm under the hips\' joint (1)' },
+  tuck: { type: 'enum', values: TUCKS, default: 'in', optional: true, means: 'how a top is worn with a skirt or trousers: tucked in, with the skirt built over it, or out, built over them. Left out it is tucked in, and with trousers the outfit\'s order says which of the two is over the other' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
@@ -66,9 +69,9 @@ export const FAMILIES = Object.freeze({
     label: 'Top',
     style: 'regular',
     styles: {
-      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize']),
-      straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness']),
-      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize']),
+      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'tuck']),
+      straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'tuck']),
+      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'tuck']),
     },
   },
   outer: {
@@ -234,6 +237,7 @@ export function itemTypeOf(family, style, values = null) {
  * Which layer each family is worn in, from the skin out: what is worn in a higher layer is built to clear the cloth of
  * the lower ones (./layers.js, ./clear.js). Inside one layer the outfit's order decides: a garment later in the list is
  * worn over one earlier. Footwear, gloves and headwear (null) stand apart and neither clear nor are cleared.
+ * A top worn out is in a layer of its own (layerOfRecipe).
  */
 export const LAYER_OF = Object.freeze({
   socks: 1, legs: 1, top: 1, skirt: 2, dress: 2, apron: 3, outer: 4, footwear: null, gloves: null, headwear: null, eyewear: null,
@@ -252,6 +256,18 @@ const LAYER_OF_STYLE = Object.freeze({ 'wrap/leg': 1.5 });
 export function layerOf(family, style) {
   const own = LAYER_OF_STYLE[`${family}/${style}`];
   return own !== undefined ? own : LAYER_OF[family] ?? null;
+}
+
+// a top worn out (`tuck`): over a skirt, trousers, socks and a band on the leg; under a tie, a belt, an apron and a jacket
+const LAYER_OUT = 2.25;
+
+/**
+ * The layer one garment is worn in: its style's (layerOf), or, for a top worn out, the layer over a skirt. What asks
+ * which garment lies over which takes this one, so that an outfit made and an outfit worn agree. → a number, or null
+ */
+export function layerOfRecipe(recipe) {
+  if (recipe.family === 'top' && recipe.values?.tuck === 'out') return LAYER_OUT;
+  return layerOf(recipe.family, recipe.style);
 }
 
 /** The look's choices (the fabric, not the shape). */

@@ -31,7 +31,7 @@ import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones } from '../outfit/bui
 import { garmentModel, garmentNameOf } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
-import { layerOf } from '../outfit/families.js';
+import { layerOf, layerOfRecipe } from '../outfit/families.js';
 
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
@@ -505,15 +505,16 @@ function specBuilds(specModel, cache) {
 /**
  * What lies over other clothes and is built over the ones worn under it (FITTING.md §5.8 rule 7): an accessory that
  * is built again from its recipe (closet/fit.js `rebuilds`: an apron, a tie, a bow, a belt), a pinned item whose
- * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it), and an outer garment
- * (a jacket, a robe). Not one the character switched the automatic fit off for. Not an accessory or a pinned item
- * adjusted by hand: those stay as written. An outer garment adjusted by hand is still built so: it is Spec-fitted,
- * and a Spec-fitted item's hand adjustment is made after its fit (VRMX-A §7.5).
+ * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it), an outer garment (a
+ * jacket, a robe), a skirt (over the top tucked into it) and a top worn out (over the skirt or the trousers under
+ * it). Not one the character switched the automatic fit off for. Not an accessory or a pinned item adjusted by
+ * hand: those stay as written. An outer garment, a skirt or a top adjusted by hand is still built so: it is
+ * Spec-fitted, and a Spec-fitted item's hand adjustment is made after its fit (VRMX-A §7.5).
  */
 const liesOver = (it) => {
   if (it.fitting?.auto === false) return false;
   const r = it.recipe.recipe, pin = it.manifest?.kind === 'pin';
-  if (!pin && r.family === 'outer') return specFits(it.manifest, it.fitting);
+  if (!pin && (r.family === 'outer' || r.family === 'skirt' || (r.family === 'top' && r.values?.tuck === 'out'))) return specFits(it.manifest, it.fitting);
   if (it.fitting?.adjust) return false;
   return rebuilds(it.manifest, it.fitting) || (pin && layerOf(r.family, r.style) !== null);
 };
@@ -561,7 +562,7 @@ export function wornPlan(items) {
     const madeAs = swingOf([...(r.doc.build?.over || []), R[k]]).at(-1), wornAs = swingOf([...r.over.map((j) => R[j]), R[k]]).at(-1);
     const parted = (madeAs ?? own) !== (wornAs ?? own);
     const key = buildKey(R[k], under, r.over.map(keyOf)) + (parted ? `|swing ${madeAs ?? own}` : '');
-    if (layerOf(R[k].family, R[k].style) >= unread) {
+    if (layerOfRecipe(R[k]) >= unread) {
       // as it was made (and, of what is built again on a changed body, over what it was made over)
       r.lies = false; r.held = key !== r.made;
       return (r.key = r.made);
