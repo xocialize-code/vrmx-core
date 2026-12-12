@@ -361,7 +361,10 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     const k = plan.rows.findIndex((r) => r.id === it.id);
     return items.some((x) => ruledFoot(x) && plan.byId.get(x.id)?.over.includes(k));
   };
-  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it));
+  // (and a sock the plan builds over other clothes than it was made over because a leg garment now lies over it, on any
+  // body: drawn as made it would lie on the trousers built over it as the plan builds it)
+  const unmadeSock = (it) => !!plan.byId.get(it.id)?.unmade && apart(it);
+  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it) || unmadeSock(it));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   if (moved && sk.identity) asked = asked.filter(apart);
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
@@ -583,7 +586,7 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  * have been built otherwise). Nothing is built here.
  * An apron or a robe swings as it was made to (outfit/layers.js swingOf: as the dress or skirt it was made over);
  * where the dress or skirt now under it swings otherwise, `swings` says so ({ made, under }).
- * → { rows: [{ id, doc, lies, over: [row indices], under, swing, swings, key, made, apart, held }], byId: Map(id → row) }
+ * → { rows: [{ id, doc, lies, unmade, over: [row indices], under, swing, swings, key, made, apart, held }], byId: Map(id → row) }
  */
 export function wornPlan(items) {
   const reads = (it) => it.recipe?.format === RECIPE_FORMAT && !!it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION;
@@ -605,7 +608,7 @@ export function wornPlan(items) {
   // trousers, and the boot and the trousers built over it stood out by up to 77 mm
   const overLegs = new Set(); R.forEach((r, j) => { if (r.family === 'legs') for (const i of over[j]) overLegs.add(i); });
   const unmade = (it, k) => R[k].family === 'socks' && overLegs.has(k) && it.manifest?.kind !== 'pin' && it.fitting?.auto !== false && !it.fitting?.adjust && (it.recipe.build?.over || []).some((o) => o?.family === 'legs');
-  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it) || ordered(it, k) || unmade(it, k), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it) || ordered(it, k) || unmade(it, k), unmade: unmade(it, k), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
     if (r.key !== null) return r.key;
