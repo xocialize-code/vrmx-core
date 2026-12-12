@@ -54,6 +54,7 @@ export const FIELDS = Object.freeze({
   swing: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'how freely a skirt\'s cloth swings. Above 0 the cloth below the hips hangs from chains of the item\'s own bones, which follow the legs and are moved by springs: low, the cloth stays with the body; high, its hem trails behind a turn and swings back. Any value above 0 gives the item those bones, and the number only says how soft their springs are. Cloth that lies close on the legs is held stiff at any value. 0 is a cloth carried by the legs alone, with no bones of its own. A tail (a cat\'s, a fox\'s): above 0 it bends along one chain of its own bones, rooted on the hips, and is then written as a worn accessory skinned to that chain; 0 is the rigid tail pinned to the hips' },
   slit: { type: 'enum', values: SLITS, default: 'none', optional: true, means: 'a slit cut up from a skirt\'s hem: behind, at the wearer\'s left or right, or at both sides. It is a narrow opening, a few centimetres wide at the hem, and each of its edges moves with the cloth on its own side. A skirt with pleats, with cloth that swings, or with a frill or a petticoat takes none' },
   slitSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how far up a slit goes: from the hem (0) to 6 cm under the hips\' joint (1)' },
+  legTuck: { type: 'enum', values: TUCKS, default: 'out', optional: true, means: 'how a leg garment is worn with the shoes or boots its hem comes down to: in, tucked into them (the footwear built over it), or out, over them (built over the footwear). Left out it is read from how loose each is: the footwear goes over when it stands as far off the leg at its top as the leg garment does anywhere between the ankle and that top' },
   tuck: { type: 'enum', values: TUCKS, default: 'in', optional: true, means: 'how a top is worn with a skirt or trousers: tucked in, with the skirt built over it, or out, built over them. Left out it is tucked in, and with trousers the outfit\'s order says which of the two is over the other' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
@@ -101,8 +102,8 @@ export const FAMILIES = Object.freeze({
     label: 'Legs',
     style: 'trousers',
     styles: {
-      trousers: style('shell', ['length', 'fit', 'rise', 'flare', 'thickness']),
-      leggings: style('shell', ['length', 'fit', 'rise', 'thickness']),
+      trousers: style('shell', ['length', 'fit', 'rise', 'flare', 'thickness', 'legTuck']),
+      leggings: style('shell', ['length', 'fit', 'rise', 'thickness', 'legTuck']),
     },
   },
   socks: {

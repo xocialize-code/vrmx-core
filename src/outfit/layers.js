@@ -13,7 +13,7 @@
 // top lay over it and showed as a band above the skirt's waist. In an outfit with neither nothing changes: leggings
 // are then the outer leg garment, and the list's order decides between them and a top or socks, as it always has.
 import { layerOfRecipe, itemTypeOf } from './families.js';
-import { makeGarment, buildValues } from './build.js';
+import { makeGarment, buildValues, legsMeet, footwearOverLegs } from './build.js';
 
 /** The layer of legwear worn under a skirt or a dress: under socks, tops and bands on the leg (layer 1 and up). */
 const LAYER_UNDER = 0.5;
@@ -48,18 +48,39 @@ export function swingOf(recipes) {
   return recipes.map((r) => (isOver(r) ? most : undefined));
 }
 
-/** For each garment, the indices of the garments it is worn over, in the outfit's order. */
+/**
+ * For each garment, the indices of the garments it is worn over (directly or through others), in the outfit's order.
+ *
+ * By layer and list (above); and footwear, which has no layer, by FITTING.md §5.8 rule 9: it lies over socks; over a
+ * leg garment that comes down to it, or under it, by that garment's `legTuck` or how loose each is
+ * (build.js footwearOverLegs); and socks lie under a leg garment that lies over the footwear, whatever their order in
+ * the list (in a reading's order, trousers, socks, shoes, the three would otherwise go round). These come first; a
+ * relation by layer and list that would go round against them is left out. With no footwear nothing changes.
+ */
 export function wornOver(recipes) {
-  const L = layersOf(recipes);
-  return recipes.map((r, i) => {
-    const li = L[i];
-    if (li === null) return [];
-    return recipes.map((q, j) => j).filter((j) => {
-      if (j === i) return false;
-      const lj = L[j];
-      return lj !== null && (lj < li || (lj === li && j < i));
-    });
-  });
+  const L = layersOf(recipes), n = recipes.length;
+  const by = recipes.map(() => new Set());
+  const reaches = (a, b) => { // a is over b, directly or through others
+    const seen = new Set([a]), todo = [a];
+    while (todo.length) { const x = todo.pop(); for (const y of by[x]) { if (y === b) return true; if (!seen.has(y)) { seen.add(y); todo.push(y); } } }
+    return false;
+  };
+  const add = (a, b) => { if (a !== b && !by[a].has(b) && !reaches(b, a)) by[a].add(b); };
+  const fam = (f) => recipes.map((r, i) => (r.family === f ? i : -1)).filter((i) => i >= 0);
+  const socks = fam('socks');
+  for (const f of fam('footwear')) {
+    for (const s of socks) add(f, s);
+    for (const l of fam('legs')) {
+      if (!legsMeet(recipes[l], recipes[f])) continue;
+      if (footwearOverLegs(recipes[l], recipes[f])) add(f, l);
+      else { add(l, f); for (const s of socks) add(l, s); }
+    }
+  }
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    if (i === j || L[i] === null || L[j] === null) continue;
+    if (L[j] < L[i] || (L[j] === L[i] && j < i)) add(i, j);
+  }
+  return recipes.map((r, i) => recipes.map((q, j) => j).filter((j) => j !== i && reaches(i, j)));
 }
 
 /**
@@ -78,10 +99,22 @@ export function tuckOf(recipes, i) {
   return over !== null ? { lies: 'out', by: 'order', over } : { lies: 'in', by: null, over: null };
 }
 
-/** The order to build an outfit in: every garment after the garments it is worn over. → indices */
+/**
+ * The order to build an outfit in: every garment after the garments it is worn over (wornOver), and otherwise by
+ * layer and then by place in the list. → indices
+ */
 export function buildOrder(recipes) {
-  const L = layersOf(recipes);
-  return recipes.map((r, i) => i).sort((a, b) => ((L[a] ?? 0) - (L[b] ?? 0)) || a - b);
+  const L = layersOf(recipes), over = wornOver(recipes), done = new Set(), order = [];
+  const key = (i) => [L[i] ?? 0, i];
+  while (order.length < recipes.length) {
+    let best = -1;
+    for (let i = 0; i < recipes.length; i++) {
+      if (done.has(i) || !over[i].every((j) => done.has(j))) continue;
+      if (best < 0 || key(i)[0] < key(best)[0] || (key(i)[0] === key(best)[0] && i < best)) best = i;
+    }
+    done.add(best); order.push(best);
+  }
+  return order;
 }
 
 /**

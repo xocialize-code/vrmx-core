@@ -78,6 +78,37 @@ export function legsReach(legs, footwear, L) {
   if (legs?.family !== 'legs' || footwear?.family !== 'footwear') return false;
   return legsHemY(buildValues(legs), L) <= footwearTopY(footwear.style, buildValues(footwear), L);
 }
+
+/**
+ * The standard body's leg landmarks (Spec's outfit body, ./levels.js outfitLandmarks), for what is read from recipes
+ * alone and must be the same on every body: the order between a leg garment and footwear (FITTING.md §5.8 rule 9).
+ */
+export const SPEC_LEGS = Object.freeze({ crotchY: 0.8006, kneeY: 0.5007, ankleY: 0.0859 });
+
+/** Whether a leg garment comes down to a shoe's or a boot's top, read on the standard body (legsReach on SPEC_LEGS). */
+export const legsMeet = (legs, footwear) => legsReach(legs, footwear, SPEC_LEGS);
+
+/**
+ * Whether footwear lies over a leg garment that comes down to it (FITTING.md §5.8 rule 9): by the leg garment's
+ * `legTuck` (`in`: tucked into the footwear; `out`: over it), or, without one, by how loose each is, read from the two
+ * recipes alone on the standard body's landmarks: the footwear goes over when its grown offset at its top is at least
+ * the leg garment's widest grown offset between the ankle and that top. (A boot built over trousers wider than it
+ * balloons; trousers over a boot hang over it.) legs, footwear: recipes.
+ */
+export function footwearOverLegs(legs, footwear) {
+  const lv = buildValues(legs);
+  if (lv.legTuck === 'in') return true;
+  if (lv.legTuck === 'out') return false;
+  const fv = buildValues(footwear), L = SPEC_LEGS, top = footwearTopY(footwear.style, fv, L);
+  const lo = clothOffsets('legs', legs.style, lv), fo = clothOffsets('footwear', footwear.style, fv);
+  const at = fo.clear + fo.thick + fo.ease + (footwear.style === 'boot' && top > L.ankleY + 0.04 ? fv.fit * 0.01 : 0);
+  let widest = 0;
+  for (let k = 0; k <= 10; k++) {
+    const y = L.ankleY + (top - L.ankleY) * k / 10;
+    widest = Math.max(widest, lo.clear + lo.thick + lo.ease + (legs.style === 'trousers' && y < L.kneeY ? lv.flare * (L.kneeY - y) * 0.18 : 0));
+  }
+  return at >= widest;
+}
 const isUpper = (fam) => fam === 'top' || fam === 'outer' || fam === 'dress';
 
 // cloth offsets: clearance off the skin, ease (looseness), thickness, and relaxing passes
@@ -2441,7 +2472,15 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   if (fam === 'neckwear') inner = inner.map((g) => (g?.parts?.some((p) => p.name === 'collar') ? { ...g, parts: g.parts.filter((p) => p.name !== 'collar') } : g));
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
   // (a tie, a bow and a tail are made where they lie)
+  // footwear built over what is under it keeps its sole where it was: the push out over socks or trousers is not
+  // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower)
+  const soleWas = fam === 'footwear' && inner.length ? parts.map((p) => p.position.slice()) : null;
   const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
+  if (soleWas) {
+    let low = Infinity;
+    for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);
+    parts.forEach((p, k) => { const w = soleWas[k], P = p.position; for (let i = 1; i < P.length; i += 3) if (w[i] < low + 0.02 && P[i] < w[i]) P[i] = w[i]; });
+  }
   // (nothing under it was in its way: its normals are its own again)
   if (squared && !cleared.most) shell.normal.set(squared);
   if (made.length) {

@@ -349,7 +349,19 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     }
     return shodIds.has(it.id);
   };
-  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it));
+  // (footwear, and socks under it, that keep a recipe and are built over other clothes than they were made over, by
+  // §5.8 rule 9, are built again so: on their bones they would be what they were made as)
+  // (and, on a reshaped body, the socks under such footwear: on their bones they would not be where it was built over them)
+  const free = (it) => methodFor(it) === 'bones' && it.manifest?.kind !== 'pin' && it.fitting?.auto !== false && !it.fitting?.adjust;
+  const ruledFoot = (it) => it.recipe?.recipe?.family === 'footwear' && free(it) && apart(it);
+  const ruled = (it) => {
+    if (!it.recipe?.recipe || !free(it)) return false;
+    if (it.recipe.recipe.family === 'footwear') return apart(it);
+    if (it.recipe.recipe.family !== 'socks' || !sk.shaped) return false;
+    const k = plan.rows.findIndex((r) => r.id === it.id);
+    return items.some((x) => ruledFoot(x) && plan.byId.get(x.id)?.over.includes(k));
+  };
+  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   if (moved && sk.identity) asked = asked.filter(apart);
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
@@ -580,7 +592,15 @@ export function wornPlan(items) {
   let unread = Infinity;
   for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, SLOT_LAYER[it.manifest?.slot] ?? Infinity);
   const R = worn.map((it) => it.recipe.recipe), over = wornOver(R);
-  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
+  // footwear, and a leg garment over footwear, lie over the worn items under them by §5.8 rule 9 (an order of their
+  // own, outfit/layers.js wornOver), in the same way: built over them as they are drawn
+  const ordered = (it, k) => {
+    if (it.fitting?.auto === false || it.manifest?.kind === 'pin') return false;
+    const f = R[k].family;
+    if (f === 'footwear') return !it.fitting?.adjust && over[k].length > 0;
+    return f === 'legs' && specFits(it.manifest, it.fitting) && over[k].some((j) => R[j].family === 'footwear');
+  };
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: liesOver(it) || ordered(it, k), over: over[k], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
     if (r.key !== null) return r.key;
