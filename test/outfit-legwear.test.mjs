@@ -178,6 +178,13 @@ test('worn, legwear is fitted first, and what is worn over it is built over it',
   const r = await drawAvatar(b, { spec: SPEC });
   assert.deepEqual(r.fit.items.map((x) => ids.indexOf(x.id)), [2, 0, 1]);
   assert.deepEqual(r.fit.items[1].over.map((id) => ids.indexOf(id)).sort(), [1, 2]);
+  // with socks worn too: socks are fitted by their bones, so they are listed before the items fitted to the body and
+  // nothing is fitted against them; of those fitted to the body, the legwear is still first
+  const b2 = createBundle({ avatar: SPEC }), ids2 = [];
+  for (const x of [skirt, tee, await one('socks'), tights]) { const { id } = await addItem(b2, x); await putOn(b2, id); ids2.push(id); }
+  b2.docs.edits = setEdits(newEdits(), Object.entries({ 'body.height': 1, 'body.physique': 1 }));
+  const r2 = await drawAvatar(b2, { spec: SPEC });
+  assert.deepEqual(r2.fit.items.map((x) => [ids2.indexOf(x.id), x.method]), [[2, 'bones'], [3, 'recipe'], [0, 'recipe'], [1, 'recipe']]);
   // legwear that keeps no recipe could lie under a skirt, so the skirt is held as it was made; the guard reads the
   // slot, and a slot it does not know holds nothing
   const read = async (bytes) => { const item = await readItem(bytes); return { manifest: item.manifest, fitting: null, recipe: await recipeOfItem(item) }; };
