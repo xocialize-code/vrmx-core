@@ -11,11 +11,11 @@ export {
   sleeveEnd, sleeveForEnd, SLEEVE_BINS, sleeveBin, sleeveForBin,
 } from './levels.js';
 export { READING_QUESTION, READING_TRIGGERS, UNTRUSTED_BINS, STAND_INS, SECOND_TWENTIETHS, secondColour, clothColours, replyJson, fromReading } from './reading.js';
-export { slotOfRecipe, cannotWearTogether, wearClashes, wornInOrder, wearableSet } from './wearing.js';
+export { wornAs, slotOfRecipe, cannotWearTogether, wearClashes, wornInOrder, wearableSet } from './wearing.js';
 export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body.js';
 export { makeGarment, buildValues, mayHaveBones, skirtWeights, detailFrame, ringSpan, BAND_NAMES, HANG_NAMES, HOOD_LIP, OUTFIT_BUILDER_VERSION } from './build.js';
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, garmentNameOf, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, recipeOfItem, picturesOfItem } from './item.js';
-export { underOf, swingOf, wornOver, tuckOf, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
+export { underOf, swingOf, layersOf, wornOver, tuckOf, buildOrder, buildOutfit, buildKey, buildKeys, madeKey } from './layers.js';
 export { SWING, planSwing, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, rigRest, tailRows, tailSkin, planTail } from './swing.js';
 export { TAIL_CLEAR, tailLine } from './pins.js';
 export { clearInner, clothThickness, layerGap } from './clear.js';

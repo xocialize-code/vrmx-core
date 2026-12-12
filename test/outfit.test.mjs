@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Validator } from '@cfworker/json-schema';
 import {
-  FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, PRESETS, PRESET_IDS, RECIPE_SCHEMA, LEGACY_KINDS,
+  FIELDS, FAMILIES, FAMILY_NAMES, ITEM_TYPE_OF, itemTypeOf, PRESETS, PRESET_IDS, RECIPE_SCHEMA, LEGACY_KINDS,
   newRecipe, restyle, checkRecipe, fromLegacy, toLegacy, fieldsOf,
   outfitLandmarks, SPEC_LANDMARKS, lengthSpan, hemHeight, lengthForHeight, lengthBin, binHeight, LENGTH_BINS, measuresTop,
   sleeveEnd, sleeveForEnd, sleeveBin, sleeveForBin, SLEEVE_BINS,
@@ -35,7 +35,9 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
     assert.equal(ITEM_TYPES[m.type].slot, m.slot, family);
     assert.ok(SLOTS.includes(m.slot));
   }
-  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['legs', 'outer']);
+  // (legs were open while leggings shared `bottoms` with a skirt; they are legwear now, VRMX-A §7.2, D48)
+  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['outer']);
+  assert.deepEqual([itemTypeOf('legs', 'leggings').type, itemTypeOf('legs', 'leggings').slot, itemTypeOf('legs', 'trousers').type, itemTypeOf('legs', 'trousers').slot], ['legwear', 'legwear', 'pants', 'bottoms']);
 });
 
 test('all the presets make recipes that check clean, and the schema alone agrees', () => {
@@ -346,9 +348,11 @@ test('a garment whose colour was read takes its trim and second colours from tha
   assert.equal(needsBake(plain('shirt')), true); // its buttons, in the second colour
   assert.equal(needsBake(fromReading({ garments: [{ kind: 'skirt', color: 'navy' }] }).recipes[0].look), true); // the preset's plaid, navy on navy
 
-  // a stand-in is a garment that was read too: black tights have no red tops
-  const worn = fromReading({ garments: [{ kind: 'dress', color: 'red' }, { kind: 'leggings', color: 'black', pattern: 'knit' }] });
-  const tights = worn.recipes.find((r) => r.preset === 'socks');
+  // a stand-in is a garment that was read too (trousers read beside a dress, made as leggings): black tights keep
+  // their own colours
+  const worn = fromReading({ garments: [{ kind: 'dress', color: 'red' }, { kind: 'pants', color: 'black', pattern: 'knit' }] });
+  const tights = worn.recipes.find((r) => r.preset === 'leggings');
+  assert.deepEqual(worn.findings.map((f) => f.code), ['outfit.reading.stand-in']);
   assert.deepEqual(tights.look.colors, { base: '#1a1a1a', pattern: '#6a6a6a', trim: '#1a1a1a' });
   assert.equal(tights.look.pattern.type, 'knit');
   // and so is a garment set aside

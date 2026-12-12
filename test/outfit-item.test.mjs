@@ -11,7 +11,7 @@ import { outfitBody } from '../src/outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION } from '../src/outfit/build.js';
 import { newRecipe } from '../src/outfit/recipe.js';
 import { PRESETS } from '../src/outfit/presets.js';
-import { ITEM_TYPE_OF } from '../src/outfit/families.js';
+import { ITEM_TYPE_OF, itemTypeOf } from '../src/outfit/families.js';
 import { outfitItem, outfitItems, recipeOfItem, underOf, lookColours, liningColours, hasLining, OUTFIT_EXTENSION, BAKED_SHADE } from '../src/outfit/item.js';
 import { needsBake, partLooks, bakePart, encodePng } from '../src/outfit/bake.js';
 import { specVrm, noSpec } from './helpers.mjs';
@@ -59,7 +59,9 @@ test('every preset is an item that checks clean, with a model that is the garmen
     const { bytes, item, built } = await outfitItem(spec(), recipe, { meta: META, body: body() });
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
-    assert.equal(m.type, ITEM_TYPE_OF[p.family].type, id);
+    // (its family's type, or its style's own: the leggings style is legwear, VRMX-W §6, W44)
+    assert.equal(m.type, itemTypeOf(p.family, p.style).type, id);
+    assert.equal(m.type, id === 'leggings' ? 'legwear' : ITEM_TYPE_OF[p.family].type, id);
     assert.equal(m.kind, ITEM_TYPE_OF[p.family].kind === 'pin' ? 'pin' : 'worn', id);
     assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((f) => ITEM_TYPE_OF[f].kind === 'pin'), ['headwear', 'eyewear', 'tail']);
     if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');

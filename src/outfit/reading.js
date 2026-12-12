@@ -7,9 +7,10 @@
 // shape, a garment outside the vocabulary, and a garment set aside.
 //
 // The recipes a reading gives can be worn together (./wearing.js; VRMX-A §7.2: one item in a slot, a dress with no top
-// and nothing on the legs). A picture can show more than that, and a reader can name what is not there, so: legs read
-// under a skirt or a dress are made as long socks (STAND_INS), the largest set that can be worn is kept, and every
-// other garment is set aside with what it could not be worn with, never dropped.
+// and no trousers, legwear under a skirt or a dress). A reader can name what cannot be worn so, and what is not there,
+// so: trousers and shorts read beside a skirt or a dress are made as leggings, which are worn under one (STAND_INS),
+// the largest set that can be worn is kept, and every other garment is set aside with what it could not be worn
+// with, never dropped.
 //
 // A reader names one colour for a garment and nothing else of its look. A preset's trim, pattern colour, lining and
 // buttons were chosen for the preset's own cloth, so on a garment whose colour was read they are taken from the
@@ -53,15 +54,18 @@ export const READING_QUESTION = `${[
 export const READING_TRIGGERS = Object.freeze(['no-json', 'wrong-shape', 'out-of-vocabulary', 'set-aside']);
 
 /**
- * Garments made as another when read beside a skirt or a dress, which the slots cannot wear them with: leggings, and
- * trousers (which the reader has said for leggings, and for long socks, under a skirt or a dress), become socks at
- * their full length, in the colour and pattern read. They stand in for tights. Shorts are not changed: a sock is no
- * stand-in for them.
- * `{ kind as asked: { preset, under: [families], values } }`
+ * Garments made as leggings when read beside a skirt or a dress: trousers cannot be worn with one, and legwear is worn
+ * under it (VRMX-A §7.2, D48). The leggings take the length, the colour and the pattern of the garment read.
+ * - `pants`, always: where a reader said trousers beside a skirt or a dress, what was there was tights, leggings or
+ *   long socks, not trousers (every case of the measure).
+ * - `shorts`, only where that lets more of the reading be worn (`when: 'more'`): a top and shorts are an outfit of
+ *   their own, and a dress named beside them may be the reader's and not the picture's.
+ * Leggings read beside a skirt or a dress are legwear as they are, and need none.
+ * `{ kind as asked: { preset, under: [families], keep: [values kept from the garment read], when: 'always' | 'more' } }`
  */
 export const STAND_INS = Object.freeze({
-  leggings: Object.freeze({ preset: 'socks', under: Object.freeze(['skirt', 'dress']), values: Object.freeze({ length: 1 }) }),
-  pants: Object.freeze({ preset: 'socks', under: Object.freeze(['skirt', 'dress']), values: Object.freeze({ length: 1 }) }),
+  pants: Object.freeze({ preset: 'leggings', under: Object.freeze(['skirt', 'dress']), keep: Object.freeze(['length']), when: 'always' }),
+  shorts: Object.freeze({ preset: 'leggings', under: Object.freeze(['skirt', 'dress']), keep: Object.freeze(['length']), when: 'more' }),
 });
 
 /**
@@ -220,26 +224,38 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     read.push({ where, said: g.kind, kind: preset ?? family, as: `"${g.kind}"` });
   });
 
-  // legs under a skirt or a dress: the stand-in, in the garment's place
-  recipes = recipes.map((r, i) => {
+  // trousers and shorts beside a skirt or a dress: made as leggings, in the garment's place
+  const standIn = (i) => {
     const s = STAND_INS[read[i].kind];
     const over = s && recipes.find((o) => s.under.includes(o.family));
-    if (!over) return r;
-    const t = newRecipe(s.preset);
-    Object.assign(t.values, s.values);
+    if (!over) return null;
+    const r = recipes[i], t = newRecipe(s.preset);
     t.evidence.family = { from: 'reader', how: 'guess', said: read[i].said };
-    for (const k of Object.keys(s.values)) t.evidence[`values.${k}`] = { from: 'reader', how: 'guess', said: read[i].said };
+    for (const k of s.keep) {
+      t.values[k] = r.values[k];
+      t.evidence[`values.${k}`] = r.evidence[`values.${k}`] ?? { from: 'reader', how: 'guess', said: read[i].said };
+    }
     for (const k of ['look.colors.base', 'look.pattern.type']) {
       if (!r.evidence[k]) continue;
       t.evidence[k] = r.evidence[k];
       if (k === 'look.colors.base') t.look.colors.base = r.look.colors.base; else t.look.pattern.type = r.look.pattern.type;
     }
-    note('outfit.reading.stand-in', `"${read[i].said}" cannot be worn with a ${over.family} (VRMX-A §7.2); it was made as long ${s.preset}, which stand in for it`, read[i].where);
-    read[i].as = `the long ${s.preset} made from "${read[i].said}"`;
-    const problems = checkRecipe(t, { where: read[i].where });
+    return { recipe: t, over, preset: s.preset, when: s.when };
+  };
+  const take = (i, made) => {
+    note('outfit.reading.stand-in', `"${read[i].said}" cannot be worn with a ${made.over.family} (VRMX-A §7.2); it was made as ${made.preset}, which are worn under one`, read[i].where);
+    read[i].as = `the ${made.preset} made from "${read[i].said}"`;
+    const problems = checkRecipe(made.recipe, { where: read[i].where });
     if (problems.length) findings.push(...problems);
-    return t;
-  });
+    return made.recipe;
+  };
+  recipes = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'always' ? take(i, made) : r; });
+  // (shorts: only where more of the reading can then be worn)
+  const maybe = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'more' ? made : null; });
+  if (maybe.some(Boolean)) {
+    const swapped = recipes.map((r, i) => maybe[i]?.recipe ?? r);
+    if (wearableSet(swapped).keep.length > wearableSet(recipes).keep.length) recipes = recipes.map((r, i) => (maybe[i] ? take(i, maybe[i]) : r));
+  }
 
   // a garment whose colour was read: its trim and second colours from that colour, not its preset's (a stand-in's
   // too, and a garment about to be set aside)

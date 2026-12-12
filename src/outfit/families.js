@@ -189,9 +189,9 @@ export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES));
 /**
  * How a family is written as a VRMX-W item (its type, VRMXW §6) and worn (its slot, VRMXA §7.2). Headwear is a pin
  * on the head (every vertex of it is weighted wholly to the head). An apron is a `bodyAccessory`: VRMX-W has no apron
- * type, and a body accessory is worn on the skeleton beside the clothes. Two are open: legs and skirt share
- * `bottoms`, so leggings can't go under a skirt; VRMX-A puts jackets in `tops` and robes in `onepiece`, where
- * VRMX-W's `coat` is `outer`.
+ * type, and a body accessory is worn on the skeleton beside the clothes. Leggings are legwear, worn under a skirt or
+ * a dress (ITEM_TYPE_OF_STYLE; VRMX-A §7.2, D48); trousers and shorts are `pants`. One is open: VRMX-A puts jackets
+ * in `tops` and robes in `onepiece`, where VRMX-W's `coat` is `outer`.
  */
 export const ITEM_TYPE_OF = Object.freeze({
   top: { type: 'top', slot: 'tops' },
@@ -199,7 +199,7 @@ export const ITEM_TYPE_OF = Object.freeze({
   dress: { type: 'dress', slot: 'onepiece' },
   apron: { type: 'bodyAccessory', slot: 'accessory' },
   skirt: { type: 'skirt', slot: 'bottoms' },
-  legs: { type: 'pants', slot: 'bottoms', open: 'leggings share bottoms with a skirt' },
+  legs: { type: 'pants', slot: 'bottoms' },
   socks: { type: 'socks', slot: 'socks' },
   footwear: { type: 'shoes', slot: 'shoes' },
   gloves: { type: 'gloves', slot: 'gloves' },
@@ -213,8 +213,9 @@ export const ITEM_TYPE_OF = Object.freeze({
   tail: { type: 'tail', slot: 'accessory', kind: 'pin', bone: 'hips' },
 });
 
-// what a style is written as, where it differs from its family ('family/style')
-const ITEM_TYPE_OF_STYLE = Object.freeze({});
+// what a style is written as, where it differs from its family ('family/style'): the leggings style, at any length,
+// is legwear (VRMX-W §6, W44). Items of it made before were `pants` in `bottoms`, and stay so (D48e).
+const ITEM_TYPE_OF_STYLE = Object.freeze({ 'legs/leggings': Object.freeze({ type: 'legwear', slot: 'legwear' }) });
 
 // a tail that swings bends with its own chain, which a mesh pinned under one bone cannot: it is an accessory that
 // bends, skinned like any worn item (VRMX-W §6 `bodyAccessory`)

@@ -3,23 +3,30 @@
 // These say so before anything is worn: which pairs clash, what putting the garments on in order leaves on, and the
 // set to keep when a list has to be one that can be worn.
 
-import { slotsClash } from '../closet/slots.js';
+import { itemsClash } from '../closet/slots.js';
 import { itemTypeOf } from './families.js';
 import { buildValues } from './build.js';
 
-/** The slot a recipe's item is worn in (families.js itemTypeOf), or null for a family there is no item of. */
-export function slotOfRecipe(recipe) {
-  return itemTypeOf(recipe.family, recipe.style, buildValues(recipe))?.slot ?? null;
+/**
+ * How a recipe's item is worn: its slot and its type (families.js itemTypeOf), which is what the wearing rules read
+ * (../closet/slots.js itemsClash). → { slot, type }, both null for a family there is no item of
+ */
+export function wornAs(recipe) {
+  const t = itemTypeOf(recipe.family, recipe.style, buildValues(recipe));
+  return { slot: t?.slot ?? null, type: t?.type ?? null };
 }
 
-/** Whether the items of two recipes cannot be worn together, by their slots. */
-export const cannotWearTogether = (a, b) => slotsClash(slotOfRecipe(a), slotOfRecipe(b));
+/** The slot a recipe's item is worn in (families.js itemTypeOf), or null for a family there is no item of. */
+export const slotOfRecipe = (recipe) => wornAs(recipe).slot;
+
+/** Whether the items of two recipes cannot be worn together, by their slots and types. */
+export const cannotWearTogether = (a, b) => itemsClash(wornAs(a), wornAs(b));
 
 /** Every pair of garments that cannot be worn together. → [[i, j]] with i < j, in the list's order */
 export function wearClashes(recipes) {
-  const slots = recipes.map(slotOfRecipe);
+  const as = recipes.map(wornAs);
   const out = [];
-  for (let i = 0; i < recipes.length; i++) for (let j = i + 1; j < recipes.length; j++) if (slotsClash(slots[i], slots[j])) out.push([i, j]);
+  for (let i = 0; i < recipes.length; i++) for (let j = i + 1; j < recipes.length; j++) if (itemsClash(as[i], as[j])) out.push([i, j]);
   return out;
 }
 
@@ -29,12 +36,12 @@ export function wearClashes(recipes) {
  * whose putting on took `index` off
  */
 export function wornInOrder(recipes) {
-  const slots = recipes.map(slotOfRecipe);
+  const as = recipes.map(wornAs);
   let worn = [];
   const off = [];
   recipes.forEach((_, i) => {
-    for (const w of worn) if (slotsClash(slots[w], slots[i])) off.push({ index: w, by: i });
-    worn = worn.filter((w) => !slotsClash(slots[w], slots[i]));
+    for (const w of worn) if (itemsClash(as[w], as[i])) off.push({ index: w, by: i });
+    worn = worn.filter((w) => !itemsClash(as[w], as[i]));
     worn.push(i);
   });
   return { worn, off: off.sort((a, b) => a.index - b.index) };
@@ -50,8 +57,8 @@ const TRY_ALL = 12;
  * garments it cannot be worn with
  */
 export function wearableSet(recipes) {
-  const slots = recipes.map(slotOfRecipe);
-  const clash = (i, j) => slotsClash(slots[i], slots[j]);
+  const as = recipes.map(wornAs);
+  const clash = (i, j) => itemsClash(as[i], as[j]);
   const inClash = recipes.map((_, i) => recipes.some((__, j) => j !== i && clash(i, j)));
   const c = recipes.map((_, i) => i).filter((i) => inClash[i]);
   let best = [];
@@ -60,7 +67,7 @@ export function wearableSet(recipes) {
   } else {
     const better = (a, b) => {
       if (a.length !== b.length) return a.length > b.length;
-      const one = (s) => s.some((i) => slots[i] === 'onepiece');
+      const one = (s) => s.some((i) => as[i].slot === 'onepiece');
       if (one(a) !== one(b)) return one(a);
       for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] < b[k];
       return false;

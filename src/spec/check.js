@@ -493,7 +493,7 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
       for (const e of arr(cl.items)) {
         if (!isObj(e) || typeof e.id !== 'string') continue;
         if (byId.has(e.id)) F.error('closet.c3', join(where, named.closet), `lists item ${e.id} twice`);
-        byId.set(e.id, { entry: e, states: arr(e.states).map((x) => x?.name), slot: e.slot });
+        byId.set(e.id, { entry: e, states: arr(e.states).map((x) => x?.name), slot: e.slot, type: e.type });
         closetIds.add(e.id);
         if (typeof e.file !== 'string') continue;
         files.add(e.file);
@@ -516,14 +516,18 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
       if (typeof cl.hair === 'string' && byId.get(cl.hair)?.slot !== 'hair') F.error('closet.hair', join(where, named.closet, 'hair'), 'names no hair piece in the closet');
       const checkSet = (ids, states, w) => {
         const slots = new Map();
+        let trousers = false;
         for (const id of arr(ids)) {
           const it = byId.get(id);
           if (!it) { F.error('closet.c4', w, `lists ${id}, which is not in the closet`); continue; }
           if (it.slot === 'hair') F.error('closet.c4', w, 'lists a hair piece: hair is chosen once (D4)');
           if (it.slot !== 'accessory') slots.set(it.slot, (slots.get(it.slot) || 0) + 1);
+          // (the type is the entry's own, D48a: an entry that records none is not trousers)
+          if (it.type === 'pants') trousers = true;
         }
         for (const [slot, n] of slots) if (n > 1 && slot !== 'hair') F.error('closet.c4', w, `has ${n} items in the slot "${slot}"; one per slot except accessory`);
         if (slots.has('onepiece') && (slots.has('tops') || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops or bottoms');
+        if (slots.has('legwear') && trousers) F.error('closet.c4', w, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
         for (const [id, st] of Object.entries(obj(states))) {
           if (!arr(ids).includes(id)) { F.error('closet.c5', w, `records a state for ${id}, which it doesn't list`); continue; }
           if (byId.has(id) && !byId.get(id).states.includes(st)) F.error('closet.c5', w, `records the state "${st}" for ${id}, which the item does not have`);

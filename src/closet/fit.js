@@ -55,8 +55,8 @@ const BY_KEY = Object.fromEntries(FIT_CONTROLS.map((c) => [c.key, c]));
 export const EASES = Object.freeze(['fitted', 'relaxed']);
 export const HEM_ANCHORS = Object.freeze(['body', 'absolute']);
 export const FIT_METHODS = Object.freeze(['spec-fit', 'bones', 'head', 'pin']);
-/** The slots Spec-fit fits (VRMXW §7; FITTING.md §1): tops, bottoms, one-pieces and coats. */
-export const SPEC_FIT_SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer']);
+/** The slots Spec-fit fits (VRMXW §7; FITTING.md §1): tops, bottoms, one-pieces, coats and legwear. */
+export const SPEC_FIT_SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer', 'legwear']);
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -209,7 +209,7 @@ export function itemTags(manifest, stateName) {
 
 /**
  * The method an item is fitted by here: its own. `spec-fit` is used for the slots it covers (tops,
- * bottoms, one-pieces, coats) unless the character switched the automatic fit off (VRMXA §7.5
+ * bottoms, one-pieces, coats, legwear) unless the character switched the automatic fit off (VRMXA §7.5
  * `auto`), when the item follows the bones as authored; an item asking `spec-fit` in another slot
  * (shoes, socks: FITTING.md §1 leaves them for later) is fitted by `bones` (CLOSET.md §4).
  */

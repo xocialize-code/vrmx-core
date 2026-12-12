@@ -249,7 +249,7 @@ test('the plan: while a garment that keeps no recipe could lie under it, an item
   for (const slot of ['hair', 'shoes', 'gloves', 'accessory']) assert.deepEqual(wornApart([bare(made[0], slot), ...mixed]).sort(), ['garter', 'jacket', 'skirt', 'tail', 'tie'], slot);
   assert.deepEqual(wornApart([{ id: 'hat', manifest: { slot: 'tops', kind: 'pin' }, recipe: null }, ...mixed]).sort(), ['garter', 'jacket', 'skirt', 'tail', 'tie']);
   // every slot the format names has its place here, so a new one cannot pass as "under nothing" unseen
-  const HELD = { tops: ['jacket', 'skirt', 'tail', 'tie'], bottoms: ['jacket', 'skirt', 'tail', 'tie'], socks: ['jacket', 'skirt', 'tail', 'tie'], onepiece: ['jacket', 'skirt', 'tail', 'tie'], outer: ['jacket', 'tail'], shoes: [], gloves: [], accessory: [], hair: [] };
+  const HELD = { tops: ['jacket', 'skirt', 'tail', 'tie'], bottoms: ['jacket', 'skirt', 'tail', 'tie'], socks: ['jacket', 'skirt', 'tail', 'tie'], legwear: ['jacket', 'skirt', 'tail', 'tie'], onepiece: ['jacket', 'skirt', 'tail', 'tie'], outer: ['jacket', 'tail'], shoes: [], gloves: [], accessory: [], hair: [] };
   assert.deepEqual(Object.keys(HELD).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) assert.deepEqual(heldOf([bare(made[0], slot), ...mixed.slice(1)]), HELD[slot], slot);
 });

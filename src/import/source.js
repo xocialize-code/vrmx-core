@@ -176,7 +176,7 @@ export function bodySecondaryBones(json, bin, pieces) {
 
 // VRoid's clothing parts → an item type (VRMXW §6)
 const PART_TYPE = { tops: 'top', top: 'top', bottom: 'pants', shoe: 'shoes', hair: 'hair', bottoms: 'pants', onepiece: 'dress', shoes: 'shoes', socks: 'socks', inner: 'socks', gloves: 'gloves', glove: 'gloves', coat: 'coat', outer: 'coat', jacket: 'coat', skirt: 'skirt', pants: 'pants', hat: 'hat', headdress: 'hat', accessory: null };
-const TYPE_NAMES = { bodyAccessory: 'Accessory', top: 'Top', pants: 'Trousers', skirt: 'Skirt', dress: 'Dress', coat: 'Coat', socks: 'Socks', shoes: 'Shoes', gloves: 'Gloves', hair: 'Hair', hat: 'Hat', glasses: 'Glasses', earrings: 'Earrings', necklace: 'Necklace', back: 'Back piece', belt: 'Belt', tail: 'Tail', charm: 'Charm', handR: 'Right-hand prop', handL: 'Left-hand prop' };
+const TYPE_NAMES = { bodyAccessory: 'Accessory', top: 'Top', pants: 'Trousers', skirt: 'Skirt', dress: 'Dress', coat: 'Coat', legwear: 'Legwear', socks: 'Socks', shoes: 'Shoes', gloves: 'Gloves', hair: 'Hair', hat: 'Hat', glasses: 'Glasses', earrings: 'Earrings', necklace: 'Necklace', back: 'Back piece', belt: 'Belt', tail: 'Tail', charm: 'Charm', handR: 'Right-hand prop', handL: 'Left-hand prop' };
 /** The type of an accessory that is skinned rather than pinned (VRMXW §6 `bodyAccessory`, SPEC-QUESTIONS #38). */
 export const WORN_ACCESSORY = 'bodyAccessory';
 export const typeName = (t) => TYPE_NAMES[t] || t;
@@ -187,7 +187,7 @@ function bonesAgree(type, regions, bones) {
   switch (type) {
     case 'top': case 'coat': return torso;
     case 'dress': return torso && leg;
-    case 'pants': case 'skirt': return bones.has('hips') && leg;
+    case 'pants': case 'legwear': case 'skirt': return bones.has('hips') && leg;
     case 'shoes': return foot;
     case 'socks': return foot || leg;
     case 'gloves': return regions.has('arm');

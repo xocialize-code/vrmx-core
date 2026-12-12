@@ -222,7 +222,7 @@ export function reopenGroup(doc, id, { opts } = {}) {
 
 /**
  * Groups that can't all be worn together (VRMXA §7.2: one item per slot except accessories; a one-piece takes the
- * place of a top and bottoms). Among the groups not skipped by default, or those of `statuses`. Nothing is merged:
+ * place of a top and bottoms; legwear and trousers take each other's place). Among the groups not skipped by default, or those of `statuses`. Nothing is merged:
  * the person merges them or chooses another slot. → [{ slot, groups: [ids], names: [names], text }]
  */
 export function slotClashes(doc, { statuses = ['waiting', 'approved'] } = {}) {
@@ -238,6 +238,10 @@ export function slotClashes(doc, { statuses = ['waiting', 'approved'] } = {}) {
   const under = [...(bySlot.get('tops') || []), ...(bySlot.get('bottoms') || [])];
   if (one.length && under.length) {
     out.push({ slot: 'onepiece', groups: [...one, ...under].map((g) => g.id), names: [...one, ...under].map((g) => g.name), text: `${one.map((g) => `"${g.name}"`).join(' and ')} is a one-piece, which takes the place of ${under.map((g) => `"${g.name}"`).join(' and ')} when worn. Choose another type for one, or merge them.` });
+  }
+  const legwear = bySlot.get('legwear') || [], trousers = live.filter((g) => g.type === 'pants' && g.slot !== 'legwear');
+  if (legwear.length && trousers.length) {
+    out.push({ slot: 'legwear', groups: [...legwear, ...trousers].map((g) => g.id), names: [...legwear, ...trousers].map((g) => g.name), text: `${legwear.map((g) => `"${g.name}"`).join(' and ')} is legwear, which is worn under a skirt or a dress and not with trousers (${trousers.map((g) => `"${g.name}"`).join(' and ')}): the two take each other's place, so one would come in as a spare.` });
   }
   return out;
 }

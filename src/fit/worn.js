@@ -35,7 +35,8 @@ import { layerOf, layerOfRecipe } from '../outfit/families.js';
 
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
-const SLOT_RANK = { socks: 0, gloves: 0, bottoms: 1, onepiece: 1, shoes: 1, tops: 2, outer: 3, accessory: 4, hair: 5 };
+// (legwear first, FITTING.md §5.5, D48d: what is worn over it is fitted after it)
+const SLOT_RANK = { legwear: -1, socks: 0, gloves: 0, bottoms: 1, onepiece: 1, shoes: 1, tops: 2, outer: 3, accessory: 4, hair: 5 };
 
 /**
  * Does Spec-fit fit this item here? Its manifest asks for `spec-fit`, its slot is one Spec-fit covers,
@@ -523,7 +524,7 @@ const liesOver = (it) => {
 // garment nothing is known but its model, so what could lie over it is not built over the others either (it would
 // be built as though that garment were not there, which is worse than as it was made). Hair, shoes, gloves and
 // accessories are under nothing here.
-const SLOT_LAYER = Object.freeze({ socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
+const SLOT_LAYER = Object.freeze({ legwear: 1, socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
 /** Why an item that lies over other clothes is left as it was made while a garment with no recipe is worn. */
 export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which could lie under it';
 
@@ -536,7 +537,7 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  * layer the one put on later is over the other), the build it is drawn as (outfit/layers.js buildKey: one that lies
  * over other clothes is built over those worn under it as they are drawn, any other as its own document says), and
  * whether that is another build than the one it was made as (`apart`). While a worn garment that keeps no recipe
- * could lie under one (by its slot: socks, bottoms and tops under all of them, a one-piece under what lies over a
+ * could lie under one (by its slot: legwear, socks, bottoms and tops under all of them, a one-piece under what lies over a
  * dress, an outer garment under another and under a tail), that one is left as it was made (`held`, where it would
  * have been built otherwise). Nothing is built here.
  * An apron or a robe swings as it was made to (outfit/layers.js swingOf: as the dress or skirt it was made over);

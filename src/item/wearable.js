@@ -24,7 +24,7 @@ export const WEAR_STEPS = Object.freeze(['type', 'place', 'bind', 'movement']);
 // where each type sits on the body (WEAR_TYPES, `place`)
 const PLACES = {
   dress: { top: 'shoulder', bottom: 'knee' }, top: { top: 'shoulder', bottom: 'hips' }, coat: { top: 'shoulder', bottom: 'knee' },
-  skirt: { top: 'waist', bottom: 'knee' }, pants: { top: 'waist', bottom: 'ground' }, socks: { top: 'knee', bottom: 'ground' },
+  skirt: { top: 'waist', bottom: 'knee' }, pants: { top: 'waist', bottom: 'ground' }, legwear: { top: 'waist', bottom: 'ground' }, socks: { top: 'knee', bottom: 'ground' },
   shoes: { top: 'ankle', bottom: 'ground', width: 'feet' }, hat: { at: 'headTop', ref: 'bottom', width: 'head', widthMul: 1.25, sink: 0.05 },
   glasses: { at: 'eyes', ref: 'center', width: 'head', widthMul: 1.05 }, necklace: { at: 'neck', ref: 'center', width: 'neck', widthMul: 1.6 },
   belt: { at: 'waist', ref: 'center', width: 'waist', widthMul: 1.08 }, handR: { at: 'rightHand', ref: 'center' }, handL: { at: 'leftHand', ref: 'center' },

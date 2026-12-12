@@ -21,7 +21,7 @@ import { avatarOf, setDocument, setEntry } from '../vrmxa.js';
 import { closetEntryFor, itemFromBareGlb, readItem, RefusedError, writeItem } from '../vrmxw.js';
 import { isZip } from '../zip.js';
 import { cleanFitting, methodFor, stateOf } from './fit.js';
-import { slotsClash } from './slots.js';
+import { slotsClash, itemsClash, legwearWithTrousers } from './slots.js';
 
 export class ClosetError extends Error {
   constructor(code, message) {
@@ -78,7 +78,7 @@ export function outfitItems(closet, ids) {
 
 /**
  * The items a list can't hold together, by the slot rules (VRMXA §7.2): one per slot except
- * `accessory`; a `onepiece` with no `tops` or `bottoms`. → [text]
+ * `accessory`; a `onepiece` with no `tops` or `bottoms`; legwear with no trousers. → [text]
  */
 export function slotProblems(closet, ids) {
   const out = [];
@@ -94,6 +94,7 @@ export function slotProblems(closet, ids) {
   // (one rule, ./slots.js; hair has its own line above)
   for (const [s, list] of slots) if (list.length > 1 && s !== 'hair' && slotsClash(s, s)) out.push(`${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
   if (slots.has('onepiece') && [...slots.keys()].some((s) => s !== 'onepiece' && slotsClash('onepiece', s))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
+  if (legwearWithTrousers(ids.map((id) => entryOf(closet, id)))) out.push('legwear with trousers: an item in the slot "legwear" is not worn with one of type "pants" (VRMXA §7.2)');
   return out;
 }
 
@@ -288,7 +289,7 @@ export function displacedBy(closet, id) {
     if (w === id) return false;
     const o = entryOf(closet, w);
     if (!o) return false;
-    return slotsClash(e.slot, o.slot);
+    return itemsClash(e, o);
   });
 }
 

@@ -24,7 +24,7 @@ const applyLin = (m, v) => [m[0] * v[0] + m[4] * v[1] + m[8] * v[2], m[1] * v[0]
 
 /** Can this item be fitted again from its source? → null, or the reason it can't. */
 export function refitProblem(manifest) {
-  if (manifest?.fit?.method !== 'spec-fit' || !SPEC_FIT_SLOTS.includes(manifest?.slot)) return 'Spec-fit covers tops, bottoms, one-pieces and coats';
+  if (manifest?.fit?.method !== 'spec-fit' || !SPEC_FIT_SLOTS.includes(manifest?.slot)) return 'Spec-fit covers tops, bottoms, one-pieces, coats and legwear';
   if (manifest?.origin?.fit !== 'bones') return manifest?.origin?.fit === 'spec-fit' ? 'it was brought onto Spec by Spec-fit already' : 'it was not brought in from another body by its bones';
   if (!/^[0-9a-f]{64}$/.test(manifest?.origin?.sha256 || '')) return 'its origin does not name the file it came from (origin.sha256)';
   return null;

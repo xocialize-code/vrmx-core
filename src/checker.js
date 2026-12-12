@@ -25,6 +25,7 @@ import {
 } from './vocab.js';
 import { entryNameProblem, inflateEntry, isZip, scanZip } from './zip.js';
 import { withRule } from './rules.js';
+import { legwearWithTrousers } from './closet/slots.js';
 import { checkDocument } from './schema/index.js';
 
 const REQUIRED_HUMAN_BONES = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
@@ -1117,6 +1118,8 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
     if (new Set(list).size !== list.length) R.error('closet.c4', sat, 'lists an item twice');
     for (const [s, ids2] of slots) if (ids2.length > 1 && s !== 'hair') R.error('closet.c4', sat, `has ${ids2.length} items in the slot "${s}"; one per slot except accessory (VRMXA §7.2)`);
     if (slots.has('onepiece') && (slots.has('tops') || slots.has('bottoms'))) R.error('closet.c4', sat, 'has a onepiece with tops or bottoms (VRMXA §7.2)');
+    // (the type is the entry's own, as the closet's operations read it: an entry that records none is not trousers)
+    if (legwearWithTrousers(list.map((id) => (byId.has(id) ? { slot: slotOf(id), type: byId.get(id).type } : null)))) R.error('closet.c4', sat, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
     for (const [id, st] of Object.entries(obj(states))) {
       if (!list.includes(id)) { R.error('closet.c5', sat, `records a state for ${id}, which it doesn't list`); continue; }
       const names = byId.get(id)?.__states ?? arr(byId.get(id)?.states).map((s) => s?.name);
