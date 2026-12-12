@@ -286,14 +286,18 @@ function turnEdges(part, n, place, near, space) {
  * 6 cm counted a shirt's neckline 38 mm below a choker pushed 23 of its 110 vertices out, by up to 32 mm.
  * A part grown from the skin (`part.grown`) is pushed, near its open edges, the way it was grown (turnEdges); a band
  * (`under`) is not: it comes with its normals set square to what it goes round.
+ * edges: where a vertex's nearest inner point is on that cloth's open edge and to the side of it (pastEdge), push it
+ * only as far as it is near that edge point, not along the edge's normal (FITTING.md §5.8 rule 9: footwear over socks
+ * or a leg garment, a leg garment over footwear). A boot's top edge leans its normal down, and a trouser vertex 44 to
+ * 54 mm above it read as inside the boot: pushed out by 26 to 31 mm, a lump at the back of the calf.
  */
-export function clearInner(body, parts, inner, thickness, skin, { under = false } = {}) {
+export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = false } = {}) {
   const layers = inner.filter((g) => g?.parts?.length);
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
   const space = bindSpace(body);
   // each inner garment its own surface: with one surface over all of them the nearest cloth can be a deeper layer
   // while a looser one sits outside it
-  const surfaces = layers.map((g) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under ? openSides(surface) : null }; });
+  const surfaces = layers.map((g) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under || edges ? openSides(surface) : null }; });
   const normals = outwardNormals(parts, skin, space, body);
   let moved = 0, most = 0;
   parts.forEach((part, k) => {
@@ -326,10 +330,11 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false 
       for (const { surface, gap, open } of surfaces) {
         const hit = nearest(surface, P, SEARCH);
         if (!hit) continue;
-        if (open && pastEdge(surface, open, hit, P)) continue;
+        const past = open && pastEdge(surface, open, hit, P);
+        if (past && under) continue;
         const facing = hit.n[0] * n[j] + hit.n[1] * n[j + 1] + hit.n[2] * n[j + 2];
         if (facing < FACING) continue; // inner cloth facing another way (an underarm, a hem's far side)
-        const d = (P[0] - hit.q[0]) * hit.n[0] + (P[1] - hit.q[1]) * hit.n[1] + (P[2] - hit.q[2]) * hit.n[2];
+        const d = past ? hypot(P[0] - hit.q[0], P[1] - hit.q[1], P[2] - hit.q[2]) : (P[0] - hit.q[0]) * hit.n[0] + (P[1] - hit.q[1]) * hit.n[1] + (P[2] - hit.q[2]) * hit.n[2];
         if (d < gap) need[i] = Math.max(need[i], (gap - d) / Math.max(facing, 0.5));
       }
     }

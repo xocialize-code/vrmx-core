@@ -2475,7 +2475,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // footwear built over what is under it keeps its sole where it was: the push out over socks or trousers is not
   // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower)
   const soleWas = fam === 'footwear' && inner.length ? parts.map((p) => p.position.slice()) : null;
-  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring }) : { moved: 0, most: 0 };
+  // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges)
+  const edges = fam === 'footwear' || inner.some((g) => g?.family === 'footwear');
+  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges }) : { moved: 0, most: 0 };
   if (soleWas) {
     let low = Infinity;
     for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);
@@ -2588,5 +2590,5 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // skin's are these bones, in order
   const chains = swept?.sw.swing || robed?.swing || tailed || null;
   const rig = chains ? { bones: chains.bones, springs: chains.springs, colliders: chains.colliders } : null;
-  return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig };
+  return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig, family: fam };
 }
