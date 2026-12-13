@@ -144,16 +144,18 @@ export function madeKey(doc) {
  * Every garment of an outfit built (makeGarment), each outer one clearing what it is worn over, and an apron or robe
  * clearing the widest skirt under it (underOf) and swinging as it does (swingOf). opts.on: built on that body, cut as on `body` (makeGarment's `on`);
  * opts.memo: a Map for one body and `on`, so a garment built before over the same garments is not built again.
+ * opts.asBefore: socks over a leg garment as builder 4 built them before their sole was kept (./build.js makeGarment);
+ * not to be given with a memo.
  * → [makeGarment's result] in the recipes' order
  */
-export function buildOutfit(body, recipes, { on = null, memo = null } = {}) {
+export function buildOutfit(body, recipes, { on = null, memo = null, asBefore = false } = {}) {
   const over = wornOver(recipes), unders = underOf(recipes), swings = swingOf(recipes);
   const built = new Array(recipes.length), keys = new Array(recipes.length);
   for (const i of buildOrder(recipes)) {
     // with a memo (a Map kept for one body and one `on`), a garment built before over the same garments is reused
     keys[i] = memo ? buildKey(recipes[i], unders[i], over[i].map((j) => keys[j])) : null;
     const had = memo?.get(keys[i]);
-    built[i] = had || makeGarment(body, recipes[i], { under: unders[i], swing: swings[i], inner: over[i].map((j) => built[j]), on });
+    built[i] = had || makeGarment(body, recipes[i], { under: unders[i], swing: swings[i], inner: over[i].map((j) => built[j]), on, asBefore });
     if (memo && !had) memo.set(keys[i], built[i]);
   }
   return built;

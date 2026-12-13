@@ -364,9 +364,21 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   // (and a sock the plan builds over other clothes than it was made over because a leg garment now lies over it, on any
   // body: drawn as made it would lie on the trousers built over it as the plan builds it)
   const unmadeSock = (it) => !!plan.byId.get(it.id)?.unmade && apart(it);
-  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it) || unmadeSock(it));
+  // (and a sock made over a leg garment before its sole was kept, known by the build of then (meshFrame), on any body:
+  // as made its sole lies under the foot, 15 to 34 mm down, round the leg garment's hem)
+  const older = new Map();
+  const olderSock = (it) => {
+    const doc = it.recipe;
+    if (!specModel || doc?.recipe?.family !== 'socks' || !free(it) || !(doc.build?.over || []).some((o) => o?.family === 'legs')) return false;
+    if (!older.has(it.id)) {
+      const kept = specBuilds(specModel, cache), g = kept.refused ? null : itemGeometry(json, bin, it.id);
+      older.set(it.id, !!(g && recipeFrame(it, g, kept.body, cache, kept.memo).asBefore));
+    }
+    return older.get(it.id);
+  };
+  const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it) || unmadeSock(it) || olderSock(it));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
-  if (moved && sk.identity) asked = asked.filter(apart);
+  if (moved && sk.identity) asked = asked.filter((it) => apart(it) || olderSock(it));
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
   if (!asked.length) { out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
@@ -697,9 +709,11 @@ function pinGeometry(json, bin, it) {
 }
 
 // a recipe document's garment, built on `body` (cut there) and, with `on`, grown on that body: as outfit/item.js
-// rebuildFromDocument, over what it was built over
-function buildRecipe(body, doc, on, memo = null) {
+// rebuildFromDocument, over what it was built over. asBefore: a sock over a leg garment as it was built before its sole
+// was kept (outfit/build.js makeGarment)
+function buildRecipe(body, doc, on, memo = null, asBefore = false) {
   const over = doc.build?.over || [];
+  if (asBefore) return buildOutfit(body, [...over, doc.recipe], { on, asBefore: true }).at(-1);
   if (!over.length) {
     const key = memo ? JSON.stringify([doc.recipe, doc.build?.under ?? 0, []]) : null;
     const had = memo?.get(key);
@@ -742,17 +756,29 @@ function meshFrame(g, doc, body, memo) {
   else {
     let built = null;
     try { built = buildRecipe(body, doc, null, memo); } catch (e) { f = { refused: `its recipe does not build: ${e.message}` }; }
-    if (built) {
+    const mapOn = (b0) => {
       const map = [];
       for (const p of g.parts) {
-        const k = built.parts.findIndex((b) => b.count === p.n && close(b.position, p.pos, 1e-5));
-        if (k < 0) { map.length = 0; break; }
-        const nrm = g.normals, b = built.parts[k];
+        const k = b0.parts.findIndex((b) => b.count === p.n && close(b.position, p.pos, 1e-5));
+        if (k < 0) return null;
+        const nrm = g.normals, b = b0.parts[k];
         let dot = 0;
         if (nrm) for (let i = 0; i < Math.min(p.n, 32) * 3; i++) dot += nrm[p.offset * 3 + i] * b.normal[i];
         map.push({ k, lining: dot < 0 });
       }
-      f = map.length === g.parts.length ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
+      return map;
+    };
+    if (built) {
+      const map = mapOn(built);
+      f = map ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
+      // a sock made over a leg garment before its sole was kept (FITTING.md §5.8 rule 9): its model is what this builder
+      // built then, its sole pushed down by the leg garment's hem; known as that, it is drawn from the build of now
+      if (!map && doc.recipe.family === 'socks' && (doc.build?.over || []).some((o) => o?.family === 'legs')) {
+        let then = null;
+        try { then = buildRecipe(body, doc, null, null, true); } catch { then = null; }
+        const was = then && then.parts.length === built.parts.length && !then.parts.some((p, k) => p.count !== built.parts[k].count) ? mapOn(then) : null;
+        if (was) f = { built, map: was, covered: null, asBefore: true };
+      }
     }
   }
   return f;
@@ -854,6 +880,8 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   const t0 = now();
   const frame = recipeFrame(it, g, ctx.body, cache, ctx.onSpec);
   if (frame.refused) return frame.refused;
+  // (an older sock known by the build of then is drawn from the build of now: not one adjusted by hand, or not fitted)
+  if (frame.asBefore && (it.fitting?.adjust || it.fitting?.auto === false)) return 'made before its sole was kept, and fitted by hand';
   const same = (b) => b.parts.length === frame.built.parts.length && !b.parts.some((p, k) => p.count !== frame.built.parts[k].count);
   const row = ctx.plan.byId.get(it.id);
   let built = frame.built, worn = false, asMade = row?.held ? HELD_BY_UNREAD : null;
@@ -889,7 +917,7 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
     }
     for (let i = 0; i < p.n; i++) {
       const v = (p.offset + i) * 3;
-      if (inSpec && !worn) {
+      if (inSpec && !worn && !frame.asBefore) {
         // as written
         pre[v] = g.pos[v]; pre[v + 1] = g.pos[v + 1]; pre[v + 2] = g.pos[v + 2];
         if (preN) { preN[v] = g.normals[v]; preN[v + 1] = g.normals[v + 1]; preN[v + 2] = g.normals[v + 2]; }

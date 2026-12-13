@@ -2320,8 +2320,10 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * opts.on: another body to build it on, the same mesh reshaped (./body.js shapedOutfitBody): the garment is cut where
  * it is cut on `body`, so it keeps the vertices, triangles, UVs and weights it has there, and is grown, swept and
  * cleared on `on` (an adaptive recipe, FITTING.md §5.8). Its parts and covered mask are then `on`'s.
+ * opts.asBefore: a sock over a leg garment built as builder 4 built it before its sole was kept (no edge at the leg
+ * garment's hem, the sole pushed with the rest): only to know an older item as one this builder made (fit/worn.js).
  */
-export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined, asBefore = false } = {}) {
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
@@ -2476,7 +2478,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower). So
   // does a sock built over a leg garment: the push where it goes round loose trousers at the ankle spread down to its
   // sole (8 to 10 mm on the standard body), and a boot built over it then let it through the sole
-  const socksOverLegs = fam === 'socks' && inner.some((g) => g?.family === 'legs');
+  const socksOverLegs = !asBefore && fam === 'socks' && inner.some((g) => g?.family === 'legs');
   const soleWas = (fam === 'footwear' && inner.length) || socksOverLegs ? parts.map((p) => p.position.slice()) : null;
   // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges):
   // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), a sock over a leg
