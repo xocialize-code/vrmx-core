@@ -2473,12 +2473,17 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
   // (a tie, a bow and a tail are made where they lie)
   // footwear built over what is under it keeps its sole where it was: the push out over socks or trousers is not
-  // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower)
-  const soleWas = fam === 'footwear' && inner.length ? parts.map((p) => p.position.slice()) : null;
+  // to take the sole through the floor (FITTING.md §5.8 rule 9; measured: a boot over trousers 1.9 mm lower). So
+  // does a sock built over a leg garment: the push where it goes round loose trousers at the ankle spread down to its
+  // sole (8 to 10 mm on the standard body), and a boot built over it then let it through the sole
+  const socksOverLegs = fam === 'socks' && inner.some((g) => g?.family === 'legs');
+  const soleWas = (fam === 'footwear' && inner.length) || socksOverLegs ? parts.map((p) => p.position.slice()) : null;
   // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges):
-  // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), and no other layer
+  // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), a sock over a leg
+  // garment (its sole found the trousers' hem 55 mm above and read it as inside it: pushed down up to 29 mm), and no
+  // other layer
   const RULE9 = ['footwear', 'socks', 'legs'];
-  const edges = RULE9.includes(fam) && (fam === 'footwear' || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
+  const edges = RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
   const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
