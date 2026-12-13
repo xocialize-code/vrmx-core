@@ -2479,7 +2479,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), and no other layer
   const RULE9 = ['footwear', 'socks', 'legs'];
   const edges = RULE9.includes(fam) && (fam === 'footwear' || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
-  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges }) : { moved: 0, most: 0 };
+  // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
+  const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
+  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
   if (soleWas) {
     let low = Infinity;
     for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);

@@ -112,14 +112,32 @@ function overFolds(p, n) {
   return [pos, nrm];
 }
 
+// A part grown from the skin (`part.grown`; its `restNormal` is the skin's normal each vertex was grown along) has
+// its outward normals turned, in place, to agree with the way it was grown. n: outwardNormals' for the part. By the
+// nearest skin point, as outwardNormals has it, a boot's and a sock's normals at the toe can point back into the foot
+// (the skin there turns round within a few millimetres): a boot vertex 20 mm outside the sock read as 19 mm inside it
+// and was pushed in along its turned normal, a notch at the toe, with the bulge round it 21 mm out (FITTING.md §5.8
+// rule 9).
+function byGrowth(part, n, space) {
+  const R = part.restNormal;
+  if (!part.grown || !R) return;
+  const o = [0, 0, 0];
+  for (let i = 0; i < part.count; i++) {
+    const k = i * 3;
+    space.back(R[k], R[k + 1], R[k + 2], o);
+    if (n[k] * o[0] + n[k + 1] * o[1] + n[k + 2] * o[2] < 0) { n[k] = -n[k]; n[k + 1] = -n[k + 1]; n[k + 2] = -n[k + 2]; }
+  }
+}
+
 // one surface over every inner part, with outward normals, for nearest-point queries
-function innerSurface(inner, skin, space, body) {
+function innerSurface(inner, skin, space, body, grown = false) {
   // but for a part worn out over whatever is over its garment (a hood, ./build.js hoodOf: `part.out`)
   const parts = inner.flatMap((g) => g.parts).filter((p) => !p.out);
   let nv = 0, nt = 0;
   for (const p of parts) { nv += p.count; nt += p.index.length; }
   const verts = new Float32Array(nv * 3), normals = new Float32Array(nv * 3), tris = new Int32Array(nt);
   const out = outwardNormals(parts, skin, space, body);
+  if (grown) parts.forEach((p, k) => byGrowth(p, out[k], space));
   let v = 0, t = 0;
   parts.forEach((p, k) => {
     const [pos, nrm] = p.folds ? overFolds(p, out[k]) : [p.position, out[k]];
@@ -288,17 +306,22 @@ function turnEdges(part, n, place, near, space) {
  * (`under`) is not: it comes with its normals set square to what it goes round.
  * edges: for each inner garment, true where a vertex whose nearest point of it is on its open edge and to the side
  * of it (pastEdge) is pushed only as far as it is near that edge point, not along the edge's normal (FITTING.md §5.8
- * rule 9: between footwear, socks and a leg garment; not a top's hem under trousers, whose push is meant). A boot's top edge leans its normal down, and a trouser vertex 44 to
+ * rule 9: between footwear, socks and a leg garment; not a top's hem under trousers, whose push is meant).
+ * grown: for each inner garment, true where its parts grown from the skin, and the garment being cleared, take their
+ * outward normals from the way they were grown (byGrowth), not from the nearest skin point (FITTING.md §5.8 rule 9:
+ * footwear over socks or a leg garment). A boot's top edge leans its normal down, and a trouser vertex 44 to
  * 54 mm above it read as inside the boot: pushed out by 26 to 31 mm, a lump at the back of the calf.
  */
-export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null } = {}) {
+export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null, grown = null } = {}) {
   const keep = inner.map((g) => !!g?.parts?.length), layers = inner.filter((g, k) => keep[k]), edgeOf = edges ? edges.filter((e, k) => keep[k]) : null;
+  const grownOf = grown ? grown.filter((e, k) => keep[k]) : null;
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
   const space = bindSpace(body);
   // each inner garment its own surface: with one surface over all of them the nearest cloth can be a deeper layer
   // while a looser one sits outside it
-  const surfaces = layers.map((g, k) => { const surface = innerSurface([g], skin, space, body); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under || edgeOf?.[k] ? openSides(surface) : null }; });
+  const surfaces = layers.map((g, k) => { const surface = innerSurface([g], skin, space, body, !!grownOf?.[k]); return { surface, gap: layerGap(thickness, g.cloth ?? 0.3), open: under || edgeOf?.[k] ? openSides(surface) : null }; });
   const normals = outwardNormals(parts, skin, space, body);
+  if (grownOf?.some(Boolean)) parts.forEach((p, k) => byGrowth(p, normals[k], space));
   let moved = 0, most = 0;
   parts.forEach((part, k) => {
     const n = normals[k], pos = part.position;
