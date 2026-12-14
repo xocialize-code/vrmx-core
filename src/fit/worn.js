@@ -884,8 +884,9 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   const t0 = now();
   const frame = recipeFrame(it, g, ctx.body, cache, ctx.onSpec);
   if (frame.refused) return frame.refused;
-  // (an older sock known by the build of then is drawn from the build of now: not one adjusted by hand, or not fitted)
-  if (frame.asBefore && (it.fitting?.adjust || it.fitting?.auto === false)) return 'made before its sole was kept, and fitted by hand';
+  // (an older sock or leg garment known by the build of then is drawn from the build of now: not one adjusted by hand,
+  // or not fitted)
+  if (frame.asBefore && (it.fitting?.adjust || it.fitting?.auto === false)) return 'made by an earlier builder over socks or a leg garment, and fitted by hand';
   const same = (b) => b.parts.length === frame.built.parts.length && !b.parts.some((p, k) => p.count !== frame.built.parts[k].count);
   const row = ctx.plan.byId.get(it.id);
   let built = frame.built, worn = false, asMade = row?.held ? HELD_BY_UNREAD : null;

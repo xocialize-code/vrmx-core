@@ -247,3 +247,69 @@ test('trousers made over socks before the sock\'s top was an edge to them are kn
     assert.ok(most <= 0.015, `${edits ? 'short' : 'Spec'}: the trousers moved ${(most * 1000).toFixed(1)} mm from the same trousers worn alone`);
   }
 });
+
+// Each held part of A2 with a test of its own (CLOTHING-NEXT "A2"): what each would undo if it were taken out
+const lowestOf = lowest;
+
+test('trousers over boots do not stand out over the boot\'s top edge (the edge rule in a footwear relation)', { skip: noSpec, timeout: 300000 }, async () => {
+  // (read on a grid: without the edge rule these trousers stand out 13.3 mm on the short body, with it 0.8 mm)
+  const { makeSurface, nearest } = await import('../src/fit/geom.js');
+  const geom = (bytes, re) => { const g = parseGlb(bytes), m = g.json.meshes.find((x) => re.test(x.name || '')), p = m.primitives[0]; return { P: readAccessor(g.json, g.bin, p.attributes.POSITION), I: readAccessor(g.json, g.bin, p.indices) }; };
+  const surf = (m) => makeSurface(Float32Array.from(m.P), Int32Array.from(m.I), { cell: 0.03 });
+  const dist = (s, p) => { const h = nearest(s, p, 0.3); return h ? Math.hypot(p[0] - h.q[0], p[1] - h.q[1], p[2] - h.q[2]) : 0.3; };
+  const SPEC = specVrm(), pants = ['pants', { length: 1, fit: 0.5, flare: 0.25, thickness: 0.3 }], boots = ['boots', { length: 0.6, fit: 0.3, thickness: 0.6 }];
+  const together = await made(SPEC, [pants, boots]), alone = await made(SPEC, [pants]);
+  for (const edits of [null, SHORT]) {
+    const w = await worn(SPEC, together, edits), a = await worn(SPEC, alone, edits);
+    const T = geom(w.r.bytes, /^Trousers/), A = geom(a.r.bytes, /^Trousers/), skin = surf(geom(w.r.bytes, /^Body/)), boot = surf(geom(w.r.bytes, /^Boots/)), skinA = surf(geom(a.r.bytes, /^Body/));
+    let most = 0;
+    for (let i = 0; i < T.P.length; i += 3) { const p = [T.P[i], T.P[i + 1], T.P[i + 2]], q = [A.P[i], A.P[i + 1], A.P[i + 2]]; most = Math.max(most, Math.min(dist(skin, p), dist(boot, p)) - dist(skinA, q)); }
+    assert.ok(most <= 0.005, `${edits ? 'short' : 'Spec'}: the trousers stand out ${(most * 1000).toFixed(1)} mm`);
+  }
+});
+
+test('footwear over socks keeps its toe: no point stands out more than 8 mm over the sock (normals by growth)', { skip: noSpec, timeout: 300000 }, async () => {
+  const { makeSurface, nearest } = await import('../src/fit/geom.js');
+  const geom = (bytes, re) => { const g = parseGlb(bytes), m = g.json.meshes.find((x) => re.test(x.name || '')), p = m.primitives[0]; return { P: readAccessor(g.json, g.bin, p.attributes.POSITION), I: readAccessor(g.json, g.bin, p.indices) }; };
+  const surf = (m) => makeSurface(Float32Array.from(m.P), Int32Array.from(m.I), { cell: 0.03 });
+  const dist = (s, p) => { const h = nearest(s, p, 0.3); return h ? Math.hypot(p[0] - h.q[0], p[1] - h.q[1], p[2] - h.q[2]) : 0.3; };
+  // (read on the toe fix's own outfits: without normals by growth this boot stands out 11.5 mm on Spec's body, with them 5.1)
+  const SPEC = specVrm(), socks = ['socks', {'length': 0.15, 'thickness': 0.47}], boots = ['boots', {'length': 0.77, 'fit': 0.55, 'thickness': 0.15}];
+  const together = await made(SPEC, [socks, boots]), alone = await made(SPEC, [boots]);
+  for (const edits of [null, SHORT]) {
+    const w = await worn(SPEC, together, edits), a = await worn(SPEC, alone, edits);
+    const B = geom(w.r.bytes, /^(Boots|Shoes)/), A = geom(a.r.bytes, /^(Boots|Shoes)/), skin = surf(geom(w.r.bytes, /^Body/)), sock = surf(geom(w.r.bytes, /^Socks/)), skinA = surf(geom(a.r.bytes, /^Body/));
+    // E1: a point's clearance (to the nearer of skin and sock) above the same point's clearance from the skin worn alone
+    let most = 0;
+    for (let i = 0; i < B.P.length; i += 3) { const p = [B.P[i], B.P[i + 1], B.P[i + 2]], q = [A.P[i], A.P[i + 1], A.P[i + 2]]; most = Math.max(most, Math.min(dist(skin, p), dist(sock, p)) - dist(skinA, q)); }
+    assert.ok(most <= 0.008, `${edits ? 'short' : 'Spec'}: the footwear stands out ${(most * 1000).toFixed(1)} mm`);
+  }
+});
+
+test('a sock built over leggings keeps its sole where the sock alone has it', { skip: noSpec, timeout: 300000 }, async () => {
+  const SPEC = specVrm(), list = [['leggings', { length: 1, fit: 0.2, thickness: 0.3 }], ['socks', { length: 0.3, thickness: 0.4 }]];
+  const together = await made(SPEC, list), alone = await made(SPEC, [list[1]]);
+  for (const edits of [null, SHORT]) {
+    const w = await worn(SPEC, together, edits), a = await worn(SPEC, alone, edits);
+    const s = lowestOf(meshOf(w.r.bytes, /^Socks/)), t = lowestOf(meshOf(a.r.bytes, /^Socks/));
+    assert.ok(s >= t - 0.002, `${edits ? 'short' : 'Spec'}: the sock's sole ${((t - s) * 1000).toFixed(1)} mm lower than the sock alone`);
+  }
+});
+
+test('an older sock or pair of trousers fitted by hand is not built again', { skip: noSpec, timeout: 300000 }, async () => {
+  const { outfitItem } = await import('../src/outfit/item.js');
+  const SPEC = specVrm();
+  // a sock made over trousers, and trousers made over socks, as the 1.0 made them
+  const pairs = [[recipe('pants'), recipe(['socks', { length: 0.4 }]), 1], [recipe(['socks', { length: 0.25 }]), recipe(['pants', { length: 1, fit: 0.11, flare: 0.05, thickness: 0.52 }]), 1]];
+  for (const [under, top, k] of pairs) {
+    const first = (await outfitItems(SPEC, [under], { meta: META }))[0];
+    const old = await outfitItem(SPEC, top, { meta: META, over: [under], asBefore: true });
+    for (const fitting of [{ adjust: { loose: 0.002 } }, { auto: false }]) {
+      const w = await worn(SPEC, [first, old], TALL, (b, ids) => setFitting(b, ids[k], fitting));
+      const row = w.r.fit.items.find((x) => x.id === w.ids[k]);
+      // left alone: it rides its bones as fitted by hand (the fit does not ask for it, so it gives no reason)
+      // (a leg garment adjusted by hand is Spec-fitted, its adjustment made after: VRMX-A §7.5)
+      assert.notEqual(row.method, 'recipe', `${top.family}, ${JSON.stringify(fitting)}: not built again`);
+    }
+  }
+});
