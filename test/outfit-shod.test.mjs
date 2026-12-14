@@ -214,3 +214,36 @@ test('a sock made over trousers before socks lay under them is known, and drawn 
     assert.ok(sock >= sockAlone - 0.002, `${edits ? 'tall' : 'Spec'}: its sole ${((sockAlone - sock) * 1000).toFixed(1)} mm low`);
   }
 });
+
+// Close trousers over short socks, no footwear: the sock's open top is an edge to them (FITTING.md §5.8 rule 9), so it
+// does not push them out (before: 40 mm on the short body, 28 mm on Spec's, just above the sock)
+test('close trousers over socks with no footwear do not stand out at the sock\'s top', { skip: noSpec, timeout: 300000 }, async () => {
+  const SPEC = specVrm();
+  const pants = ['pants', { length: 1, fit: 0.11, flare: 0.05, thickness: 0.52 }], socks = ['socks', { length: 0.25, thickness: 0.3 }];
+  const together = await made(SPEC, [pants, socks]), alone = await made(SPEC, [pants]);
+  for (const edits of [null, SHORT]) {
+    const w = await worn(SPEC, together, edits), a = await worn(SPEC, alone, edits);
+    const T = meshOf(w.r.bytes, /^Trousers/), A = meshOf(a.r.bytes, /^Trousers/);
+    assert.equal(T.length, A.length);
+    let most = 0; for (let i = 0; i < T.length; i += 3) most = Math.max(most, Math.hypot(T[i] - A[i], T[i + 1] - A[i + 1], T[i + 2] - A[i + 2]));
+    assert.ok(most <= 0.015, `${edits ? 'short' : 'Spec'}: the trousers moved ${(most * 1000).toFixed(1)} mm from the same trousers worn alone`);
+  }
+});
+
+// Trousers made over socks before the sock's top was an edge to them (the 1.0, socks listed first): known by the
+// build of then and drawn from the build of now, so they no longer stand out over the sock on Spec's body either
+test('trousers made over socks before the sock\'s top was an edge to them are known, and drawn without standing out', { skip: noSpec, timeout: 300000 }, async () => {
+  const { outfitItem } = await import('../src/outfit/item.js');
+  const SPEC = specVrm(), rs = [recipe(['socks', { length: 0.25, thickness: 0.3 }]), recipe(['pants', { length: 1, fit: 0.11, flare: 0.05, thickness: 0.52 }])];
+  const socks = (await outfitItems(SPEC, [rs[0]], { meta: META }))[0];
+  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], asBefore: true });
+  assert.deepEqual((await recipeOfItem(old.bytes)).build.over.map((o) => o.family), ['socks']);
+  const alone = (await outfitItems(SPEC, [rs[1]], { meta: META }))[0];
+  for (const edits of [null, SHORT]) {
+    const w = await worn(SPEC, [socks, old], edits), a = await worn(SPEC, [alone], edits);
+    assert.ok(!Object.values(w.r.refused || {}).length, 'nothing refused');
+    const T = meshOf(w.r.bytes, /^Trousers/), A = meshOf(a.r.bytes, /^Trousers/);
+    let most = 0; for (let i = 0; i < T.length; i += 3) most = Math.max(most, Math.hypot(T[i] - A[i], T[i + 1] - A[i + 1], T[i + 2] - A[i + 2]));
+    assert.ok(most <= 0.015, `${edits ? 'short' : 'Spec'}: the trousers moved ${(most * 1000).toFixed(1)} mm from the same trousers worn alone`);
+  }
+});

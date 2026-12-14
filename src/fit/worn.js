@@ -369,7 +369,9 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   const older = new Map();
   const olderSock = (it) => {
     const doc = it.recipe;
-    if (!specModel || doc?.recipe?.family !== 'socks' || !free(it) || !(doc.build?.over || []).some((o) => o?.family === 'legs')) return false;
+    const fam = doc?.recipe?.family, over = (f) => (doc.build?.over || []).some((o) => o?.family === f);
+    // (a leg garment made over socks before it took the edge rule: the same, known by the build of then)
+    if (!specModel || !free(it) || !((fam === 'socks' && over('legs')) || (fam === 'legs' && over('socks')))) return false;
     if (!older.has(it.id)) {
       const kept = specBuilds(specModel, cache), g = kept.refused ? null : itemGeometry(json, bin, it.id);
       older.set(it.id, !!(g && recipeFrame(it, g, kept.body, cache, kept.memo).asBefore));
@@ -773,7 +775,9 @@ function meshFrame(g, doc, body, memo) {
       f = map ? { built, map, covered: null } : { refused: 'its model is not what its recipe builds on Spec' };
       // a sock made over a leg garment before its sole was kept (FITTING.md §5.8 rule 9): its model is what this builder
       // built then, its sole pushed down by the leg garment's hem; known as that, it is drawn from the build of now
-      if (!map && doc.recipe.family === 'socks' && (doc.build?.over || []).some((o) => o?.family === 'legs')) {
+      // (and a leg garment made over socks, which the 1.0 built without the edge rule: the socks' top pushed it out)
+      const overOf = (fam) => (doc.build?.over || []).some((o) => o?.family === fam);
+      if (!map && ((doc.recipe.family === 'socks' && overOf('legs')) || (doc.recipe.family === 'legs' && overOf('socks')))) {
         let then = null;
         try { then = buildRecipe(body, doc, null, null, true); } catch { then = null; }
         const was = then && then.parts.length === built.parts.length && !then.parts.some((p, k) => p.count !== built.parts[k].count) ? mapOn(then) : null;

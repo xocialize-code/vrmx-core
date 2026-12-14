@@ -2487,10 +2487,12 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const soleWas = (fam === 'footwear' && inner.length) || socksOverLegs ? parts.map((p) => p.position.slice()) : null;
   // in a relation of §5.8 rule 9 cloth past an inner garment's open edge pushes only as near as it is (clear.js edges):
   // footwear over socks or a leg garment, a leg garment over footwear (and the socks under it), a sock over a leg
-  // garment (its sole found the trousers' hem 55 mm above and read it as inside it: pushed down up to 29 mm), and no
-  // other layer
+  // garment (its sole found the trousers' hem 55 mm above and read it as inside it: pushed down up to 29 mm), a leg
+  // garment over socks with or without footwear (the sock's top pushed close trousers out up to 40 mm; not in the
+  // build of then, which built trousers over socks listed first without it), and no other layer
   const RULE9 = ['footwear', 'socks', 'legs'];
-  const edges = RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
+  const legsOverSocks = !asBefore && fam === 'legs' && inner.some((g) => g?.family === 'socks');
+  const edges = RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
   const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
