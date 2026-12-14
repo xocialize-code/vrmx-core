@@ -50,13 +50,22 @@ export function swingOf(recipes) {
 }
 
 /**
+ * Tights: leggings no thicker than TIGHTS_MAX (FITTING.md §5.8 rule 9). Socks named after tights are worn over them;
+ * socks lie under leggings thicker than that, as under trousers, whatever the order (AB-D-0328). The line is a
+ * proposal; the one preset ("Leggings or tights", 0.05) is tights.
+ */
+export const TIGHTS_MAX = 0.1;
+export function isTights(r) { return r?.family === 'legs' && r.style === 'leggings' && buildValues(r).thickness <= TIGHTS_MAX; }
+
+/**
  * For each garment, the indices of the garments it is worn over (directly or through others), in the outfit's order.
  *
- * By layer and list (above); and by FITTING.md §5.8 rule 9: socks lie under trousers, whatever their order in the list
+ * By layer and list (above); and by FITTING.md §5.8 rule 9: socks lie under trousers and leggings (isTights: not tights),
+ * whatever their order in the list
  * and with or without footwear; footwear, which has no layer, lies over socks, and over a leg garment that comes down
  * to it or under it, by how loose each is or that garment's `legTuck: 'out'` (build.js footwearOverLegs); and socks
  * lie under a leg garment that lies over the footwear. These come first; a relation by layer and list that would go
- * round against them is left out. Leggings and socks with no footwear are by layer and list. opts[AS_BEFORE] (./then.js): the order
+ * round against them is left out. Tights and socks with no footwear are by layer and list. opts[AS_BEFORE] (./then.js): the order
  * before socks lay under trousers (socks by layer and list), for a sock made then (./build.js makeGarment's asBefore).
  */
 export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
@@ -70,7 +79,7 @@ export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
   const add = (a, b) => { if (a !== b && !by[a].has(b) && !reaches(b, a)) by[a].add(b); };
   const fam = (f) => recipes.map((r, i) => (r.family === f ? i : -1)).filter((i) => i >= 0);
   const socks = fam('socks');
-  if (!asBefore) for (const l of fam('legs')) if (recipes[l].style === 'trousers') for (const s of socks) add(l, s);
+  if (!asBefore) for (const l of fam('legs')) if (!isTights(recipes[l])) for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);
     for (const l of fam('legs')) {
