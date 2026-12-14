@@ -51,11 +51,11 @@ export function swingOf(recipes) {
 /**
  * For each garment, the indices of the garments it is worn over (directly or through others), in the outfit's order.
  *
- * By layer and list (above); and footwear, which has no layer, by FITTING.md §5.8 rule 9: it lies over socks; over a
- * leg garment that comes down to it, or under it, by that garment's `legTuck` or how loose each is
- * (build.js footwearOverLegs); and socks lie under a leg garment that lies over the footwear, whatever their order in
- * the list (in a reading's order, trousers, socks, shoes, the three would otherwise go round). These come first; a
- * relation by layer and list that would go round against them is left out. With no footwear nothing changes.
+ * By layer and list (above); and by FITTING.md §5.8 rule 9: socks lie under trousers, whatever their order in the list
+ * and with or without footwear; footwear, which has no layer, lies over socks, and over a leg garment that comes down
+ * to it or under it, by how loose each is or that garment's `legTuck: 'out'` (build.js footwearOverLegs); and socks
+ * lie under a leg garment that lies over the footwear. These come first; a relation by layer and list that would go
+ * round against them is left out. Leggings and socks with no footwear are by layer and list.
  */
 export function wornOver(recipes) {
   const L = layersOf(recipes), n = recipes.length;
@@ -68,6 +68,7 @@ export function wornOver(recipes) {
   const add = (a, b) => { if (a !== b && !by[a].has(b) && !reaches(b, a)) by[a].add(b); };
   const fam = (f) => recipes.map((r, i) => (r.family === f ? i : -1)).filter((i) => i >= 0);
   const socks = fam('socks');
+  for (const l of fam('legs')) if (recipes[l].style === 'trousers') for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);
     for (const l of fam('legs')) {

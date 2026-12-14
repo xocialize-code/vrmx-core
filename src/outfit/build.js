@@ -89,15 +89,20 @@ export const SPEC_LEGS = Object.freeze({ crotchY: 0.8006, kneeY: 0.5007, ankleY:
 export const legsMeet = (legs, footwear) => legsReach(legs, footwear, SPEC_LEGS);
 
 /**
- * Whether footwear lies over a leg garment that comes down to it (FITTING.md §5.8 rule 9): by the leg garment's
- * `legTuck` (`in`: tucked into the footwear; `out`: over it), or, without one, by how loose each is, read from the two
+ * Whether footwear lies over a leg garment that comes down to it (FITTING.md §5.8 rule 9): `out` on the leg garment
+ * puts it over; otherwise (`in`, or none) how loose each is decides, read from the two
  * recipes alone on the standard body's landmarks: the footwear goes over when its grown offset at its top is at least
  * the leg garment's widest grown offset between the ankle and that top. (A boot built over trousers wider than it
- * balloons; trousers over a boot hang over it.) legs, footwear: recipes.
+ * balloons; trousers over a boot hang over it.) `in` is taken only where that test puts the footwear over: trousers too
+ * wide for the footwear are worn over it (legTuckTaken says whether it was). legs, footwear: recipes.
  */
+export function legTuckTaken(legs, footwear) {
+  return buildValues(legs).legTuck !== 'in' || !legsMeet(legs, footwear) || footwearOverLegs(legs, footwear);
+}
+
+/** (above) */
 export function footwearOverLegs(legs, footwear) {
   const lv = buildValues(legs);
-  if (lv.legTuck === 'in') return true;
   if (lv.legTuck === 'out') return false;
   const fv = buildValues(footwear), L = SPEC_LEGS, top = footwearTopY(footwear.style, fv, L);
   const lo = clothOffsets('legs', legs.style, lv), fo = clothOffsets('footwear', footwear.style, fv);

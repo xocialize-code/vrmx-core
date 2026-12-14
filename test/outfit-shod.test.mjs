@@ -139,10 +139,11 @@ test('the builder adds a sole by the height the cut has on its own body: a boot 
 });
 
 // The order between footwear, socks and leg garments (FITTING.md §5.8 rule 9; CLOTHING-NEXT.md "A2, the order"):
-// footwear lies over socks; over a leg garment that comes down to it, or under it, by the leg garment's `legTuck` or
-// by how loose each is; and socks lie under a leg garment worn over the footwear.
+// socks lie under trousers; footwear lies over socks; over a leg garment that comes down to it, or under it, by how
+// loose each is or the leg garment's `legTuck: 'out'` (`in` is taken only where the trousers fit inside); and socks lie
+// under a leg garment worn over the footwear (AB-D-0326).
 test('the order: the value, and footwear with socks and leg garments', async () => {
-  const { FIELDS, FAMILIES, legsMeet, footwearOverLegs, SPEC_LEGS } = await import('../src/outfit/index.js');
+  const { FIELDS, FAMILIES, legsMeet, footwearOverLegs, legTuckTaken, SPEC_LEGS } = await import('../src/outfit/index.js');
   const { wornOver, buildOrder } = await import('../src/outfit/layers.js');
   assert.equal(FIELDS.legTuck.optional, true);
   assert.deepEqual([...FIELDS.legTuck.values], ['in', 'out']);
@@ -157,14 +158,25 @@ test('the order: the value, and footwear with socks and leg garments', async () 
   assert.equal(footwearOverLegs(recipe('pants'), recipe(['shoes', { length: 1 }])), false);
   // the value decides where there is one
   assert.equal(footwearOverLegs(recipe(['pants', { legTuck: 'out' }]), recipe('boots')), false);
-  assert.equal(footwearOverLegs(recipe(['pants', { fit: 1, flare: 0.6, legTuck: 'in' }]), recipe('shoes')), true);
+  // tucked in, but too wide for the shoes: worn over them, and said so
+  assert.equal(footwearOverLegs(recipe(['pants', { fit: 1, flare: 0.6, legTuck: 'in' }]), recipe('shoes')), false);
+  assert.equal(legTuckTaken(recipe(['pants', { fit: 1, flare: 0.6, legTuck: 'in' }]), recipe('shoes')), false);
+  assert.equal(legTuckTaken(recipe(['pants', { legTuck: 'in' }]), recipe('boots')), true);
+  assert.equal(legTuckTaken(recipe(['pants', { length: 0.4, legTuck: 'in' }]), recipe('shoes')), true);
   // only where they meet: cropped trousers and footwear stand apart
   assert.equal(legsMeet(recipe(['pants', { length: 0.4 }]), recipe('shoes')), false);
   assert.deepEqual(over([['pants', { length: 0.4 }], 'shoes']), [[], []]);
   // a reading's order, trousers, socks, shoes, with the trousers over the shoes: the socks go under the trousers
   assert.deepEqual(over([['pants', { legTuck: 'out' }], 'socks', 'shoes']), [[1, 2], [], [1]]);
-  // tucked in: the shoes over the socks and the trousers, the socks over the trousers named before them
-  assert.deepEqual(over([['pants', { legTuck: 'in' }], 'socks', 'shoes']), [[], [0], [0, 1]]);
+  // tucked into boots: the boots over the socks and the trousers, the socks under the trousers named before them
+  assert.deepEqual(over([['pants', { legTuck: 'in' }], 'socks', 'boots']), [[1], [], [0, 1]]);
+  // socks under trousers whatever the order, with footwear or without; leggings by layer and list
+  for (const [a, b] of [[['pants', 'socks'], ['socks', 'pants']], [['pants', 'socks', 'boots'], ['socks', 'pants', 'boots']]]) {
+    const oa = over(a), ob = over(b), at = (o, list, i) => o[i].map((j) => list[j]).sort();
+    a.forEach((g, i) => assert.deepEqual(at(oa, a, i), at(ob, b, b.indexOf(g)), `${a} / ${b}: ${g}`));
+  }
+  assert.deepEqual(over(['pants', 'socks']), [[1], []]);
+  assert.deepEqual(over(['leggings', 'socks']), [[], [0]]);
   // built after what each is worn over, and with no footwear nothing changes
   for (const list of [['tshirt', 'pants', 'socks', 'shoes'], ['skirt', 'leggings', 'socks', 'boots'], [['pants', { flare: 0.6, fit: 1 }], 'boots', 'socks']]) {
     const rs = list.map(recipe), o = wornOver(rs), order = buildOrder(rs);
