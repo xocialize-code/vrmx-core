@@ -539,8 +539,25 @@ function recipeContext(specModel, json, sk, cache, plan) {
   if (sk.identity) return { ok: true, body, on: null, memo: kept.memo, onSpec: kept.memo, plan };
   const joints = {};
   for (const [bone, node] of Object.entries(sk.humanBones || {})) if (sk.world[node]) joints[bone] = [sk.world[node][12], sk.world[node][13], sk.world[node][14]];
-  // the garments built on this body in this fit, so one worn over by another is built once (buildOutfit's memo)
-  return { ok: true, body, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map(), onSpec: kept.memo, plan };
+  // the garments built on this body, kept with the caller's cache as the ones on Spec are (specBuilds), so a garment
+  // worn over by another is built once, and a draw with the same cache and body builds none again: under one key per
+  // body, the shaped skinning's matrices at the body's joints and where its bones are. Another body replaces them.
+  const key = bodyKey(body, sk.Kof, joints);
+  let kb = cache.get(BODY_BUILDS);
+  if (!kb || kb.body !== body || kb.key !== key) { kb = { body, key, on: shapedOutfitBody(body, { Kof: sk.Kof, joints }), memo: new Map() }; cache.set(BODY_BUILDS, kb); }
+  if (kb.memo.size > SPEC_BUILDS_KEPT) kb.memo.clear();
+  return { ok: true, body, on: kb.on, memo: kb.memo, onSpec: kept.memo, plan };
+}
+const BODY_BUILDS = 'outfit:built on a reshaped body';
+
+// what a reshaped outfit body is built from (outfit/body.js shapedOutfitBody), as text: the shaped skinning at each of
+// the body's joints and the joints' places, every float's bits
+function bodyKey(body, Kof, joints) {
+  const names = Object.keys(joints).sort(), f = new Float64Array(body.skinJoints.length * 16 + names.length * 3);
+  let o = 0;
+  for (const j of body.skinJoints) { const K = Kof(j); for (let k = 0; k < 16; k++) f[o++] = K[k]; }
+  for (const n of names) for (let k = 0; k < 3; k++) f[o++] = joints[n][k];
+  return `${names.join(',')}:${f.length}:${hashFloats(new Uint32Array(f.buffer))}`;
 }
 const SPEC_BUILDS = 'outfit:built on Spec', SPEC_BUILDS_KEPT = 64;
 

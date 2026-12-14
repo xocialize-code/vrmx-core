@@ -313,3 +313,27 @@ test('an older sock or pair of trousers fitted by hand is not built again', { sk
     }
   }
 });
+
+test('the garments built on a reshaped body are kept with the cache: a kept cache draws what a fresh one does, and the same body again builds nothing', { skip: noSpec, timeout: 600000 }, async () => {
+  const SPEC = specVrm();
+  const items = await made(SPEC, ['pants', 'socks', 'boots']);
+  const b = createBundle({ avatar: SPEC });
+  for (const m of items) { const { id } = await addItem(b, m.bytes); await putOn(b, id); }
+  const kept = new Map(), KEY = 'outfit:built on a reshaped body';
+  const drawn = async (edits) => {
+    b.docs.edits = edits ? setEdits(newEdits(), Object.entries(edits)) : newEdits();
+    const k = await drawAvatar(b, { spec: SPEC, fitCache: kept, hideSkin: false }), f = await drawAvatar(b, { spec: SPEC, hideSkin: false });
+    assert.deepEqual(k.bytes, f.bytes);
+  };
+  await drawn(SHORT);
+  const first = kept.get(KEY);
+  assert.ok(first && first.memo.size >= 3, 'the short body\'s builds are kept');
+  const builds = [...first.memo.values()];
+  await drawn(SHORT);
+  assert.equal(kept.get(KEY), first);
+  assert.deepEqual([...first.memo.values()], builds, 'nothing built again on the same body');
+  await drawn(null);
+  await drawn(TALL);
+  assert.notEqual(kept.get(KEY), first, 'another body replaces them');
+  await drawn(SHORT);
+});
