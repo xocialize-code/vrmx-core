@@ -171,6 +171,11 @@ export function nearest(surface, p, radius = 0.015, out = null) {
       A3[0] = verts[a]; A3[1] = verts[a + 1]; A3[2] = verts[a + 2];
       B3[0] = verts[b]; B3[1] = verts[b + 1]; B3[2] = verts[b + 2];
       C3[0] = verts[cc]; C3[1] = verts[cc + 1]; C3[2] = verts[cc + 2];
+      // (a triangle whose box is farther than the best found cannot be nearer, nor as near: passed over unmeasured)
+      const bx = p[0] < Math.min(A3[0], B3[0], C3[0]) ? Math.min(A3[0], B3[0], C3[0]) - p[0] : p[0] > Math.max(A3[0], B3[0], C3[0]) ? p[0] - Math.max(A3[0], B3[0], C3[0]) : 0;
+      const by = p[1] < Math.min(A3[1], B3[1], C3[1]) ? Math.min(A3[1], B3[1], C3[1]) - p[1] : p[1] > Math.max(A3[1], B3[1], C3[1]) ? p[1] - Math.max(A3[1], B3[1], C3[1]) : 0;
+      const bz = p[2] < Math.min(A3[2], B3[2], C3[2]) ? Math.min(A3[2], B3[2], C3[2]) - p[2] : p[2] > Math.max(A3[2], B3[2], C3[2]) ? p[2] - Math.max(A3[2], B3[2], C3[2]) : 0;
+      if (bx * bx + by * by + bz * bz > lim) continue;
       const d2 = closestOnTriangle(p, A3, B3, C3, OUT);
       if (d2 < best || (wide && d2 === best && bt >= 0 && metFirst(span, t, bt, lx, ly, lz))) {
         best = d2; bt = t; q0 = OUT[0]; q1 = OUT[1]; q2 = OUT[2]; b0 = OUT[3]; b1 = OUT[4]; b2 = OUT[5];

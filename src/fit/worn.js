@@ -741,7 +741,9 @@ function buildRecipe(body, doc, on, memo = null, asBefore = false) {
     if (memo) memo.set(key, g);
     return g;
   }
-  return buildOutfit(body, [...over, doc.recipe], { on, memo }).at(-1);
+  // (only the garments it lies over in the order of now: one that lies over it cannot change it)
+  const list = [...over, doc.recipe], under = wornOver(list).at(-1);
+  return buildOutfit(body, list.filter((r, i) => i === list.length - 1 || under.includes(i)), { on, memo }).at(-1);
 }
 
 const close = (a, b, tol) => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > tol) return false; return true; };
