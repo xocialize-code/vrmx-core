@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { slotsClash, displacedBy, slotProblems, emptyCloset } from '../src/closet/index.js';
-import { PRESETS, PRESET_IDS, newRecipe, checkRecipe, fromReading, READING_TRIGGERS, STAND_INS, slotOfRecipe, wornAs, cannotWearTogether, wearClashes, wornInOrder, wearableSet } from '../src/outfit/index.js';
+import { PRESETS, PRESET_IDS, newRecipe, checkRecipe, fromReading, READING_TRIGGERS, STAND_INS, slotOfRecipe, wornAs, cannotWearTogether, wearClashes, wornInOrder, wearableSet, tuckOf, wornOver } from '../src/outfit/index.js';
 
 const SLOTS = ['tops', 'bottoms', 'onepiece', 'outer', 'legwear', 'socks', 'shoes', 'gloves', 'accessory'];
 const recipes = (ids) => ids.map((id) => newRecipe(id));
@@ -170,6 +170,10 @@ test('a reading gives garments that can be worn together, and sets the others as
   const u = reading(['tshirt', 'longsleeve', 'skirt']);
   assert.deepEqual(u.recipes.map((x) => x.preset), ['tshirt', 'longsleeve', 'skirt']);
   assert.deepEqual(u.recipes.map((x) => x.values.overTop ?? null), [null, 'yes', null]);
+  // and worn out: over the skirt, the top under it tucked in (a cardigan read with a skirt is not tucked into it)
+  assert.deepEqual(u.recipes.map((x) => x.values.tuck ?? null), [null, 'out', null]);
+  assert.deepEqual([tuckOf(u.recipes, 0).lies, tuckOf(u.recipes, 1).lies], ['in', 'out']);
+  assert.ok(wornOver(u.recipes)[1].includes(2) && wornOver(u.recipes)[2].includes(0));
   assert.deepEqual(wearClashes(u.recipes), []);
   assert.deepEqual(u.setAside, []);
   assert.deepEqual(codes(u.findings), ['outfit.reading.over-top']);

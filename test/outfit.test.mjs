@@ -277,12 +277,13 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   const crop = fromReading({ garments: [{ kind: 'crop', color: 'pink', length: 'above waist' }] });
   assert.equal(lengthBin(hemHeight(crop.recipes[0])), 'above waist');
   assert.deepEqual(codes(crop.findings), ['outfit.reading.length-kept']);
-  // read together, both are kept: the crop top, named later, is made to go over the shirt (VRMX-A D49), and is
-  // otherwise as read alone
+  // read together, both are kept: the crop top, named later, is made to go over the shirt (VRMX-A D49), worn out, and
+  // is otherwise as read alone
   const both = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }, { kind: 'crop', color: 'pink', length: 'above waist' }] });
   assert.deepEqual(both.recipes[0], above.recipes[0]);
   assert.equal(both.recipes[1].values.overTop, 'yes');
-  const { overTop, ...cropValues } = both.recipes[1].values;
+  assert.equal(both.recipes[1].values.tuck, 'out');
+  const { overTop, tuck, ...cropValues } = both.recipes[1].values;
   assert.deepEqual(cropValues, crop.recipes[0].values);
   assert.deepEqual(both.setAside, []);
   assert.deepEqual(codes(both.findings), ['outfit.reading.length-kept', 'outfit.reading.length-kept', 'outfit.reading.over-top']);

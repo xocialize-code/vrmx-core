@@ -256,7 +256,12 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     const t = tops.at(-1);
     recipes[t].values.overTop = 'yes';
     recipes[t].evidence['values.overTop'] = { from: 'reader', how: 'guess', said: read[t].said };
-    note('outfit.reading.over-top', `"${read[t].said}" was named after another top; it was made to go over it (VRMX-A D49)`, read[t].where);
+    // and worn out: a cardigan or a sweatshirt over a top lies out over a skirt or trousers, not tucked into them
+    if (!recipes[t].evidence['values.tuck']) {
+      recipes[t].values.tuck = 'out';
+      recipes[t].evidence['values.tuck'] = { from: 'reader', how: 'guess', said: read[t].said };
+    }
+    note('outfit.reading.over-top', `"${read[t].said}" was named after another top; it was made to go over it, worn out (VRMX-A D49)`, read[t].where);
   }
   // (shorts: only where more of the reading can then be worn)
   const maybe = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'more' ? made : null; });
