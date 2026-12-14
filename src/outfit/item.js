@@ -16,6 +16,7 @@
 // them beside its recipe, as `pictures/<id>.png` in the same extension, so its source is whole: the recipe and the
 // picture paint the item's textures again. Without the picture the item is not made.
 
+import { AS_BEFORE } from './then.js';
 import { clone } from '../bytes.js';
 import { parseGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { invert, multiply, parents, worldMatrix } from '../math.js';
@@ -391,12 +392,12 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   // what it is worn over, of what it was given: only those make the build (and are kept with it)
   const given = opts.over || [];
   const set = [...given, recipe];
-  // (opts.asBefore: as a sock over a leg garment was made before socks lay under trousers and kept their sole, for
+  // (opts[AS_BEFORE] (./then.js): as a sock over a leg garment was made before socks lay under trousers and kept their sole, for
   // reading and testing such items: ./layers.js wornOver)
-  const asBefore = !!opts.asBefore;
-  const over = wornOver(set, { asBefore }).at(-1).map((j) => set[j]);
+  const asBefore = !!opts[AS_BEFORE];
+  const over = wornOver(set, { [AS_BEFORE]: asBefore }).at(-1).map((j) => set[j]);
   const under = opts.under ?? underOf(set).at(-1);
-  const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe], { asBefore }).at(-1) : makeGarment(body, recipe, { under }));
+  const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe], { [AS_BEFORE]: asBefore }).at(-1) : makeGarment(body, recipe, { under }));
   // a picture pattern: its kept bytes, which must be the ones its id names
   const pic = pictureOf(recipe);
   let picture = null;

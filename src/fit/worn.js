@@ -15,6 +15,7 @@
 // The target body is the merged model's own body skin under the same shaped skeleton, measured with
 // the measurer (FITTING.md §4) — the same body measureEdits measures, without writing a file.
 
+import { AS_BEFORE } from '../outfit/then.js';
 import { readAccessor, parseGlb } from '../glb.js';
 import { parents, hypot } from '../math.js';
 import { bodyRig, bodyShape, composeWorld, groundLift, soleSamples, bodyEdited, mul, scaleM, invert as invert4 } from '../edit/body.js';
@@ -732,7 +733,7 @@ function pinGeometry(json, bin, it) {
 // was kept (outfit/build.js makeGarment)
 function buildRecipe(body, doc, on, memo = null, asBefore = false) {
   const over = doc.build?.over || [];
-  if (asBefore) return buildOutfit(body, [...over, doc.recipe], { on, asBefore: true }).at(-1);
+  if (asBefore) return buildOutfit(body, [...over, doc.recipe], { on, [AS_BEFORE]: true }).at(-1);
   if (!over.length) {
     const key = memo ? JSON.stringify([doc.recipe, doc.build?.under ?? 0, []]) : null;
     const had = memo?.get(key);

@@ -4,6 +4,7 @@
 // boot on a thin one. Now a shoe that keeps its recipe is built again from it there too, where a leg garment built
 // that way comes down to it. Everywhere else it rides its bones as before.
 
+import { AS_BEFORE } from '../src/outfit/then.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addItem, putOn, drawAvatar, setFitting, wornPieces, mergeWorn } from '../src/closet/index.js';
@@ -204,7 +205,7 @@ test('a sock made over trousers before socks lay under them is known, and drawn 
   const { outfitItem } = await import('../src/outfit/item.js');
   const SPEC = specVrm(), rs = [recipe('pants'), recipe(['socks', { length: 0.4 }])];
   const pants = (await outfitItems(SPEC, [rs[0]], { meta: META }))[0];
-  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], asBefore: true });
+  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], [AS_BEFORE]: true });
   assert.deepEqual((await recipeOfItem(old.bytes)).build.over.map((o) => o.family), ['legs']);
   const alone = (await outfitItems(SPEC, [rs[1]], { meta: META }))[0];
   for (const edits of [null, TALL]) {
@@ -236,7 +237,7 @@ test('trousers made over socks before the sock\'s top was an edge to them are kn
   const { outfitItem } = await import('../src/outfit/item.js');
   const SPEC = specVrm(), rs = [recipe(['socks', { length: 0.25, thickness: 0.3 }]), recipe(['pants', { length: 1, fit: 0.11, flare: 0.05, thickness: 0.52 }])];
   const socks = (await outfitItems(SPEC, [rs[0]], { meta: META }))[0];
-  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], asBefore: true });
+  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], [AS_BEFORE]: true });
   assert.deepEqual((await recipeOfItem(old.bytes)).build.over.map((o) => o.family), ['socks']);
   const alone = (await outfitItems(SPEC, [rs[1]], { meta: META }))[0];
   for (const edits of [null, SHORT]) {
@@ -303,7 +304,7 @@ test('an older sock or pair of trousers fitted by hand is not built again', { sk
   const pairs = [[recipe('pants'), recipe(['socks', { length: 0.4 }]), 1], [recipe(['socks', { length: 0.25 }]), recipe(['pants', { length: 1, fit: 0.11, flare: 0.05, thickness: 0.52 }]), 1]];
   for (const [under, top, k] of pairs) {
     const first = (await outfitItems(SPEC, [under], { meta: META }))[0];
-    const old = await outfitItem(SPEC, top, { meta: META, over: [under], asBefore: true });
+    const old = await outfitItem(SPEC, top, { meta: META, over: [under], [AS_BEFORE]: true });
     for (const fitting of [{ adjust: { loose: 0.002 } }, { auto: false }]) {
       const w = await worn(SPEC, [first, old], TALL, (b, ids) => setFitting(b, ids[k], fitting));
       const row = w.r.fit.items.find((x) => x.id === w.ids[k]);

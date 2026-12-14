@@ -14,6 +14,7 @@
 //
 // Plain arrays, no three.js. Positions are worked in doubles and stored as Float32 only in the output.
 
+import { AS_BEFORE } from './then.js';
 import { makeSurface, nearest, rayHit } from '../fit/geom.js';
 import { invert, hypot } from '../math.js';
 import { FAMILIES, FIELDS, opensFront } from './families.js';
@@ -2325,10 +2326,10 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * opts.on: another body to build it on, the same mesh reshaped (./body.js shapedOutfitBody): the garment is cut where
  * it is cut on `body`, so it keeps the vertices, triangles, UVs and weights it has there, and is grown, swept and
  * cleared on `on` (an adaptive recipe, FITTING.md §5.8). Its parts and covered mask are then `on`'s.
- * opts.asBefore: a sock over a leg garment built as builder 4 built it before its sole was kept (no edge at the leg
+ * opts[AS_BEFORE] (./then.js): a sock over a leg garment built as builder 4 built it before its sole was kept (no edge at the leg
  * garment's hem, the sole pushed with the rest): only to know an older item as one this builder made (fit/worn.js).
  */
-export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined, asBefore = false } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined, [AS_BEFORE]: asBefore = false } = {}) {
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
