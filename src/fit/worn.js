@@ -622,7 +622,9 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  */
 export function wornPlan(items) {
   const reads = (it) => it.recipe?.format === RECIPE_FORMAT && !!it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION;
-  const worn = (items || []).filter(reads);
+  // (in the order put on, as made, where the closet says it: the avatar merges worn items by layer, which would move a
+  // top over a top, of layer 1, after trousers worn with it, VRMX-A D49)
+  const worn = (items || []).filter(reads).map((it, i) => [it, Number.isFinite(it.order) ? it.order : i]).sort((a, b) => a[1] - b[1]).map(([it]) => it);
   // the lowest layer a worn garment the plan cannot read could be in: what is in that layer or over it is held
   let unread = Infinity;
   for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, SLOT_LAYER[it.manifest?.slot] ?? Infinity);
@@ -798,8 +800,10 @@ function meshFrame(g, doc, body, memo) {
       // a sock made over a leg garment before its sole was kept (FITTING.md §5.8 rule 9): its model is what this builder
       // built then, its sole pushed down by the leg garment's hem; known as that, it is drawn from the build of now
       // (and a leg garment made over socks, which the 1.0 built without the edge rule: the socks' top pushed it out)
+      // (and a top or an outer garment made over a top before the edge rule over a top, VRMX-A D49)
       const overOf = (fam) => (doc.build?.over || []).some((o) => o?.family === fam);
-      if (!map && ((doc.recipe.family === 'socks' && overOf('legs')) || (doc.recipe.family === 'legs' && overOf('socks')))) {
+      const f0 = doc.recipe.family;
+      if (!map && ((f0 === 'socks' && overOf('legs')) || (f0 === 'legs' && overOf('socks')) || ((f0 === 'top' || f0 === 'outer') && overOf('top')))) {
         let then = null;
         try { then = buildRecipe(body, doc, null, null, true); } catch { then = null; }
         const was = then && then.parts.length === built.parts.length && !then.parts.some((p, k) => p.count !== built.parts[k].count) ? mapOn(then) : null;
@@ -907,8 +911,9 @@ function fitByRecipe(it, g, sk, ctx, cache, { weights, checks, verdict, spec, ta
   const frame = recipeFrame(it, g, ctx.body, cache, ctx.onSpec);
   if (frame.refused) return frame.refused;
   // (an older sock or leg garment known by the build of then is drawn from the build of now: not one adjusted by hand,
-  // or not fitted)
-  if (frame.asBefore && (it.fitting?.adjust || it.fitting?.auto === false)) return 'made by an earlier builder over socks or a leg garment, and fitted by hand';
+  // or not fitted; an older top or outer garment over a top is, as it was built again before, its adjustment after)
+  const sockOrLegs = ['socks', 'legs'].includes(it.recipe?.recipe?.family);
+  if (frame.asBefore && ((sockOrLegs && it.fitting?.adjust) || it.fitting?.auto === false)) return sockOrLegs ? 'made by an earlier builder over socks or a leg garment, and fitted by hand' : 'made by an earlier builder over a top, and not fitted';
   const same = (b) => b.parts.length === frame.built.parts.length && !b.parts.some((p, k) => p.count !== frame.built.parts[k].count);
   const row = ctx.plan.byId.get(it.id);
   let built = frame.built, worn = false, asMade = row?.held ? HELD_BY_UNREAD : null;

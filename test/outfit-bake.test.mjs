@@ -201,13 +201,14 @@ test('a pattern too fine for a texel sized at the skin gets a texture sized on t
   assert.ok(spread > 20, `a knitted sweatshirt's spread is ${spread.toFixed(1)}`);
 });
 
-test('a patterned jacket bakes to the same texture over a T-shirt as alone', { skip: noSpec }, () => {
-  // the pattern is laid on the cloth's rest shape, which what is worn under it does not move
+test('a patterned jacket bakes to the same texture over a sweatshirt as alone', { skip: noSpec }, () => {
+  // the pattern is laid on the cloth's rest shape, which what is worn under it does not move (over a sweatshirt: over a
+  // T-shirt the jacket no longer moves, since the edge rule keeps it off the sleeves' ends, VRMX-A D49)
   const look = { pattern: { type: 'plaid', scale: 1, image: null } };
-  const alone = newRecipe('jacket', { look }), over = [newRecipe('tshirt'), newRecipe('jacket', { look })];
+  const alone = newRecipe('jacket', { look }), over = [newRecipe('hoodie'), newRecipe('jacket', { look })];
   const a = makeGarment(body(), alone).parts[0], b = buildOutfit(body(), over).at(-1).parts[0];
   let moved = 0;
   for (let i = 0; i < a.position.length; i++) moved = Math.max(moved, Math.abs(a.position[i] - b.position[i]));
-  assert.ok(moved > 0.001, 'the jacket is pushed out over the T-shirt');
+  assert.ok(moved > 0.001, 'the jacket is pushed out over the sweatshirt');
   assert.deepEqual(bakePart(b, over[1].look).rgb, bakePart(a, alone.look).rgb);
 });

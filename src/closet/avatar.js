@@ -75,7 +75,7 @@ export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = t
   const bones = {};
   const specModel = spec ? specModelFor(spec) : null;
   let lift = 0;
-  for (const { id, e, item } of worn) {
+  for (const { id, e, item, k } of worn) {
     const state = closet.worn.states?.[id] ?? null;
     // a Spec-fitted item's hand adjustments come after the automatic fit (VRMXA §7.5): fit/index.js applies them
     const specFit = methodFor(item.manifest, e?.fitting) === 'spec-fit';
@@ -87,7 +87,7 @@ export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = t
     const rig = specModel && recipe ? recipeRig(item, recipe, specModel, cache || new Map()) : null;
     if (rig) bones[id] = rig.why;
     const prepared = prepareItemModel(rig ? rig.model : item.entries.get(item.manifest.model?.file || 'model.glb'), rig ? { ...item.manifest, rig: rig.rig } : item.manifest, { state, adjust: adjust && !specFit ? e?.fitting?.adjust : null, fitting: e?.fitting || null });
-    items.push({ id, prepared, item, entry: e, specFit, recipe });
+    items.push({ id, prepared, item, entry: e, specFit, recipe, order: k });
     pieces.push(licence(item, prepared.state));
     methods[id] = prepared.method;
     lift = Math.max(lift, prepared.lift);
@@ -132,7 +132,7 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   // other clothes (an apron, a tie, a belt, a tail) over the worn items under it: so every worn item's recipe is
   // read, for what is worn under what (fit/worn.js wornPlan)
   const fitItems = [];
-  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.recipe === undefined ? await recipeOfItem(x.item) : x.recipe });
+  for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.recipe === undefined ? await recipeOfItem(x.item) : x.recipe, order: x.order });
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
     hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,

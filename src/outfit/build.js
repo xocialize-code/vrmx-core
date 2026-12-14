@@ -2493,7 +2493,11 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // build of then, which built trousers over socks listed first without it), and no other layer
   const RULE9 = ['footwear', 'socks', 'legs'];
   const legsOverSocks = !asBefore && fam === 'legs' && inner.some((g) => g?.family === 'socks');
-  const edges = RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
+  // and a top or an outer garment over a top (VRMX-A D49): over a tank's armholes or a short sleeve's end the cloth was
+  // pushed out along the edge's normal, 78 to 93 mm at the shoulder for a jacket over a tank; for the tops under it only,
+  // and not in the build of then. Not an apron or a skirt over a top, and not a top with no recipe (it has no family)
+  const overTops = !asBefore && (fam === 'top' || fam === 'outer') && inner.some((g) => g?.family === 'top');
+  const edges = overTops ? inner.map((g) => g?.family === 'top') : RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
   const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };

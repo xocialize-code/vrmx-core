@@ -232,6 +232,8 @@ export function slotClashes(doc, { statuses = ['waiting', 'approved'] } = {}) {
   for (const g of live) if (g.slot !== 'accessory') bySlot.set(g.slot, [...(bySlot.get(g.slot) || []), g]);
   for (const [slot, gs] of bySlot) {
     if (gs.length < 2) continue;
+    // two tops of different layers are worn together (VRMX-A D49a): only tops of one layer clash
+    if (slot === 'tops' && new Set(gs.map((g) => g.layer || 0)).size === gs.length) continue;
     out.push({ slot, groups: gs.map((g) => g.id), names: gs.map((g) => g.name), text: `${gs.map((g) => `"${g.name}"`).join(' and ')} are both ${slot}: only one can be worn at a time, so the other would come in as a spare. Merge them, or choose another type for one.` });
   }
   const one = bySlot.get('onepiece') || [];

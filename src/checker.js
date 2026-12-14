@@ -1065,6 +1065,7 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
       if (im.model && str(e.model) && (await sha256(im.model)) !== e.model) R.warn('closet.copy', `${iat} → model`, 'is not the SHA-256 of the item\'s model.glb; the copy is out of date');
       e.__states = arr(mm.states).map((s) => s?.name);
       e.__slot = mm.slot;
+      e.__layer = mm.layer;
     }
     if (e.base !== undefined && base && e.base !== base.sha256) R.error('closet.c2', `${iat} → base`, 'must equal the manifest\'s base.sha256 (§7.4)');
     if (e.meta === undefined) R.warn('closet.copy', `${iat} → meta`, 'the copy of the item\'s licence block is missing (§7.4)');
@@ -1113,11 +1114,18 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
       if (!byId.has(id)) { R.error('closet.c4', sat, `lists ${id}, which is not in the closet (CLOSET.md C4)`); continue; }
       const s = slotOf(id);
       if (s === 'hair') R.error('closet.c4', sat, 'lists a hair piece; hair is chosen once in Appearance, not worn or put in outfits (D4)');
-      if (s !== 'accessory') slots.set(s, [...(slots.get(s) || []), id]);
+      // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
+      const layer = byId.get(id).__layer ?? byId.get(id).layer;
+      const key = s === 'tops' ? `tops\u0000${Number.isInteger(layer) ? layer : 0}` : s;
+      if (s !== 'accessory') slots.set(key, [...(slots.get(key) || []), id]);
     }
     if (new Set(list).size !== list.length) R.error('closet.c4', sat, 'lists an item twice');
-    for (const [s, ids2] of slots) if (ids2.length > 1 && s !== 'hair') R.error('closet.c4', sat, `has ${ids2.length} items in the slot "${s}"; one per slot except accessory (VRMXA §7.2)`);
-    if (slots.has('onepiece') && (slots.has('tops') || slots.has('bottoms'))) R.error('closet.c4', sat, 'has a onepiece with tops or bottoms (VRMXA §7.2)');
+    for (const [key, ids2] of slots) {
+      const [s, layer] = key.split('\u0000');
+      if (ids2.length > 1 && s !== 'hair') R.error('closet.c4', sat, layer && layer !== '0' ? `has ${ids2.length} items in the slot "${s}" of layer ${layer}; one top per layer (VRMXA §7.2, D49a)` : `has ${ids2.length} items in the slot "${s}"; one per slot except accessory (VRMXA §7.2)`);
+    }
+    const anyTops = [...slots.keys()].some((k) => k.startsWith('tops'));
+    if (slots.has('onepiece') && (anyTops || slots.has('bottoms'))) R.error('closet.c4', sat, 'has a onepiece with tops or bottoms (VRMXA §7.2)');
     // (the type is the entry's own, as the closet's operations read it: an entry that records none is not trousers)
     if (legwearWithTrousers(list.map((id) => (byId.has(id) ? { slot: slotOf(id), type: byId.get(id).type } : null)))) R.error('closet.c4', sat, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
     for (const [id, st] of Object.entries(obj(states))) {
@@ -1141,7 +1149,7 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
     if (!nonEmpty(o.name)) R.warn('closet.outfit', oat, 'has no name');
     checkSet(o.items, o.states, oat);
   }
-  for (const e of items) if (isPlainObject(e)) { delete e.__states; delete e.__slot; }
+  for (const e of items) if (isPlainObject(e)) { delete e.__states; delete e.__slot; delete e.__layer; }
   // C7 is checked with the animations document
   if (!animations) for (const e of items) if (isPlainObject(e) && e.animations) R.info('closet.animations', at, 'an item brings animations but the bundle has no animations document');
 }

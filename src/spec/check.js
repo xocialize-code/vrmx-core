@@ -493,7 +493,7 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
       for (const e of arr(cl.items)) {
         if (!isObj(e) || typeof e.id !== 'string') continue;
         if (byId.has(e.id)) F.error('closet.c3', join(where, named.closet), `lists item ${e.id} twice`);
-        byId.set(e.id, { entry: e, states: arr(e.states).map((x) => x?.name), slot: e.slot, type: e.type });
+        byId.set(e.id, { entry: e, states: arr(e.states).map((x) => x?.name), slot: e.slot, type: e.type, layer: e.layer });
         closetIds.add(e.id);
         if (typeof e.file !== 'string') continue;
         files.add(e.file);
@@ -509,6 +509,7 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
           if (base && im.base?.sha256 !== base.sha256) F.error('closet.c2', join(where, e.file), 'the item names another base than the character\'s');
           byId.get(e.id).states = arr(im.states).map((x) => x?.name);
           byId.get(e.id).slot = im.slot ?? e.slot;
+          byId.get(e.id).layer = im.layer ?? e.layer;
         }
         if (base && typeof e.base === 'string' && e.base !== base.sha256) F.error('closet.c2', join(where, named.closet, 'base'), 'the entry\'s base is not the manifest\'s base.sha256');
       }
@@ -521,12 +522,18 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
           const it = byId.get(id);
           if (!it) { F.error('closet.c4', w, `lists ${id}, which is not in the closet`); continue; }
           if (it.slot === 'hair') F.error('closet.c4', w, 'lists a hair piece: hair is chosen once (D4)');
-          if (it.slot !== 'accessory') slots.set(it.slot, (slots.get(it.slot) || 0) + 1);
+          // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
+          const key = it.slot === 'tops' ? `tops\u0000${Number.isInteger(it.layer) ? it.layer : 0}` : it.slot;
+          if (it.slot !== 'accessory') slots.set(key, (slots.get(key) || 0) + 1);
           // (the type is the entry's own, D48a: an entry that records none is not trousers)
           if (it.type === 'pants') trousers = true;
         }
-        for (const [slot, n] of slots) if (n > 1 && slot !== 'hair') F.error('closet.c4', w, `has ${n} items in the slot "${slot}"; one per slot except accessory`);
-        if (slots.has('onepiece') && (slots.has('tops') || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops or bottoms');
+        for (const [key, n] of slots) {
+          const [slot, layer] = key.split('\u0000');
+          if (n > 1 && slot !== 'hair') F.error('closet.c4', w, layer && layer !== '0' ? `has ${n} items in the slot "${slot}" of layer ${layer}; one top per layer (VRMXA D49a)` : `has ${n} items in the slot "${slot}"; one per slot except accessory`);
+        }
+        const tops = [...slots.keys()].some((k) => k.startsWith('tops'));
+        if (slots.has('onepiece') && (tops || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops or bottoms');
         if (slots.has('legwear') && trousers) F.error('closet.c4', w, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
         for (const [id, st] of Object.entries(obj(states))) {
           if (!arr(ids).includes(id)) { F.error('closet.c5', w, `records a state for ${id}, which it doesn't list`); continue; }
