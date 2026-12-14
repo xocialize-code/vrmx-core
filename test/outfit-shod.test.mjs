@@ -197,3 +197,20 @@ test('footwear built over what is under it keeps its sole where it was', { skip:
     assert.equal(low(built[k]), low(makeGarment(body, rs[k])), `${list}: the sole`);
   }
 });
+
+// A sock made over trousers before socks lay under them (the 1.0's builder, its sole pushed down by their hem): known
+// by the build of then, which takes the order of then, and drawn from the build of now, under the trousers (AB-D-0326)
+test('a sock made over trousers before socks lay under them is known, and drawn under them with its sole', { skip: noSpec, timeout: 300000 }, async () => {
+  const { outfitItem } = await import('../src/outfit/item.js');
+  const SPEC = specVrm(), rs = [recipe('pants'), recipe(['socks', { length: 0.4 }])];
+  const pants = (await outfitItems(SPEC, [rs[0]], { meta: META }))[0];
+  const old = await outfitItem(SPEC, rs[1], { meta: META, over: [rs[0]], asBefore: true });
+  assert.deepEqual((await recipeOfItem(old.bytes)).build.over.map((o) => o.family), ['legs']);
+  const alone = (await outfitItems(SPEC, [rs[1]], { meta: META }))[0];
+  for (const edits of [null, TALL]) {
+    const w = await worn(SPEC, [pants, old], edits), a = await worn(SPEC, [alone], edits);
+    assert.deepEqual(methodsOf(w), ['recipe', 'recipe'], `${edits ? 'tall' : 'Spec'}: neither refused`);
+    const sock = lowest(meshOf(w.r.bytes, /^Socks/)), sockAlone = lowest(meshOf(a.r.bytes, /^Socks/));
+    assert.ok(sock >= sockAlone - 0.002, `${edits ? 'tall' : 'Spec'}: its sole ${((sockAlone - sock) * 1000).toFixed(1)} mm low`);
+  }
+});

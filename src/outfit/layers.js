@@ -55,9 +55,10 @@ export function swingOf(recipes) {
  * and with or without footwear; footwear, which has no layer, lies over socks, and over a leg garment that comes down
  * to it or under it, by how loose each is or that garment's `legTuck: 'out'` (build.js footwearOverLegs); and socks
  * lie under a leg garment that lies over the footwear. These come first; a relation by layer and list that would go
- * round against them is left out. Leggings and socks with no footwear are by layer and list.
+ * round against them is left out. Leggings and socks with no footwear are by layer and list. opts.asBefore: the order
+ * before socks lay under trousers (socks by layer and list), for a sock made then (./build.js makeGarment's asBefore).
  */
-export function wornOver(recipes) {
+export function wornOver(recipes, { asBefore = false } = {}) {
   const L = layersOf(recipes), n = recipes.length;
   const by = recipes.map(() => new Set());
   const reaches = (a, b) => { // a is over b, directly or through others
@@ -68,7 +69,7 @@ export function wornOver(recipes) {
   const add = (a, b) => { if (a !== b && !by[a].has(b) && !reaches(b, a)) by[a].add(b); };
   const fam = (f) => recipes.map((r, i) => (r.family === f ? i : -1)).filter((i) => i >= 0);
   const socks = fam('socks');
-  for (const l of fam('legs')) if (recipes[l].style === 'trousers') for (const s of socks) add(l, s);
+  if (!asBefore) for (const l of fam('legs')) if (recipes[l].style === 'trousers') for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);
     for (const l of fam('legs')) {
@@ -104,8 +105,8 @@ export function tuckOf(recipes, i) {
  * The order to build an outfit in: every garment after the garments it is worn over (wornOver), and otherwise by
  * layer and then by place in the list. → indices
  */
-export function buildOrder(recipes) {
-  const L = layersOf(recipes), over = wornOver(recipes), done = new Set(), order = [];
+export function buildOrder(recipes, { asBefore = false } = {}) {
+  const L = layersOf(recipes), over = wornOver(recipes, { asBefore }), done = new Set(), order = [];
   const key = (i) => [L[i] ?? 0, i];
   while (order.length < recipes.length) {
     let best = -1;
@@ -150,9 +151,9 @@ export function madeKey(doc) {
  * → [makeGarment's result] in the recipes' order
  */
 export function buildOutfit(body, recipes, { on = null, memo = null, asBefore = false } = {}) {
-  const over = wornOver(recipes), unders = underOf(recipes), swings = swingOf(recipes);
+  const over = wornOver(recipes, { asBefore }), unders = underOf(recipes), swings = swingOf(recipes);
   const built = new Array(recipes.length), keys = new Array(recipes.length);
-  for (const i of buildOrder(recipes)) {
+  for (const i of buildOrder(recipes, { asBefore })) {
     // with a memo (a Map kept for one body and one `on`), a garment built before over the same garments is reused
     keys[i] = memo ? buildKey(recipes[i], unders[i], over[i].map((j) => keys[j])) : null;
     const had = memo?.get(keys[i]);

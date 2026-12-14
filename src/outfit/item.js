@@ -391,9 +391,12 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   // what it is worn over, of what it was given: only those make the build (and are kept with it)
   const given = opts.over || [];
   const set = [...given, recipe];
-  const over = wornOver(set).at(-1).map((j) => set[j]);
+  // (opts.asBefore: as a sock over a leg garment was made before socks lay under trousers and kept their sole, for
+  // reading and testing such items: ./layers.js wornOver)
+  const asBefore = !!opts.asBefore;
+  const over = wornOver(set, { asBefore }).at(-1).map((j) => set[j]);
   const under = opts.under ?? underOf(set).at(-1);
-  const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe]).at(-1) : makeGarment(body, recipe, { under }));
+  const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe], { asBefore }).at(-1) : makeGarment(body, recipe, { under }));
   // a picture pattern: its kept bytes, which must be the ones its id names
   const pic = pictureOf(recipe);
   let picture = null;
