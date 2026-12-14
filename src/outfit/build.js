@@ -2497,9 +2497,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   if (soleWas) {
     let low = Infinity;
     for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);
-    // (and no point below that lowest: a push over the leg garment at the ankle spreads down to points just above the
-    // kept band, whose way out points down there: carried below the sole, a sock's 25 mm, a boot's 66 mm)
-    parts.forEach((p, k) => { const w = soleWas[k], P = p.position; for (let i = 1; i < P.length; i += 3) { if (w[i] < low + 0.02 && P[i] < w[i]) P[i] = w[i]; if (P[i] < low) P[i] = low; } });
+    // (and a sock over a leg garment: no point below that lowest. Its push over the leg garment at the ankle spreads down
+    // to points just above the kept band, whose way out points down there: carried below the sole, measured 25 mm)
+    parts.forEach((p, k) => { const w = soleWas[k], P = p.position; for (let i = 1; i < P.length; i += 3) { if (w[i] < low + 0.02 && P[i] < w[i]) P[i] = w[i]; if (socksOverLegs && P[i] < low) P[i] = low; } });
   }
   // (nothing under it was in its way: its normals are its own again)
   if (squared && !cleared.most) shell.normal.set(squared);
