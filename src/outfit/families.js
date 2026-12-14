@@ -55,6 +55,7 @@ export const FIELDS = Object.freeze({
   slit: { type: 'enum', values: SLITS, default: 'none', optional: true, means: 'a slit cut up from a skirt\'s hem: behind, at the wearer\'s left or right, or at both sides. It is a narrow opening, a few centimetres wide at the hem, and each of its edges moves with the cloth on its own side. A skirt with pleats, with cloth that swings, or with a frill or a petticoat takes none' },
   slitSize: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'how far up a slit goes: from the hem (0) to 6 cm under the hips\' joint (1)' },
   legTuck: { type: 'enum', values: TUCKS, default: 'out', optional: true, means: 'how a leg garment is worn with the shoes or boots its hem comes down to: in, tucked into them (the footwear built over it), or out, over them (built over the footwear). Left out it is read from how loose each is: the footwear goes over when it stands as far off the leg at its top as the leg garment does anywhere between the ankle and that top' },
+  overTop: { type: 'enum', values: Object.freeze(['no', 'yes']), default: 'no', optional: true, means: 'whether a top is made to be worn over another top (a cardigan or a hooded top over a shirt): its item is written in layer 1 (VRMX-A D49), worn with a top of layer 0 and built over it. It changes nothing of its shape' },
   tuck: { type: 'enum', values: TUCKS, default: 'in', optional: true, means: 'how a top is worn with a skirt or trousers: tucked in, with the skirt built over it, or out, built over them. Left out it is tucked in, and with trousers the outfit\'s order says which of the two is over the other' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
@@ -70,9 +71,9 @@ export const FAMILIES = Object.freeze({
     label: 'Top',
     style: 'regular',
     styles: {
-      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'tuck']),
-      straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'tuck']),
-      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'tuck']),
+      regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'overTop', 'tuck']),
+      straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'overTop', 'tuck']),
+      loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'overTop', 'tuck']),
     },
   },
   outer: {
@@ -229,6 +230,9 @@ const SWINGING_TAIL = Object.freeze({ type: 'bodyAccessory', slot: 'accessory' }
  * a tail with `swing` above 0, in a style that takes it, is worn (SWINGING_TAIL); left out, the family's row.
  * → { type, slot, kind ('worn' | 'pin'), bone?, open? } or null for a family there is none of
  */
+/** The layer (VRMX-W §4) an item made from a recipe is written in: 1 for a top made to go over another top (VRMX-A D49b), else 0. */
+export const itemLayerOf = (family, values = null) => (family === 'top' && values?.overTop === 'yes' ? 1 : 0);
+
 export function itemTypeOf(family, style, values = null) {
   if (family === 'tail' && values?.swing > 0 && FAMILIES.tail.styles[style]?.fields.includes('swing')) return { kind: 'worn', ...SWINGING_TAIL };
   const row = ITEM_TYPE_OF_STYLE[`${family}/${style}`] || ITEM_TYPE_OF[family];

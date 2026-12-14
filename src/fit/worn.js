@@ -403,7 +403,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   // the recipes' bodies (FITTING.md §5.8): Spec's outfit body, and the same body reshaped by these edits
   const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk, cache, plan) : null;
   if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe) && !again(it))) measure();
-  const order = asked.map((it, k) => ({ it, k, rank: [Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, SLOT_RANK[it.manifest.slot] ?? 2, k] }))
+  const order = asked.map((it, k) => ({ it, k, rank: [SLOT_RANK[it.manifest.slot] ?? 2, Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, k] }))
     .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
   const done = []; // fitted inner garments: { rank, src surface, tgt surface }
   for (const { it, rank } of order) {
@@ -584,14 +584,14 @@ function specBuilds(specModel, cache) {
  * is built again from its recipe (closet/fit.js `rebuilds`: an apron, a tie, a bow, a belt), a pinned item whose
  * recipe has a layer (a tail: it comes out through the cloth on the hips and lies outside it), an outer garment (a
  * jacket, a robe), a skirt (over the top tucked into it) and a top worn out (over the skirt or the trousers under
- * it). Not one the character switched the automatic fit off for. Not an accessory or a pinned item adjusted by
+ * it) and a top made to go over a top (over the tops under it, VRMX-A D49). Not one the character switched the automatic fit off for. Not an accessory or a pinned item adjusted by
  * hand: those stay as written. An outer garment, a skirt or a top adjusted by hand is still built so: it is
  * Spec-fitted, and a Spec-fitted item's hand adjustment is made after its fit (VRMX-A §7.5).
  */
 const liesOver = (it) => {
   if (it.fitting?.auto === false) return false;
   const r = it.recipe.recipe, pin = it.manifest?.kind === 'pin';
-  if (!pin && (r.family === 'outer' || r.family === 'skirt' || (r.family === 'top' && r.values?.tuck === 'out'))) return specFits(it.manifest, it.fitting);
+  if (!pin && (r.family === 'outer' || r.family === 'skirt' || (r.family === 'top' && (r.values?.tuck === 'out' || r.values?.overTop === 'yes')))) return specFits(it.manifest, it.fitting);
   if (it.fitting?.adjust) return false;
   return rebuilds(it.manifest, it.fitting) || (pin && layerOf(r.family, r.style) !== null);
 };

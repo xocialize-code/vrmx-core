@@ -78,7 +78,8 @@ export function outfitItems(closet, ids) {
 
 /**
  * The items a list can't hold together, by the slot rules (VRMXA §7.2): one per slot except
- * `accessory`; a `onepiece` with no `tops` or `bottoms`; legwear with no trousers. → [text]
+ * `accessory`, and in `tops` one per layer (D49a); a `onepiece` with no `tops` or `bottoms`; legwear with no trousers.
+ * → [text]
  */
 export function slotProblems(closet, ids) {
   const out = [];
@@ -87,13 +88,19 @@ export function slotProblems(closet, ids) {
     const e = entryOf(closet, id);
     if (!e) { out.push(`${id} is not in the closet`); continue; }
     if (e.slot === 'hair') out.push(`${e.name || id} is a hair piece: hair is chosen once, not worn or put in outfits (VRMXA §6, D4)`);
-    if (!slots.has(e.slot)) slots.set(e.slot, []);
-    slots.get(e.slot).push(id);
+    // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
+    const key = e.slot === 'tops' ? `tops\u0000${e.layer ?? 0}` : e.slot;
+    if (!slots.has(key)) slots.set(key, []);
+    slots.get(key).push(id);
   }
   if (new Set(ids).size !== ids.length) out.push('an item is listed twice');
   // (one rule, ./slots.js; hair has its own line above)
-  for (const [s, list] of slots) if (list.length > 1 && s !== 'hair' && slotsClash(s, s)) out.push(`${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
-  if (slots.has('onepiece') && [...slots.keys()].some((s) => s !== 'onepiece' && slotsClash('onepiece', s))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
+  for (const [key, list] of slots) {
+    const [s, layer] = key.split('\u0000');
+    if (list.length > 1 && s !== 'hair' && slotsClash(s, s)) out.push(layer && layer !== '0' ? `${list.length} items in the slot "${s}" of layer ${layer}: one top per layer (VRMXA §7.2, D49a)` : `${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
+  }
+  const slotNames = new Set([...slots.keys()].map((k) => k.split('\u0000')[0]));
+  if (slotNames.has('onepiece') && [...slotNames].some((s) => s !== 'onepiece' && slotsClash('onepiece', s))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
   if (legwearWithTrousers(ids.map((id) => entryOf(closet, id)))) out.push('legwear with trousers: an item in the slot "legwear" is not worn with one of type "pants" (VRMXA §7.2)');
   return out;
 }

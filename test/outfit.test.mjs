@@ -268,8 +268,8 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   assert.deepEqual(codes(bare.findings), ['outfit.reading.repeat', 'outfit.reading.wrong-shape']);
   assert.equal(lengthBin(hemHeight(bare.recipes[1])), 'knee');
   // "above waist" is not trusted for a top (most hip-length tops were read so in step 2): the preset's length stays
-  // (each in a reading of its own: two tops in one reading cannot be worn together, and the second is set aside,
-  // test/outfit-wearing.test.mjs)
+  // (each in a reading of its own: two tops read together are not the same garments, the second is made to go over
+  // the first, VRMX-A D49)
   const above = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }] });
   assert.equal(above.recipes[0].values.length, PRESETS.shirt.values.length);
   assert.deepEqual(above.recipes[0].evidence['values.length'], { from: 'preset', how: 'guess', said: 'above waist' });
@@ -277,10 +277,15 @@ test('the reader adapter raises the triggers Claude\'s help is offered on', () =
   const crop = fromReading({ garments: [{ kind: 'crop', color: 'pink', length: 'above waist' }] });
   assert.equal(lengthBin(hemHeight(crop.recipes[0])), 'above waist');
   assert.deepEqual(codes(crop.findings), ['outfit.reading.length-kept']);
-  // read together, the crop top is whole in what was set aside
+  // read together, both are kept: the crop top, named later, is made to go over the shirt (VRMX-A D49), and is
+  // otherwise as read alone
   const both = fromReading({ garments: [{ kind: 'shirt', color: 'white', length: 'above waist' }, { kind: 'crop', color: 'pink', length: 'above waist' }] });
-  assert.deepEqual(both.recipes, above.recipes);
-  assert.deepEqual(both.setAside.map((a) => a.recipe), crop.recipes);
+  assert.deepEqual(both.recipes[0], above.recipes[0]);
+  assert.equal(both.recipes[1].values.overTop, 'yes');
+  const { overTop, ...cropValues } = both.recipes[1].values;
+  assert.deepEqual(cropValues, crop.recipes[0].values);
+  assert.deepEqual(both.setAside, []);
+  assert.deepEqual(codes(both.findings), ['outfit.reading.length-kept', 'outfit.reading.length-kept', 'outfit.reading.over-top']);
 
   // wrappers, one garment each
   const wrapped = fromReading({ garments: [{ garments: [{ kind: 'boots', color: 'brown', length: 'knee' }] }] });
@@ -355,8 +360,8 @@ test('a garment whose colour was read takes its trim and second colours from tha
   assert.deepEqual(worn.findings.map((f) => f.code), ['outfit.reading.stand-in']);
   assert.deepEqual(tights.look.colors, { base: '#1a1a1a', pattern: '#6a6a6a', trim: '#1a1a1a' });
   assert.equal(tights.look.pattern.type, 'knit');
-  // and so is a garment set aside
-  const two = fromReading({ garments: [{ kind: 'shirt', color: 'white' }, { kind: 'hoodie', color: 'beige' }] });
+  // and so is a garment set aside (a hoodie read beside a dress: a onepiece takes any top's place)
+  const two = fromReading({ garments: [{ kind: 'dress', color: 'red' }, { kind: 'hoodie', color: 'beige' }] });
   assert.equal(two.setAside[0].recipe.look.colors.trim, '#d8c7a3');
 
   // clothColours on a look of one's own: the paths it set

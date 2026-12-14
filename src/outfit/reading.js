@@ -250,6 +250,14 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     return made.recipe;
   };
   recipes = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'always' ? take(i, made) : r; });
+  // two tops read: the one named later is made to go over the other (VRMX-A D49), which lets both be worn
+  const tops = recipes.map((r, i) => (r.family === 'top' ? i : -1)).filter((i) => i >= 0);
+  if (tops.length >= 2) {
+    const t = tops.at(-1);
+    recipes[t].values.overTop = 'yes';
+    recipes[t].evidence['values.overTop'] = { from: 'reader', how: 'guess', said: read[t].said };
+    note('outfit.reading.over-top', `"${read[t].said}" was named after another top; it was made to go over it (VRMX-A D49)`, read[t].where);
+  }
   // (shorts: only where more of the reading can then be worn)
   const maybe = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'more' ? made : null; });
   if (maybe.some(Boolean)) {

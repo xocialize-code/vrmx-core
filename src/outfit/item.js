@@ -22,7 +22,7 @@ import { parseGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { invert, multiply, parents, worldMatrix } from '../math.js';
 import { extractItemModel, textureRefs } from '../item-writer.js';
 import { createItem, writeItem, readItem } from '../vrmxw.js';
-import { itemTypeOf, FAMILIES } from './families.js';
+import { itemTypeOf, itemLayerOf, FAMILIES } from './families.js';
 import { PRESETS } from './presets.js';
 import { RECIPE_VERSION, checkRecipe } from './recipe.js';
 import { outfitBody } from './body.js';
@@ -415,8 +415,9 @@ export async function outfitItem(vrm, recipe, opts = {}) {
     lift = Math.max(0, Math.round(-low * 10000) / 10000);
   }
   const doc = recipeDocument(recipe, { under, over, parts: built.parts });
+  const layer = itemLayerOf(recipe.family, recipe.values); // (a top over a top, VRMX-A D49b; 0 is written as before)
   const item = await createItem({
-    model: model.glb, name, type, ...(opts.slot ? { slot: opts.slot } : {}), kind: model.kind, ...(model.attach ? { attach: model.attach } : {}),
+    model: model.glb, name, type, ...(opts.slot ? { slot: opts.slot } : {}), ...(layer ? { layer } : {}), kind: model.kind, ...(model.attach ? { attach: model.attach } : {}),
     rig: model.rig, meta: opts.meta, ...(lift !== undefined ? { lift } : {}),
     ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}),
     ...(opts.id ? { id: opts.id, revision: opts.revision ?? 1, created: opts.created } : {}),

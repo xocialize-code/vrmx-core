@@ -4,16 +4,18 @@
 // set to keep when a list has to be one that can be worn.
 
 import { itemsClash } from '../closet/slots.js';
-import { itemTypeOf } from './families.js';
+import { itemTypeOf, itemLayerOf } from './families.js';
 import { buildValues } from './build.js';
 
 /**
  * How a recipe's item is worn: its slot and its type (families.js itemTypeOf), which is what the wearing rules read
- * (../closet/slots.js itemsClash). → { slot, type }, both null for a family there is no item of
+ * (../closet/slots.js itemsClash), and the layer its item is written in (families.js itemLayerOf).
+ * → { slot, type, layer? }, slot and type null for a family there is no item of; layer only when it is not 0
  */
 export function wornAs(recipe) {
   const t = itemTypeOf(recipe.family, recipe.style, buildValues(recipe));
-  return { slot: t?.slot ?? null, type: t?.type ?? null };
+  const layer = itemLayerOf(recipe.family, recipe.values);
+  return { slot: t?.slot ?? null, type: t?.type ?? null, ...(layer ? { layer } : {}) };
 }
 
 /** The slot a recipe's item is worn in (families.js itemTypeOf), or null for a family there is no item of. */

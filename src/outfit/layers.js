@@ -22,8 +22,14 @@ const isLegwear = (r) => itemTypeOf(r.family, r.style, r.values)?.slot === 'legw
 /** Each garment's layer in this outfit: its own (layerOfRecipe), or LAYER_UNDER for legwear where a skirt or a dress is worn. → [number | null] */
 export function layersOf(recipes) {
   const under = recipes.some((r) => r.family === 'skirt' || r.family === 'dress');
-  return recipes.map((r) => { const l = layerOfRecipe(r); return l !== null && under && isLegwear(r) ? LAYER_UNDER : l; });
+  const L = recipes.map((r) => { const l = layerOfRecipe(r); return l !== null && under && isLegwear(r) ? LAYER_UNDER : l; });
+  // a top over a top (VRMX-A D49) is worn out when a top under it is: it lies over that one, so over what that one lies over
+  const highest = Math.max(-Infinity, ...recipes.map((r, i) => (isUnderTop(r) ? L[i] : -Infinity)));
+  return L.map((l, i) => (isOverTop(recipes[i]) && highest > l ? highest : l));
 }
+/** A top made to be worn over another top (VRMX-A D49), and a top that is not. */
+export const isOverTop = (r) => r?.family === 'top' && r.values?.overTop === 'yes';
+const isUnderTop = (r) => r?.family === 'top' && r.values?.overTop !== 'yes';
 const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
 
 /**
@@ -65,7 +71,8 @@ export function isTights(r) { return r?.family === 'legs' && r.style === 'leggin
  * and with or without footwear; footwear, which has no layer, lies over socks, and over a leg garment that comes down
  * to it or under it, by how loose each is or that garment's `legTuck: 'out'` (build.js footwearOverLegs); and socks
  * lie under a leg garment that lies over the footwear. These come first; a relation by layer and list that would go
- * round against them is left out. Tights and socks with no footwear are by layer and list. opts[AS_BEFORE] (./then.js): the order
+ * round against them is left out. A top made to go over a top (isOverTop) lies over every other top, whatever their
+ * order (VRMX-A D49). Tights and socks with no footwear are by layer and list. opts[AS_BEFORE] (./then.js): the order
  * before socks lay under trousers (socks by layer and list), for a sock made then (./build.js makeGarment's asBefore).
  */
 export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
@@ -79,6 +86,8 @@ export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
   const add = (a, b) => { if (a !== b && !by[a].has(b) && !reaches(b, a)) by[a].add(b); };
   const fam = (f) => recipes.map((r, i) => (r.family === f ? i : -1)).filter((i) => i >= 0);
   const socks = fam('socks');
+  // a top over a top lies over every other top, whatever their order (VRMX-A D49)
+  for (const t of fam('top')) if (isOverTop(recipes[t])) for (const u of fam('top')) if (!isOverTop(recipes[u])) add(t, u);
   if (!asBefore) for (const l of fam('legs')) if (!isTights(recipes[l])) for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);

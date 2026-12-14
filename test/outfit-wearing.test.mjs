@@ -166,11 +166,18 @@ test('a reading gives garments that can be worn together, and sets the others as
   assert.deepEqual(reading(['tshirt', 'shorts']).recipes.map((x) => x.preset), ['tshirt', 'shorts']);
   assert.deepEqual(Object.entries(STAND_INS).map(([k, v]) => [k, v.preset, v.when]), [['pants', 'leggings', 'always'], ['shorts', 'leggings', 'more']]);
 
-  // two tops: the first stays, the second is set aside and named
+  // two tops: both are kept, the second named made to go over the first (VRMX-A D49), and nothing set aside
   const u = reading(['tshirt', 'longsleeve', 'skirt']);
-  assert.deepEqual(u.recipes.map((x) => x.preset), ['tshirt', 'skirt']);
-  assert.deepEqual(u.setAside.map((a) => a.said), ['longsleeve']);
-  assert.deepEqual(u.triggers, ['set-aside']);
+  assert.deepEqual(u.recipes.map((x) => x.preset), ['tshirt', 'longsleeve', 'skirt']);
+  assert.deepEqual(u.recipes.map((x) => x.values.overTop ?? null), [null, 'yes', null]);
+  assert.deepEqual(wearClashes(u.recipes), []);
+  assert.deepEqual(u.setAside, []);
+  assert.deepEqual(codes(u.findings), ['outfit.reading.over-top']);
+  // three tops: the last named goes over, and of the other two the first stays and the second is set aside
+  const three = reading(['tshirt', 'longsleeve', 'hoodie']);
+  assert.deepEqual(three.recipes.map((x) => x.preset), ['tshirt', 'hoodie']);
+  assert.deepEqual(three.setAside.map((a) => a.said), ['longsleeve']);
+  assert.deepEqual(three.triggers, ['set-aside']);
 });
 
 test('a reading with nothing that clashes is what it was', () => {
