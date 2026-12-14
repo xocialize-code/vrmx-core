@@ -227,6 +227,18 @@ function openSides(surface) {
   for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) if (uses.get(key(t[i + k], t[i + (k + 1) % 3])) === 1) open[i + k] = 1;
   return open;
 }
+// Does vertex v end an open side of the surface (openSides)? Kept with the flags, worked out once.
+const openEnds = new WeakMap();
+function openEnd(surface, open, v) {
+  let ends = openEnds.get(open);
+  if (!ends) {
+    ends = new Uint8Array(surface.verts.length / 3);
+    const t = surface.tris;
+    for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) if (open[i + k]) { ends[t[i + k]] = 1; ends[t[i + (k + 1) % 3]] = 1; }
+    openEnds.set(open, ends);
+  }
+  return ends[v] === 1;
+}
 // Is p past the cloth's edge: the nearest point of the cloth to it (hit) on the cloth's open edge, and p off to the
 // side of it (more than 2 mm along the cloth)? Such cloth is beside the vertex, not under it.
 function pastEdge(surface, open, hit, p) {
@@ -238,6 +250,14 @@ function pastEdge(surface, open, hit, p) {
     const ex = V[b] - V[a], ey = V[b + 1] - V[a + 1], ez = V[b + 2] - V[a + 2], l2 = ex * ex + ey * ey + ez * ez || 1;
     const u = Math.min(1, Math.max(0, ((q[0] - V[a]) * ex + (q[1] - V[a + 1]) * ey + (q[2] - V[a + 2]) * ez) / l2));
     on = hypot(q[0] - V[a] - u * ex, q[1] - V[a + 1] - u * ey, q[2] - V[a + 2] - u * ez) < 3e-4;
+  }
+  // (or at a corner of it that ends an open side: a triangle that touches the edge only at a corner, none of its own
+  // sides open. A leggings vertex 47 mm above a thick knee sock's rim found its nearest point there and read as 10.6 mm
+  // inside the sock along the rim's leaning normal: pushed out 17.5 mm. FITTING.md §5.8 rule 9)
+  for (let k = 0; k < 3 && !on; k++) {
+    if (!open[t + k] && !open[t + (k + 2) % 3] && !openEnd(surface, open, surface.tris[t + k])) continue;
+    const a = surface.tris[t + k] * 3;
+    on = hypot(q[0] - V[a], q[1] - V[a + 1], q[2] - V[a + 2]) < 3e-4;
   }
   if (!on) return false;
   const ox = p[0] - q[0], oy = p[1] - q[1], oz = p[2] - q[2], d = ox * hit.n[0] + oy * hit.n[1] + oz * hit.n[2];

@@ -31,7 +31,7 @@ import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
 import { outfitLandmarks } from '../outfit/levels.js';
 import { garmentModel, garmentNameOf } from '../outfit/item.js';
-import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf } from '../outfit/layers.js';
+import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf, isTights } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
 import { layerOf, layerOfRecipe } from '../outfit/families.js';
 
@@ -633,7 +633,9 @@ export function wornPlan(items) {
     if (it.fitting?.auto === false || it.manifest?.kind === 'pin') return false;
     const f = R[k].family;
     if (f === 'footwear') return !it.fitting?.adjust && over[k].length > 0;
-    return f === 'legs' && specFits(it.manifest, it.fitting) && over[k].some((j) => R[j].family === 'footwear');
+    // (and leggings, not tights, over socks: made apart they go round the skin alone, closer than a thick sock, which
+    // came through them; built over the socks they draw as made together. AB-D-0328)
+    return f === 'legs' && specFits(it.manifest, it.fitting) && over[k].some((j) => R[j].family === 'footwear' || (R[j].family === 'socks' && R[k].style === 'leggings' && !isTights(R[k])));
   };
   // a sock made over a leg garment that, worn, lies over it (rule 9: socks under a leg garment worn over footwear) is
   // not drawn as made, shaped round that leg garment, but built over what it is worn over: as made it went round the
