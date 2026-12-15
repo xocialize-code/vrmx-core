@@ -88,7 +88,7 @@ export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
   const socks = fam('socks');
   // a top over a top lies over every other top, whatever their order (VRMX-A D49)
   for (const t of fam('top')) if (isOverTop(recipes[t])) for (const u of fam('top')) if (!isOverTop(recipes[u])) add(t, u);
-  if (!asBefore) for (const l of fam('legs')) if (!isTights(recipes[l])) for (const s of socks) add(l, s);
+  if (asBefore !== true) for (const l of fam('legs')) if (!isTights(recipes[l])) for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);
     for (const l of fam('legs')) {

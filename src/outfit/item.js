@@ -395,7 +395,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   const set = [...given, recipe];
   // (opts[AS_BEFORE] (./then.js): as a sock over a leg garment was made before socks lay under trousers and kept their sole, for
   // reading and testing such items: ./layers.js wornOver)
-  const asBefore = !!opts[AS_BEFORE];
+  const asBefore = opts[AS_BEFORE] || false;
   const over = wornOver(set, { [AS_BEFORE]: asBefore }).at(-1).map((j) => set[j]);
   const under = opts.under ?? underOf(set).at(-1);
   const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe], { [AS_BEFORE]: asBefore }).at(-1) : makeGarment(body, recipe, { under }));

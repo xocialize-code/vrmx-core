@@ -20,7 +20,7 @@ import { invert, hypot } from '../math.js';
 import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
-import { clearInner, layerGap } from './clear.js';
+import { clearInner, clearHung, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
@@ -2360,7 +2360,8 @@ function packPart(body, name, { pos, nrm, uv, jn, wt, tr, ed, fp, fn, fc = null,
  * opts[AS_BEFORE] (./then.js): a sock over a leg garment built as builder 4 built it before its sole was kept (no edge at the leg
  * garment's hem, the sole pushed with the rest): only to know an older item as one this builder made (fit/worn.js).
  */
-export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined, [AS_BEFORE]: asBefore = false } = {}) {
+export function makeGarment(body, recipe, { under = 0, inner = [], on = null, swing: swingAs = undefined, [AS_BEFORE]: then = false } = {}) {
+  const asBefore = then === true; // (as the 1.0: none of the rules since)
   const fam = recipe.family, st = recipe.style;
   const spec = FAMILIES[fam]?.styles?.[st];
   if (!spec) throw new Error(`no style "${st}" in family "${fam}"`);
@@ -2544,7 +2545,13 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const edges = overTops ? inner.map((g) => g?.family === 'top') : RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
-  const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
+  // a top or a jacket that hangs over a skirt is cleared of it on its own (./clear.js clearHung), first
+  const hangsOver = !then && (fam === 'top' || (fam === 'outer' && st !== 'robe'));
+  const skirts = hangsOver ? inner.flatMap((g) => (['skirt', 'dress'].includes(g?.family) ? g.parts.filter((p) => p.name === 'skirt').map((part) => ({ part, cloth: g.cloth })) : [])) : [];
+  const hungOut = skirts.length ? clearHung([...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], skirts, v.thickness, body.skinJoints.length) : null;
+  if (hungOut) inner = inner.map((g) => (['skirt', 'dress'].includes(g?.family) ? { ...g, parts: g.parts.filter((p) => p.name !== 'skirt') } : g));
+  const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown, already: hungOut?.went }) : { moved: 0, most: 0 };
+  if (hungOut) { cleared.moved += hungOut.moved; cleared.most = Math.max(cleared.most, hungOut.most); }
   if (soleWas) {
     let low = Infinity;
     for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);

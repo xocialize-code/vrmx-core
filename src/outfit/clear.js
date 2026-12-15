@@ -17,7 +17,7 @@
 // of their 72 places past the middle, the gap between them 9 mm from 45). So within EDGE_REACH of an open edge a
 // part grown from the skin is pushed the way it was grown (the skin's normal each vertex came from), blended into
 // its own normal over that distance and evened out with its neighbours.
-import { makeSurface, nearest } from '../fit/geom.js';
+import { makeSurface, nearest, rayHit, rayTriangle as rayTri } from '../fit/geom.js';
 import { hypot } from '../math.js';
 
 const SEARCH = 0.06; // how far from an outer vertex inner cloth is looked for (metres)
@@ -331,8 +331,10 @@ function turnEdges(part, n, place, near, space) {
  * outward normals from the way they were grown (byGrowth), not from the nearest skin point (FITTING.md §5.8 rule 9:
  * footwear over socks or a leg garment). A boot's top edge leans its normal down, and a trouser vertex 44 to
  * 54 mm above it read as inside the boot: pushed out by 26 to 31 mm, a lump at the back of the calf.
+ * already: how far each part's places were moved out before (clearHung's `went`): the push that is only spread from a
+ * neighbour is less by that, or a jacket's front already out over a skirt's top went out twice.
  */
-export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null, grown = null } = {}) {
+export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null, grown = null, already = null } = {}) {
   const keep = inner.map((g) => !!g?.parts?.length), layers = inner.filter((g, k) => keep[k]), edgeOf = edges ? edges.filter((e, k) => keep[k]) : null;
   const grownOf = grown ? grown.filter((e, k) => keep[k]) : null;
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
@@ -393,6 +395,8 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false,
       }
       push = next;
     }
+    const gone = already?.get(part);
+    if (gone) for (let i = 0; i < part.count; i++) if (place[i] === i) push[i] = Math.max(need[i], push[i] - gone[i]);
     for (let i = 0; i < part.count; i++) if (place[i] !== i) push[i] = push[place[i]];
     let any = false;
     for (let i = 0; i < part.count; i++) {
@@ -406,4 +410,201 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false,
     if (any) recomputeNormals(part, smooth);
   });
   return { moved, most };
+}
+
+// Cloth that hangs over a skirt (clearHung): how far out a skirt is looked for, how fast a push falls off along the
+// cloth (metres of push a metre of cloth), and how many times the skirt's own points are looked at between the
+// cloth's vertices.
+const HANG_OUT = 0.9;
+const HANG_FALL = 1.5;
+const HANG_CHECKS = 6;
+const HANG_EVEN = 12; // passes that spread pushed cloth even
+const HANG_SIDE = 1.5; // how fast the hang falls off sideways (metres a metre round)
+
+/**
+ * Move the parts of a garment that hangs over a skirt (a top worn out, a jacket; the skirt of a dress too) out past it,
+ * in place. skirts: [{ part, cloth }], the swept parts under it. Each place is pushed level, straight away from the
+ * skirt's middle, as far as the skirt is out there and the gap; the push falls off along the cloth by distance; and
+ * then the skirt's points are looked at against the cloth between its vertices, and a triangle one of them comes
+ * through is pushed as far as it lacks. → { moved, most, went: Map(part → how far each vertex went) }
+ */
+export function clearHung(parts, skirts, thickness, own = Infinity) {
+  let moved = 0, most = 0;
+  const went = new Map();
+  const under = skirts.map(({ part, cloth }) => {
+    const P = part.position;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    // the middle of its top ring: what it hangs from
+    for (let i = 0; i < part.count; i++) { y0 = Math.min(y0, P[i * 3 + 1]); y1 = Math.max(y1, P[i * 3 + 1]); }
+    for (let i = 0; i < part.count; i++) if (P[i * 3 + 1] > y1 - 0.01) { x0 = Math.min(x0, P[i * 3]); x1 = Math.max(x1, P[i * 3]); z0 = Math.min(z0, P[i * 3 + 2]); z1 = Math.max(z1, P[i * 3 + 2]); }
+    const S = makeSurface(P, Int32Array.from(part.index), { cell: 0.03 });
+    return { part, P, count: part.count, S, gap: layerGap(thickness, cloth ?? 0.3), cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, y0, y1 };
+  });
+  for (const part of parts) {
+    const pos = part.position, { place, smooth } = sharedOf(part), near = neighboursOf(part, place);
+    const push = new Float32Array(part.count), dir = new Float32Array(part.count * 2);
+    const c0 = under[0];
+    // how far out the skirt u is at height y the way (dx, dz) from its middle, and the gap a level push needs there
+    const out = (u, y, dx, dz) => {
+      if (y < u.y0 || y > u.y1) return null;
+      const t = rayHit(u.S, [u.cx + dx * HANG_OUT, y, u.cz + dz * HANG_OUT], [-dx, 0, -dz], HANG_OUT);
+      return t === Infinity ? null : HANG_OUT - t;
+    };
+    const even = new Set(); // the places spread even: their `push` is then how far out they are
+    let any = false;
+    const raise = (i, by) => { if (by > push[i]) { push[i] = by; any = true; return true; } return false; };
+    for (let i = 0; i < part.count; i++) {
+      if (place[i] !== i) continue;
+      const x = pos[i * 3] - c0.cx, z = pos[i * 3 + 2] - c0.cz, l = hypot(x, 0, z);
+      if (l < 1e-6) continue;
+      dir[i * 2] = x / l; dir[i * 2 + 1] = z / l;
+    }
+    for (const u of under) for (let i = 0; i < part.count; i++) {
+      if (place[i] !== i) continue;
+      const dx = dir[i * 2], dz = dir[i * 2 + 1];
+      if (!dx && !dz) continue;
+      const r = (pos[i * 3] - u.cx) * dx + (pos[i * 3 + 2] - u.cz) * dz, R = out(u, pos[i * 3 + 1], dx, dz);
+      if (R === null || r < 0) continue;
+      raise(i, R + u.gap - r);
+    }
+    const fall = () => {
+      let front = []; for (let i = 0; i < part.count; i++) if (push[i] > 0) front.push(i);
+      while (front.length) {
+        const next = new Set();
+        for (const i of front) for (const j of near[i]) {
+          const by = push[i] - HANG_FALL * hypot(pos[j * 3] - pos[i * 3], pos[j * 3 + 1] - pos[i * 3 + 1], pos[j * 3 + 2] - pos[i * 3 + 2]);
+          if (by > push[j] + 1e-6) { push[j] = by; next.add(j); }
+        }
+        front = [...next];
+      }
+    };
+    if (!any) continue;
+    fall();
+    // and it hangs: over the skirt, no place further in than the cloth above it there (a jacket's edge curls in to the
+    // body, and only that edge was pushed: a lip)
+    const R0 = new Float32Array(part.count);
+    for (let i = 0; i < part.count; i++) if (place[i] === i) R0[i] = (pos[i * 3] - c0.cx) * dir[i * 2] + (pos[i * 3 + 2] - c0.cz) * dir[i * 2 + 1];
+    const top = Math.max(...under.map((u) => u.y1)), drop = () => {
+      let front = []; for (let i = 0; i < part.count; i++) if (place[i] === i && pos[i * 3 + 1] < top && push[i] + R0[i] > 0.03) front.push(i);
+      while (front.length) {
+        const next = new Set();
+        for (const i of front) for (const j of near[i]) {
+          if (!(pos[j * 3 + 1] < pos[i * 3 + 1])) continue;
+          const r = R0[i] + push[i], side = r * hypot(dir[j * 2] - dir[i * 2], 0, dir[j * 2 + 1] - dir[i * 2 + 1]);
+          const by = r - HANG_SIDE * side - R0[j];
+          if (by > push[j] + 1e-5 && R0[j] > 0.03) { push[j] = by; next.add(j); }
+        }
+        front = [...next];
+      }
+    };
+    drop();
+    const ix = Int32Array.from(part.index), at = new Float32Array(pos.length);
+    // cloth that went into a fold of the body (the cleft, under the seat) is spread even over the skirt: pushed
+    // straight out its places fell over one another. Each goes toward the middle of its neighbours, round and down,
+    // as far as it was pushed; a place on an open edge toward those along the edge.
+    const Y = new Float32Array(part.count); for (let i = 0; i < part.count; i++) Y[i] = pos[i * 3 + 1];
+    {
+      const uses = new Map(), key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a), along = new Map();
+      for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = place[ix[t + c]], b = place[ix[t + (c + 1) % 3]]; if (a !== b) uses.set(key(a, b), (uses.get(key(a, b)) || 0) + 1); }
+      for (const [e, n] of uses) if (n === 1) { const a = Math.floor(e / 4194304), b = e % 4194304; for (const [p, q] of [[a, b], [b, a]]) { if (!along.has(p)) along.set(p, []); along.get(p).push(q); } }
+      const zone = []; for (let i = 0; i < part.count; i++) if (place[i] === i && push[i] > 0) zone.push(i);
+      const rim = Float32Array.from(push, (b, i) => R0[i] + b), next = new Float32Array(zone.length * 4);
+      for (let pass = 0; pass < HANG_EVEN; pass++) {
+        zone.forEach((i, k) => {
+          const by = along.get(i) || near[i], w = 0.5 * Math.min(1, push[i] / 0.02);
+          let x = 0, z = 0, y = 0, r = 0, n = 0;
+          for (const j of by) if (dir[j * 2] || dir[j * 2 + 1]) { x += dir[j * 2]; z += dir[j * 2 + 1]; y += Y[j]; r += rim[j]; n++; }
+          if (!n) { next.set([dir[i * 2], dir[i * 2 + 1], Y[i], rim[i]], k * 4); return; }
+          const X = dir[i * 2] + (x / n - dir[i * 2]) * w, Z = dir[i * 2 + 1] + (z / n - dir[i * 2 + 1]) * w, l = hypot(X, 0, Z) || 1;
+          next.set([X / l, Z / l, Y[i] + (y / n - Y[i]) * w, rim[i] + (r / n - rim[i]) * w], k * 4);
+        });
+        zone.forEach((i, k) => { dir[i * 2] = next[k * 4]; dir[i * 2 + 1] = next[k * 4 + 1]; Y[i] = next[k * 4 + 2]; rim[i] = next[k * 4 + 3]; });
+      }
+      for (const i of zone) {
+        // (kept as how far it goes from where it was, along its new way out)
+        R0[i] = 0; push[i] = rim[i];
+        for (const u of under) { const R = out(u, Y[i], dir[i * 2], dir[i * 2 + 1]); if (R !== null) push[i] = Math.max(push[i], R + u.gap + (u.cx - c0.cx) * dir[i * 2] + (u.cz - c0.cz) * dir[i * 2 + 1]); }
+        even.add(i);
+      }
+    }
+    const lay = () => { for (let i = 0; i < part.count; i++) { const k = place[i], e = even.has(k); at[i * 3] = e ? c0.cx + dir[k * 2] * push[k] : pos[k * 3] + dir[k * 2] * push[k]; at[i * 3 + 1] = Y[k]; at[i * 3 + 2] = e ? c0.cz + dir[k * 2 + 1] * push[k] : pos[k * 3 + 2] + dir[k * 2 + 1] * push[k]; } };
+    for (let pass = 0; pass < HANG_CHECKS; pass++) {
+      lay();
+      const T = makeSurface(at, ix, { cell: 0.03 });
+      const short = new Map();
+      for (const u of under) for (let i = 0; i < u.count; i++) {
+        const x = u.P[i * 3] - u.cx, y = u.P[i * 3 + 1], z = u.P[i * 3 + 2] - u.cz, R = hypot(x, 0, z);
+        if (R < 1e-6) continue;
+        const dx = x / R, dz = z / R;
+        // the cloth inside the skirt there: from the skirt's point in toward its middle
+        const h = rayTri(T, [u.P[i * 3], y, u.P[i * 3 + 2]], [-dx, 0, -dz], R);
+        // (and cloth outside it but nearer than the gap)
+        const g = h ? null : rayTri(T, [u.P[i * 3], y, u.P[i * 3 + 2]], [dx, 0, dz], u.gap);
+        const by = h ? h.t + u.gap : g ? u.gap - g.t : 0;
+        if (by < 2e-4) continue;
+        const t = (h || g).tri * 3;
+        for (let c = 0; c < 3; c++) { const v = place[ix[t + c]]; if (dir[v * 2] || dir[v * 2 + 1]) short.set(v, Math.max(short.get(v) || 0, by)); }
+      }
+      if (!short.size) break;
+      for (const [v, by] of short) push[v] += by;
+    }
+    lay();
+    const far = Float32Array.from({ length: part.count }, (_, i) => hypot(at[i * 3] - pos[i * 3], at[i * 3 + 1] - pos[i * 3 + 1], at[i * 3 + 2] - pos[i * 3 + 2]));
+    pos.set(at);
+    for (let i = 0; i < part.count; i++) { const g = far[i]; if (g > 0) { moved++; most = Math.max(most, g); } }
+    recomputeNormals(part, smooth);
+    moveWith(part, place, dir, under, own);
+    went.set(part, far);
+  }
+  return { moved, most, went };
+}
+
+// Cloth that lies on a skirt moves with it: the hung cloth's weights go over to the skirt's where it lies on it (a
+// skirt's cloth goes with the legs; a top left on the hips let it through in a stride). Full within HANG_ON of the gap,
+// none HANG_OFF from it, and none at the skirt's top, where both hang from the hips. A skirt that swings on bones of
+// its own (joints from `own` up) lends nothing for them.
+const HANG_ON = 0.01, HANG_OFF = 0.05, HANG_TOP = 0.04;
+function moveWith(part, place, dir, under, own) {
+  if (!part.joints || !part.weights) return;
+  const pos = part.position, done = new Map();
+  for (let i = 0; i < part.count; i++) {
+    const k = place[i];
+    let m = done.get(k);
+    if (m === undefined) {
+      m = null;
+      const dx = dir[k * 2], dz = dir[k * 2 + 1], y = pos[k * 3 + 1];
+      if (dx || dz) for (const u of under) {
+        if (y < u.y0 || y > u.y1) continue;
+        const h = rayTri(u.S, [u.cx + dx * HANG_OUT, y, u.cz + dz * HANG_OUT], [-dx, 0, -dz], HANG_OUT);
+        if (!h) continue;
+        const R = HANG_OUT - h.t, off = (pos[k * 3] - u.cx) * dx + (pos[k * 3 + 2] - u.cz) * dz - R - u.gap;
+        if (off < -0.02) continue;
+        const share = (1 - step(HANG_ON, HANG_OFF, off)) * step(0, HANG_TOP, u.y1 - y);
+        if (!(share > 0) || (m && m.share >= share)) continue;
+        // the skirt's weights where it is met
+        const t = h.tri * 3, I = u.part.index, q = [u.cx + dx * R, y, u.cz + dz * R], b = corners(u.P, I[t], I[t + 1], I[t + 2], q), w = new Map();
+        for (let c = 0; c < 3; c++) for (let e = 0; e < 4; e++) { const v = I[t + c] * 4 + e, x = u.part.weights[v] * b[c]; if (x > 0 && u.part.joints[v] < own) w.set(u.part.joints[v], (w.get(u.part.joints[v]) || 0) + x); }
+        m = { share, w };
+      }
+      done.set(k, m);
+    }
+    if (!m) continue;
+    const all = new Map(); let kept = 1;
+    for (const x of m.w.values()) kept -= x * m.share;
+    for (let e = 0; e < 4; e++) { const x = part.weights[i * 4 + e]; if (x > 0) all.set(part.joints[i * 4 + e], (all.get(part.joints[i * 4 + e]) || 0) + x * kept); }
+    for (const [j, x] of m.w) all.set(j, (all.get(j) || 0) + x * m.share);
+    const best = [...all].filter(([, x]) => x > 1e-4).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 4), sum = best.reduce((a, [, x]) => a + x, 0);
+    if (!(sum > 0)) continue;
+    for (let e = 0; e < 4; e++) { part.joints[i * 4 + e] = best[e]?.[0] ?? 0; part.weights[i * 4 + e] = best[e] ? best[e][1] / sum : 0; }
+  }
+}
+const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// the shares of a triangle's corners at a point of it
+function corners(P, a, b, c, q) {
+  const v = (i, j) => [P[i * 3] - P[j * 3], P[i * 3 + 1] - P[j * 3 + 1], P[i * 3 + 2] - P[j * 3 + 2]], dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const e0 = v(b, a), e1 = v(c, a), e2 = [q[0] - P[a * 3], q[1] - P[a * 3 + 1], q[2] - P[a * 3 + 2]];
+  const d00 = dot(e0, e0), d01 = dot(e0, e1), d11 = dot(e1, e1), d20 = dot(e2, e0), d21 = dot(e2, e1), den = d00 * d11 - d01 * d01;
+  if (!(Math.abs(den) > 1e-18)) return [1, 0, 0];
+  const t = Math.min(1, Math.max(0, (d11 * d20 - d01 * d21) / den)), w = Math.min(1 - t, Math.max(0, (d00 * d21 - d01 * d20) / den));
+  return [1 - t - w, t, w];
 }
