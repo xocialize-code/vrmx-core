@@ -2513,7 +2513,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   if (placing.length) {
     const chainBones = [swept?.sw.swing, robed?.swing, tailed].flatMap((ch) => ch?.bones || []);
     const placed = [...parts, ...made.map((b) => b.part), ...(hood ? [hood.part] : [])];
-    applyPlace(placing, placed, { family: fam, leftSign: (body.joints.leftUpperLeg?.[0] ?? 1) < 0 ? -1 : 1, bones: chainBones, skin: skinSurface(body) });
+    applyPlace(placing, placed, { family: fam, leftSign: (body.joints.leftUpperLeg?.[0] ?? 1) < 0 ? -1 : 1, bones: chainBones, skin: skinSurface(body), body });
     if (hood?.was) hood.was = shell.position.slice();
   }
   // a band round the neck, a limb or the waist is pushed out square to what it goes round, so its edges stay where

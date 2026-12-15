@@ -17,7 +17,7 @@
 
 import { sinCosDeg } from '../measure/meshIndex.js';
 import { hypot } from '../math.js';
-import { nearest, makeSurface, rayTriangle, weldGroups, boundaryGroups } from '../fit/geom.js';
+import { nearest, makeSurface, rayTriangle, weldGroups, groupNeighbours, boundaryGroups } from '../fit/geom.js';
 
 /** At most this many changes in one recipe's list (W48a). */
 export const PLACE_MOST = 32;
@@ -230,74 +230,157 @@ function carryNormal(fn, q, n, h = 1e-4) {
   return l > 1e-12 ? [o[0] / l, o[1] / l, o[2] / l] : n;
 }
 
-/** The least a placed garment is kept off the skin where it stood further off, metres: about what the cut keeps. */
+/** The least placed cloth is kept off the skin where it stood further off, metres: about what the cut keeps. */
 const FLOOR = 0.004;
-/** How deep in the body a point is still found, metres, and how many times the cloth is put out. */
-const DEEP = 0.12, PASSES = 4;
+/** The longest step cloth is taken to its place by, metres; the most steps; how often a step's correction is shared. */
+const STEP = 0.003, STEPS = 32, SHARE = 3;
+
+// the surface's nearest point to (x, y, z) within r: d: how far outside it along its normal; n: that normal; r: the distance
+const offSkin = (skin, x, y, z, r) => { const h = nearest(skin, [x, y, z], r); return h ? { d: (x - h.q[0]) * h.n[0] + (y - h.q[1]) * h.n[1] + (z - h.q[2]) * h.n[2], n: h.n, r: Math.abs(h.d) } : null; };
+
+/** A rigid piece keeps its shape: a point the change takes nearer the skin than it was, or than 1 mm, goes back out that far. */
+function keepRigid(skin, parts, was) {
+  parts.forEach((p, k) => {
+    const P = p.position, W = was[k];
+    for (let i = 0; i < p.count * 3; i += 3) {
+      const h = offSkin(skin, P[i], P[i + 1], P[i + 2], 0.05), h0 = h && h.d < 0.001 ? offSkin(skin, W[i], W[i + 1], W[i + 2], 0.05) : null;
+      if (h0 && h.d < Math.min(0.001, h0.d)) for (let a = 0; a < 3; a++) P[i + a] += h.n[a] * (Math.min(0.001, h0.d) - h.d);
+    }
+  });
+}
 
 /**
- * Remembers how far off the skin a garment's cloth stands, and gives the function that puts it back out there after it
- * is placed: each point at least as far as it was, at most FLOOR, and each triangle's middle the same
- * (points kept out on their own leave the cloth between them cutting through a shoulder, and the skin that
- * pokes out there is hidden, ../closet/hide.js: a hole). Points at one place move together, so no seam opens.
- * A point with no skin within DEEP is left where the change puts it: which side of the skin it is on is not known (a
- * hat has points deep in the head). A rigid piece's points are only kept 1 mm off, and its triangles not looked at:
- * put out as cloth is, glasses moved 1 cm bent by 52 mm.
+ * Takes cloth to its place over the body: in steps of at most STEP from where it was to where the change puts it, put
+ * back off the skin at each where it has come nearer than it was (or than FLOOR), and each correction shared with the
+ * points beside it. So cloth slides on the skin and stretches over it, and cannot come out of the far side of a limb:
+ * sent straight to its place and then to the nearest skin, a raised sleeve's underside went through the arm, and single
+ * points went round the fingers and drew spikes. Points at one place move together, so no seam opens.
  */
-function skinKeep(skin, parts, rigid) {
-  const floor = rigid ? 0.001 : FLOOR, deep = rigid ? 0.05 : DEEP;
+function layCloth(skin, parts, was) {
   const start = []; let n = 0;
   for (const p of parts) { start.push(n); n += p.count; }
   const all = new Float32Array(n * 3);
-  const read = () => parts.forEach((p, k) => all.set(p.position.subarray ? p.position.subarray(0, p.count * 3) : p.position.slice(0, p.count * 3), start[k] * 3));
-  read();
+  parts.forEach((p, k) => { for (let i = 0; i < p.count * 3; i++) all[start[k] * 3 + i] = was[k][i]; });
   const { group, count, first } = weldGroups(all);
-  const off = (x, y, z, r) => { const h = nearest(skin, [x, y, z], r); return h ? { d: (x - h.q[0]) * h.n[0] + (y - h.q[1]) * h.n[1] + (z - h.q[2]) * h.n[2], n: h.n.slice() } : null; };
-  const least = new Float32Array(count);
-  for (let g = 0; g < count; g++) { const i = first[g] * 3, h = off(all[i], all[i + 1], all[i + 2], deep); least[g] = h ? Math.min(floor, h.d) : -Infinity; }
-  const tris = parts.flatMap((p, k) => { const T = []; if (p.index && !rigid) for (let t = 0; t + 2 < p.index.length; t += 3) T.push([group[p.index[t] + start[k]], group[p.index[t + 1] + start[k]], group[p.index[t + 2] + start[k]]]); return T; });
-  const middle = (P, t) => off((P[t[0] * 3] + P[t[1] * 3] + P[t[2] * 3]) / 3, (P[t[0] * 3 + 1] + P[t[1] * 3 + 1] + P[t[2] * 3 + 1]) / 3, (P[t[0] * 3 + 2] + P[t[1] * 3 + 2] + P[t[2] * 3 + 2]) / 3, deep);
-  const welded = new Float32Array(count * 3);
-  for (let g = 0; g < count; g++) for (let a = 0; a < 3; a++) welded[g * 3 + a] = all[first[g] * 3 + a];
-  const leastT = Float32Array.from(tris, (t) => { const h = middle(welded, t); return h ? Math.min(floor, h.d) : -Infinity; });
-  return () => {
-    read();
-    const P = new Float32Array(count * 3), from = new Float32Array(count * 3);
-    for (let g = 0; g < count; g++) for (let a = 0; a < 3; a++) P[g * 3 + a] = from[g * 3 + a] = all[first[g] * 3 + a];
-    for (let pass = 0; pass < (rigid ? 1 : PASSES); pass++) {
-      let moved = false;
-      for (let g = 0; g < count; g++) {
-        const h = off(P[g * 3], P[g * 3 + 1], P[g * 3 + 2], deep);
-        if (h && h.d < least[g] - 1e-6) { moved = true; for (let a = 0; a < 3; a++) P[g * 3 + a] += h.n[a] * (least[g] - h.d); }
-      }
-      // the triangles' middles: each corner goes out by the most any of its triangles asks
-      const push = new Float32Array(count), way = new Float32Array(count * 3);
-      for (let k = 0; k < tris.length; k++) {
-        const t = tris[k], h = leastT[k] > -Infinity ? middle(P, t) : null;
-        if (!h) continue;
-        const need = leastT[k] - h.d;
-        if (need > 1e-6) for (const g of t) if (need > push[g]) { push[g] = need; for (let a = 0; a < 3; a++) way[g * 3 + a] = h.n[a]; }
-      }
-      for (let g = 0; g < count; g++) if (push[g] > 0) { moved = true; for (let a = 0; a < 3; a++) P[g * 3 + a] += way[g * 3 + a] * push[g]; }
-      if (!moved) break;
+  const A = new Float64Array(count * 3), V = new Float64Array(count * 3), far = new Float64Array(count); let most = 0;
+  const partOf = new Int32Array(n); parts.forEach((p, k) => partOf.fill(k, start[k], start[k] + p.count));
+  for (let g = 0; g < count; g++) {
+    const i = first[g], k = partOf[i], P = parts[k].position, l = (i - start[k]) * 3;
+    for (let a = 0; a < 3; a++) { A[g * 3 + a] = was[k][l + a]; V[g * 3 + a] = P[l + a] - was[k][l + a]; }
+    far[g] = hypot(V[g * 3], V[g * 3 + 1], V[g * 3 + 2]); most = Math.max(most, far[g]);
+  }
+  if (!(most > 0)) return;
+  const flat = [];
+  parts.forEach((p, k) => { for (let t = 0; t + 2 < (p.index?.length || 0); t += 3) flat.push(group[p.index[t] + start[k]], group[p.index[t + 1] + start[k]], group[p.index[t + 2] + start[k]]); });
+  const beside = groupNeighbours(flat, Int32Array.from({ length: count }, (_, g) => g), count);
+  const least = new Float64Array(count).fill(NaN);
+  const leastOf = (g) => { if (least[g] !== least[g]) { const h = offSkin(skin, A[g * 3], A[g * 3 + 1], A[g * 3 + 2], 0.05); least[g] = h ? Math.min(FLOOR, h.d) : FLOOR; } return least[g]; };
+  const steps = Math.min(STEPS, Math.ceil(most / STEP)), reach = Math.max(0.02, most / steps + 0.012);
+  const C = new Float64Array(count * 3), D = new Float64Array(count * 3); // each point's correction: where it is, less where the change has it
+  const clear = new Float64Array(count); // how far it can still go before the skin need be asked for again
+  let touched = false;
+  const putOff = (s) => {
+    for (let g = 0; g < count; g++) {
+      if (clear[g] > FLOOR) continue;
+      const x = A[g * 3] + V[g * 3] * s + C[g * 3], y = A[g * 3 + 1] + V[g * 3 + 1] * s + C[g * 3 + 1], z = A[g * 3 + 2] + V[g * 3 + 2] * s + C[g * 3 + 2];
+      const h = offSkin(skin, x, y, z, reach);
+      clear[g] = h ? (h.d > 0 ? h.r : 0) : reach;
+      if (!h || h.d >= FLOOR) continue;
+      const need = leastOf(g) - h.d;
+      if (need > 1e-7) { touched = true; clear[g] = 0; for (let a = 0; a < 3; a++) C[g * 3 + a] += h.n[a] * need; }
     }
-    parts.forEach((p, k) => { for (let i = 0; i < p.count; i++) { const g = group[i + start[k]]; for (let a = 0; a < 3; a++) if (P[g * 3 + a] !== from[g * 3 + a]) p.position[i * 3 + a] = P[g * 3 + a]; } });
   };
+  for (let k = 1; k <= steps; k++) {
+    const s = k / steps;
+    for (let g = 0; g < count; g++) clear[g] -= far[g] / steps;
+    putOff(s);
+    if (!touched) continue;
+    for (let r = 0; r < SHARE; r++) {
+      for (let g = 0; g < count; g++) {
+        const N = beside[g]; let x = 0, y = 0, z = 0;
+        for (let m = 0; m < N.length; m++) { const o = N[m] * 3; x += C[o]; y += C[o + 1]; z += C[o + 2]; }
+        const c = N.length ? 0.5 / N.length : 0, own = N.length ? 0.5 : 1;
+        D[g * 3] = C[g * 3] * own + x * c; D[g * 3 + 1] = C[g * 3 + 1] * own + y * c; D[g * 3 + 2] = C[g * 3 + 2] * own + z * c;
+      }
+      for (let g = 0; g < count; g++) { clear[g] -= hypot(D[g * 3] - C[g * 3], D[g * 3 + 1] - C[g * 3 + 1], D[g * 3 + 2] - C[g * 3 + 2]); for (let a = 0; a < 3; a++) C[g * 3 + a] = D[g * 3 + a]; }
+    }
+    putOff(s);
+  }
+  if (!touched) return;
+  // and the cloth between the points: a triangle's middle in the skin takes its corners out with it
+  const at = (g, a) => A[g * 3 + a] + V[g * 3 + a] + C[g * 3 + a];
+  for (let pass = 0; pass < 3; pass++) {
+    const push = new Float64Array(count), way = new Float64Array(count * 3); let moved = false;
+    for (let t = 0; t < flat.length; t += 3) {
+      const T = [flat[t], flat[t + 1], flat[t + 2]], m = [0, 1, 2].map((a) => (at(T[0], a) + at(T[1], a) + at(T[2], a)) / 3);
+      if (T.some((g) => clear[g] > FLOOR + hypot(at(g, 0) - m[0], at(g, 1) - m[1], at(g, 2) - m[2]))) continue;
+      const h = offSkin(skin, m[0], m[1], m[2], reach);
+      if (!h || h.d >= FLOOR) continue;
+      const u = [0, 1, 2].map((a) => (A[T[0] * 3 + a] + A[T[1] * 3 + a] + A[T[2] * 3 + a]) / 3), h0 = offSkin(skin, u[0], u[1], u[2], 0.05);
+      const need = Math.min(FLOOR, h0 ? h0.d : FLOOR) - h.d;
+      if (need > 1e-6) for (const g of T) if (need > push[g]) { push[g] = need; for (let a = 0; a < 3; a++) way[g * 3 + a] = h.n[a]; }
+    }
+    for (let g = 0; g < count; g++) if (push[g] > 0) { moved = true; clear[g] = 0; for (let a = 0; a < 3; a++) C[g * 3 + a] += way[g * 3 + a] * push[g]; }
+    if (!moved) break;
+  }
+  parts.forEach((p, k) => { for (let i = 0; i < p.count; i++) { const g = group[i + start[k]]; if (C[g * 3] || C[g * 3 + 1] || C[g * 3 + 2]) for (let a = 0; a < 3; a++) p.position[i * 3 + a] = at(g, a); } });
+}
+
+/** Cloth this near the skin takes its weights whole as it is placed, and past the second not at all, metres. */
+const NEAR = 0.05, FAR = 0.12;
+
+/**
+ * Carries a placed garment's bone weights to the skin it now lies by: each point's change by what the skin there has
+ * over the skin where it was. Cloth that kept the weights of where it was cut went with those bones when the body was
+ * posed: a top raised 8 cm slid off the arms as they came down. What the cloth had of its own (a skirt's hold on the
+ * hips) is kept, a swing chain's share is left alone, and cloth hanging far from the body keeps what it had.
+ * body: { skin: per vertex [[joint, weight], …], index }; was: each part's positions before.
+ */
+function carryWeights(parts, was, skin, body) {
+  const at = (P, i) => {
+    const h = nearest(skin, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], FAR);
+    if (!h) return null;
+    const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], w = new Map();
+    for (let c = 0; c < 3; c++) for (const [j, x] of body.skin[body.index[h.tri * 3 + c]]) w.set(j, (w.get(j) || 0) + x * h.bary[c]);
+    return { w, d: hypot(p[0] - h.q[0], p[1] - h.q[1], p[2] - h.q[2]) };
+  };
+  const close = (d) => Math.max(0, Math.min(1, (FAR - d) / (FAR - NEAR)));
+  let own = 0;
+  const said = [new Map(), new Map()]; // (points at one place, a seam's two sides, ask the skin once)
+  const once = (m, P, i) => { const k = `${P[i * 3]},${P[i * 3 + 1]},${P[i * 3 + 2]}`; if (!m.has(k)) m.set(k, at(P, i)); return m.get(k); };
+  for (const list of body.skin) for (const [j] of list) own = Math.max(own, j + 1);
+  parts.forEach((p, k) => {
+    if (!p.joints || !p.weights) return;
+    const W = was[k], P = p.position;
+    for (let i = 0; i < p.count; i++) {
+      if (W[i * 3] === P[i * 3] && W[i * 3 + 1] === P[i * 3 + 1] && W[i * 3 + 2] === P[i * 3 + 2]) continue;
+      const to = once(said[0], P, i), from = to && once(said[1], W, i);
+      if (!from) continue;
+      const m = new Map(); let chain = 0;
+      for (let c = 0; c < 4; c++) { const x = p.weights[i * 4 + c], j = p.joints[i * 4 + c]; if (!(x > 0)) continue; m.set(j, (m.get(j) || 0) + x); if (j >= own) chain += x; }
+      const share = (1 - chain) * Math.min(close(from.d), close(to.d));
+      if (!(share > 0)) continue;
+      for (const [j, x] of to.w) m.set(j, (m.get(j) || 0) + x * share);
+      for (const [j, x] of from.w) m.set(j, (m.get(j) || 0) - x * share);
+      const best = [...m].filter(([, x]) => x > 1e-4).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 4), sum = best.reduce((a, [, x]) => a + x, 0);
+      if (!(sum > 0)) continue;
+      for (let c = 0; c < 4; c++) { p.joints[i * 4 + c] = best[c]?.[0] ?? 0; p.weights[i * 4 + c] = best[c] ? best[c][1] / sum : 0; }
+    }
+  });
 }
 
 /**
  * A garment's placement, applied as makeGarment builds it (W48b): after the garment is cut and grown, before its own
  * clearing over what is under it. Changes every part's positions and normals, and the places of its own bones (a
  * skirt's or a tail's swing chain); cloth the changes take nearer the skin than the garment was there (or than FLOOR) is
- * put back that far out, so a garment moved in or down does not go into the body (skinKeep).
+ * put back that far out, so a garment moved in or down does not go into the body (layCloth, keepRigid).
  * parts: [{ position, normal?, count }]; bones: [{ at }]; skin: a surface of the body (../fit/geom.js makeSurface).
  * → { changes, travel (metres, the most any point moved) }
  */
-export function applyPlace(list, parts, { family, leftSign = 1, bones = [], skin = null } = {}) {
+export function applyPlace(list, parts, { family, leftSign = 1, bones = [], skin = null, body = null } = {}) {
   if (!list.length || !parts.length) return { changes: 0, travel: 0 };
   const pair = PAIR_FAMILIES.includes(family);
   const lists = parts.map((p) => p.position);
-  const keep = skin ? skinKeep(skin, parts, RIGID_FAMILIES.includes(family)) : null;
   const was = parts.map((p) => p.position.slice());
   for (const c of list) {
     const frame = frameOfPositions(lists, { pair, leftSign });
@@ -321,7 +404,8 @@ export function applyPlace(list, parts, { family, leftSign = 1, bones = [], skin
     }
     for (const b of bones) if (b?.at) b.at = fn(b.at).map((v) => +v.toFixed(7));
   }
-  if (keep) keep();
+  if (skin && RIGID_FAMILIES.includes(family)) keepRigid(skin, parts, was);
+  else if (skin) { layCloth(skin, parts, was); if (body) carryWeights(parts, was, skin, body); }
   let travel = 0;
   parts.forEach((p, k) => { const P = p.position, W = was[k]; for (let i = 0; i < P.length; i += 3) travel = Math.max(travel, hypot(P[i] - W[i], P[i + 1] - W[i + 1], P[i + 2] - W[i + 2])); });
   return { changes: list.length, travel };

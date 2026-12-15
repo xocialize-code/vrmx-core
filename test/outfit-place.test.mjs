@@ -174,3 +174,44 @@ test('a placed garment stays off the skin, between its points too', () => {
     assert.equal(inside, 0, `${id}: ${inside} triangles' middles in the body`);
   }
 });
+
+test('a placed garment goes round a limb, not through it, and follows the bones of the skin it lies by', () => {
+  const skin = makeSurface(body().pos, body().index, { cell: 0.02 }), b = body();
+  for (const [id, change] of [['tshirt', { move: [0, 0.08, 0] }], ['dress', { size: 0.92 }], ['dress', { turn: [10, 0, 0] }]]) {
+    const g = makeGarment(b, placed(id, [change]));
+    for (const p of g.parts) for (const f of ['position', 'normal', 'weights']) assert.ok(p[f].every(Number.isFinite), `${id}: ${p.name}'s ${f}`);
+    const s = g.parts.find((p) => p.name === 'shell');
+    let far = 0, near = 0;
+    for (let i = 0; i < s.count; i++) {
+      const h = nearest(skin, [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]], 0.03);
+      if (!h) continue;
+      near++;
+      const m = new Map();
+      for (let k = 0; k < 4; k++) m.set(s.joints[i * 4 + k], (m.get(s.joints[i * 4 + k]) || 0) + s.weights[i * 4 + k]);
+      for (let c = 0; c < 3; c++) for (const [j, w] of b.skin[b.index[h.tri * 3 + c]]) m.set(j, (m.get(j) || 0) - w * h.bary[c]);
+      if ([...m.values()].reduce((a, v) => a + Math.abs(v), 0) / 2 > 0.25) far++;
+    }
+    assert.ok(near > 100 && far === 0, `${id}: ${far} of ${near} points near the skin go with other bones`);
+  }
+  // the underside of a raised sleeve stays under the arm
+  const u = makeGarment(b, placed('tshirt')).parts.find((p) => p.name === 'shell'), r = makeGarment(b, placed('tshirt', [{ move: [0, 0.08, 0] }])).parts.find((p) => p.name === 'shell');
+  const arm = b.joints.leftUpperArm, elbow = b.joints.leftLowerArm;
+  let under = 0, through = 0;
+  for (let i = 0; i < u.count; i++) {
+    const t = (u.position[i * 3] - arm[0]) / (elbow[0] - arm[0]), y = arm[1] + (elbow[1] - arm[1]) * t, z = arm[2] + (elbow[2] - arm[2]) * t;
+    if (t < 0.2 || t > 0.8 || u.position[i * 3 + 1] > y - 0.02 || Math.abs(u.position[i * 3 + 2] - z) > 0.01) continue;
+    // (a point may slide round the arm's side and up it; through it, it comes out on top along the middle)
+    under++; if (r.position[i * 3 + 1] > y && Math.abs(r.position[i * 3 + 2] - z) < 0.015) through++;
+  }
+  assert.ok(under > 2 && through === 0, `${through} of ${under} points under the arm came out above it`);
+});
+
+test('a small change does not stretch a garment into spikes', () => {
+  for (const [id, change] of [['tshirt', { move: [0, 0.03, 0] }], ['pleated', { turn: [0, 10, 0] }], ['dress', { size: 0.92 }], ['boots', { move: [0, 0, 0.01] }], ['leggings', { move: [0, 0.03, 0] }]]) {
+    const a = makeGarment(body(), placed(id)), b = makeGarment(body(), placed(id, [change]));
+    const long = (P, i, j) => Math.hypot(P[i * 3] - P[j * 3], P[i * 3 + 1] - P[j * 3 + 1], P[i * 3 + 2] - P[j * 3 + 2]);
+    let n = 0;
+    a.parts.forEach((p, k) => { for (let t = 0; t < p.index.length; t += 3) for (let e = 0; e < 3; e++) { const i = p.index[t + e], j = p.index[t + (e + 1) % 3], x = long(p.position, i, j), y = long(b.parts[k].position, i, j); if (y > 3 * x && y - x > 0.008) n++; } });
+    assert.ok(n <= 2, `${id}: ${n} edges stretched over 3 times`);
+  }
+});
