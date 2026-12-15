@@ -1375,7 +1375,7 @@ export const SLIT_AT = Object.freeze({ back: [0.75], left: [0], right: [0.5], si
 // back as `swing`, on roots that follow the legs as the lathe's weights do; at 0 it is weighted to the hips and the
 // legs, as it always was. The chains are planned on the body the garment is cut on (`cut`: its rings' top and hem
 // there, its hips' joint and its knees), so a garment has the same bones on every body it is built on.
-function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0, swing = 0, name = 'skirt', cut = null, slit = null }) {
+function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, band = 0, from = 0, to = 1, margin = 0, ruffle = 0, sides = 'side', hang = 0, swing = 0, name = 'skirt', cut = null, slit = null }) {
   const hemY = lerp(L.crotchY - 0.03, L.ankleY + 0.02, length);
   // Its columns: 64 round the sweep. With pleats, all the way round, every pleat has the same number of columns, a
   // multiple of four (4, 8, 12 …: the one that brings the whole nearest 64, so 48 to 96 for 6 to 24 pleats), so
@@ -1410,6 +1410,19 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
   };
   const waves = whole ? nA / 4 : 44;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
+  // a waistband (a skirt's, all the way round): its top BAND_RINGS + 1 rings over its height, one ring BAND_LEDGE under
+  // its foot, back on the skirt's own ring, and the rest spread evenly to the hem. The pleats start at its foot
+  const bandH = whole && band > 0 ? Math.min(lerp(0.02, 0.05, clamp01(band)), 0.35 * (topY - hemY)) : 0;
+  if (bandH) {
+    for (let k = 0; k <= BAND_RINGS; k++) ys[k] = topY - bandH * k / BAND_RINGS;
+    const foot = topY - bandH - BAND_LEDGE;
+    for (let k = BAND_RINGS + 1; k < nR; k++) ys[k] = lerp(foot, hemY, (k - BAND_RINGS - 1) / (nR - BAND_RINGS - 2));
+  }
+  const inBand = (k) => bandH > 0 && k <= BAND_RINGS;
+  const pleatTop = bandH ? topY - bandH - BAND_LEDGE : topY;
+  // knife pleats: how deep a pleat is at the hem, from the values alone (the hem's size as foldsOf puts it), so that it
+  // is the same on every body
+  const knifeD = knife && pleats > 0 ? Math.min(KNIFE_MOST, KNIFE_SHARE * TAU * hemSizeOf(v.length, flare) / pleats) : 0;
   const cz = L.hipsZ;
   const R = BODY_REGIONS.length, ARM = BODY_REGIONS.indexOf('arm'), HAND = BODY_REGIONS.indexOf('hand');
   const pts = [];
@@ -1477,7 +1490,13 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
     if (e) f = slitMid(e[0]) + e[1] * slitHalf(k) / nA;
     const th = f * TAU;
     let r = ringAt(k, f) + margin;
-    if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
+    if (inBand(k)) r += BAND_OUT;
+    else if (knifeD > 0) {
+      // across each pleat: out in a straight line over its first three quarters, back over the last (the fold); the
+      // trough on the ring. Deeper in a straight line from the band's foot (or the top) to the hem
+      const ph = (((f * pleats) % 1) + 1) % 1, s = ph < KNIFE_PANEL ? ph / KNIFE_PANEL : (1 - ph) / (1 - KNIFE_PANEL);
+      r += knifeD * clamp01((pleatTop - ys[k]) / Math.max(1e-6, pleatTop - hemY)) * s;
+    } else if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
     if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * waves)) * ease(0.06, 0, ys[k] - hemY);
     return [r, th, f];
   };
@@ -1703,7 +1722,14 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, from = 0, to = 1,
 
 /** The parts that hang from a skirt's hem, in the order they are built: a frill sewn along it, a petticoat showing below it. */
 export const HANG_NAMES = Object.freeze(['frill', 'petticoat']);
-const HANG_STEP = 0.01; // the rings of a sweep carried on under a hem are this far apart
+const HANG_STEP = 0.01;
+// knife pleats and a waistband (pleatShape, waistband): a pleat stands out over this share of it and folds back over the
+// rest; its depth at the hem is this share of its width there, and no more than KNIFE_MOST. A band has this many
+// spans of rings, stands this far out from the skirt's ring, and ends this far above the next ring
+const KNIFE_PANEL = 0.75, KNIFE_SHARE = 0.22, KNIFE_MOST = 0.018;
+const BAND_RINGS = 3, BAND_OUT = 0.003, BAND_LEDGE = 0.002;
+// a skirt's hem's distance from its axis as its values put it (foldsOf's): the same on every body
+const hemSizeOf = (length, flare) => 0.15 + Math.max(0, lerp(0.23, 0.85, length) - 0.06) * (0.05 + 0.95 * flare); // the rings of a sweep carried on under a hem are this far apart
 const HANG_TUCK = 0.002; // a hung strip starts this far above the hem, behind the cloth
 const FOLD_PITCH = 0.035; // a fold of a gathered strip is about this wide
 const FOLD_STEPS = 4; // and has this many columns of vertices
@@ -2377,7 +2403,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     // or with anything hung from the hem (sweepSkirt, and here)
     const slitAt = fam === 'skirt' && spec.fields.includes('slit') && !(hangs.frill + hangs.petticoat > 0) ? SLIT_AT[v.slit] : null;
     const slit = slitAt ? { at: slitAt, topY: lerp(lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length), (body.joints.leftUpperLeg?.[1] ?? L.crotchY) - 0.06, clamp01(v.slitSize ?? FIELDS.slitSize.default)) } : null;
-    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)), slit }), flare: v.flare, arc: 1 };
+    swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, knife: v.pleatShape === 'knife', band: fam === 'skirt' ? v.waistband ?? 0 : 0, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)), slit }), flare: v.flare, arc: 1 };
     parts.push(swept.part = lathePart(body, swept.sw, 'skirt'));
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it

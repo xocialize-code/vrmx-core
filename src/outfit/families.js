@@ -15,6 +15,9 @@ export const SIDES = Object.freeze(['both', 'left', 'right']);
 export const LENSES = Object.freeze(['none', 'solid']);
 /** Where a skirt can be slit up from its hem (./build.js sweepSkirt cuts it): behind, at the wearer's left or right, or at both sides. */
 export const SLITS = Object.freeze(['none', 'back', 'left', 'right', 'sides']);
+// a pleat's shape: soft, a rounded fold (what a recipe without the value builds); knife, cloth that stands out across
+// the pleat and folds back at its crease
+export const PLEAT_SHAPES = Object.freeze(['soft', 'knife']);
 /** How a top is worn with a skirt or trousers (./layers.js): tucked in, under them, or out, over them. */
 export const TUCKS = Object.freeze(['in', 'out']);
 /** The collars and the cuffs a garment can have (./build.js bandsOf builds them). */
@@ -35,6 +38,8 @@ export const FIELDS = Object.freeze({
   rise: { type: 'number', min: 0, max: 1, default: 0.5, means: 'where the waistband sits, from the high hip to the waist. A band: where it sits, from the wrist to the top of the arm, from the ankle to the top of the thigh, from the high hip to the waist; a choker, from the base of the neck to under the jaw. A tail: how far it lifts, from hanging down behind the legs to standing up. Glasses: how high they sit, from 8 mm under the eyes\' middle to 8 mm over it' },
   flare: { type: 'number', min: 0, max: 1, default: 0.2, means: 'how far a skirt or a trouser leg spreads below its top. A tie: how wide its blade is at its widest (4 to 9 cm); a bow: how tall its loops are for their length. Ears: how far apart they stand, as their angle from the top of the head. A tail: how thick it is. Glasses: how tall a lens is for its width (0.6 to 1)' },
   pleats: { type: 'integer', min: 0, max: 24, step: 2, default: 0, means: 'the number of pleats around a skirt; 0 is none' },
+  pleatShape: { type: 'enum', values: PLEAT_SHAPES, default: 'soft', optional: true, means: 'the shape of a skirt\'s pleats: soft, rounded folds, or knife pleats, whose cloth stands out further across each pleat and folds back at a crease, the fold deepening from none at the top to the hem' },
+  waistband: { type: 'number', min: 0, max: 1, default: 0, optional: true, means: 'a band round a skirt\'s top, which the skirt comes out from under: 0 is none, else 2 to 5 cm tall' },
   thickness: { type: 'number', min: 0, max: 1, default: 0.3, means: 'how thick the cloth is. Glasses: how thick the rims are (2 to 4.8 mm across)' },
   open: { type: 'number', min: 0, max: 1, default: 0, means: 'how wide the front opening is' },
   puff: { type: 'number', min: 0, max: 1, default: 0, means: 'how much a sleeve puffs out' },
@@ -87,7 +92,7 @@ export const FAMILIES = Object.freeze({
   dress: {
     label: 'Dress',
     style: 'basic',
-    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'frill', 'petticoat', 'swing']) },
+    styles: { basic: style('shell+lathe', ['length', 'sleeve', 'puff', 'fit', 'neckline', 'neckDepth', 'flare', 'pleats', 'pleatShape', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'frill', 'petticoat', 'swing']) },
   },
   apron: {
     label: 'Apron',
@@ -97,7 +102,7 @@ export const FAMILIES = Object.freeze({
   skirt: {
     label: 'Skirt',
     style: 'basic',
-    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'ruffle', 'thickness', 'frill', 'petticoat', 'swing', 'slit', 'slitSize']) },
+    styles: { basic: style('lathe', ['length', 'rise', 'flare', 'pleats', 'pleatShape', 'waistband', 'ruffle', 'thickness', 'frill', 'petticoat', 'swing', 'slit', 'slitSize']) },
   },
   legs: {
     label: 'Legs',
