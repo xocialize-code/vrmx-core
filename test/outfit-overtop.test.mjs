@@ -31,8 +31,12 @@ test('the rule: two tops are worn together when their layers differ, one top per
   assert.equal(itemsClash({ ...TOP, layer: 1 }, { ...TOP, layer: 1 }), true);
   assert.equal(itemsClash(TOP, { ...TOP, layer: 1 }), false); // no layer recorded is 0
   assert.equal(itemsClash({ ...TOP, layer: 2 }, { ...TOP, layer: 1 }), false);
-  // a onepiece takes any top's place, of any layer
-  assert.equal(itemsClash({ slot: 'onepiece', type: 'dress' }, { ...TOP, layer: 1 }), true);
+  // a onepiece takes the place of a top of layer 0, and is worn under a top of a higher layer (D50a)
+  assert.equal(itemsClash({ slot: 'onepiece', type: 'dress' }, { ...TOP, layer: 1 }), false);
+  assert.equal(itemsClash({ ...TOP, layer: 2 }, { slot: 'onepiece', type: 'dress' }), false);
+  assert.equal(itemsClash({ slot: 'onepiece', type: 'dress' }, TOP), true);
+  assert.equal(itemsClash({ slot: 'onepiece', type: 'dress' }, { ...TOP, layer: 0 }), true);
+  assert.equal(itemsClash({ slot: 'onepiece', type: 'dress' }, { slot: 'bottoms', type: 'skirt' }), true);
   // the layer opens `tops` only: two items of other slots still clash whatever their layers
   assert.equal(itemsClash({ slot: 'outer', type: 'jacket', layer: 0 }, { slot: 'outer', type: 'jacket', layer: 1 }), true);
   assert.equal(itemsClash({ slot: 'bottoms', type: 'skirt', layer: 0 }, { slot: 'bottoms', type: 'pants', layer: 1 }), true);
@@ -48,7 +52,8 @@ test('a recipe: overTop is written as layer 1, changes nothing else of how the i
   assert.equal(cannotWearTogether(sh, ho), true);
   assert.equal(cannotWearTogether(sh, oh), false);
   assert.equal(cannotWearTogether(oh, over('longsleeve')), true);
-  assert.equal(cannotWearTogether(newRecipe('dress'), oh), true);
+  assert.equal(cannotWearTogether(newRecipe('dress'), oh), false); // D50a
+  assert.equal(cannotWearTogether(newRecipe('dress'), sh), true);
   assert.equal(isOverTop(oh), true);
   assert.equal(isOverTop(ho), false);
   assert.equal('overTop' in newRecipe('hoodie').values, false);
@@ -192,8 +197,65 @@ test('the checkers read two tops of different layers as worn together, and two o
   assert.deepEqual(slotClashes({ groups: [g('a', 'Shirt', 0), g('b', 'Tee', 0)] }).map((c) => c.slot), ['tops']);
 });
 
-test('a dress read beside two tops is set aside: the two tops are the larger set that can be worn', () => {
+test('a dress read beside two tops: the dress and the top over it are kept, the top under is set aside (D50a)', () => {
+  // (the two sets as large, the dress and the over-top, the two tops, tie; a tie keeps the one with a onepiece)
   const r = fromReading({ garments: [{ kind: 'dress', color: 'red' }, { kind: 'tshirt', color: 'white' }, { kind: 'hoodie', color: 'grey' }] });
-  assert.deepEqual(r.recipes.map((x) => x.preset), ['tshirt', 'hoodie']);
-  assert.deepEqual(r.setAside.map((a) => a.recipe.preset), ['dress']);
+  assert.deepEqual(r.recipes.map((x) => x.preset), ['dress', 'hoodie']);
+  assert.equal(r.recipes[1].values.overTop, 'yes');
+  assert.deepEqual(r.setAside.map((a) => a.recipe.preset), ['tshirt']);
+});
+
+// ---- a top over a dress (VRMX-A D50a to D50d; CLOTHING-NEXT.md "D50")
+
+test('in an outfit a top over a top lies over a dress, whichever is listed first, and lies out over it (D50b)', () => {
+  for (const list of [[newRecipe('dress'), over('hoodie')], [over('hoodie'), newRecipe('dress')]]) {
+    const d = list.findIndex((r) => r.family === 'dress'), t = 1 - d;
+    assert.deepEqual(wornOver(list)[t], [d]);
+    assert.deepEqual(wornOver(list)[d], []);
+    assert.equal(tuckOf(list, t).lies, 'out');
+    assert.equal(tuckOf(list, t).over, d);
+    assert.deepEqual(buildOrder(list), [d, t]);
+  }
+});
+
+test('the closet: a dress is worn under a top of layer 1; putting on keeps it, a top of layer 0 takes its place (D50c)', { skip: noSpec, timeout: 240000 }, async () => {
+  const SPEC = specVrm();
+  const make = async (r) => (await outfitItem(SPEC, r, { meta: META })).bytes;
+  const b = createBundle({ avatar: SPEC });
+  const id = {};
+  for (const [k, r] of Object.entries({ dress: newRecipe('dress'), shirt: newRecipe('shirt'), cardi: over('longsleeve'), skirt: newRecipe('skirt') })) id[k] = (await addItem(b, await make(r))).id;
+  await putOn(b, id.shirt);
+  await putOn(b, id.cardi);
+  // a dress put on takes off the shirt (layer 0), and keeps the cardigan (layer 1)
+  assert.deepEqual((await putOn(b, id.dress)).removed, [id.shirt]);
+  assert.deepEqual(closetOf(b).worn.items.sort(), [id.cardi, id.dress].sort());
+  assert.deepEqual(slotProblems(closetOf(b), closetOf(b).worn.items), []);
+  // the cardigan taken off and put on again keeps the dress
+  closetOf(b).worn.items = [id.dress];
+  assert.deepEqual((await putOn(b, id.cardi)).removed, []);
+  // a top of layer 0 takes the dress's place, and keeps the cardigan
+  assert.deepEqual((await putOn(b, id.shirt)).removed, [id.dress]);
+  assert.deepEqual(closetOf(b).worn.items.sort(), [id.cardi, id.shirt].sort());
+  // a dress with bottoms, or with a top of layer 0, is the problem it was
+  assert.match(slotProblems(closetOf(b), [id.dress, id.shirt]).join(), /a onepiece with tops of layer 0 or bottoms/);
+  assert.match(slotProblems(closetOf(b), [id.dress, id.skirt]).join(), /a onepiece with tops of layer 0 or bottoms/);
+});
+
+test('the checkers take a dress worn under a top of layer 1, and refuse one with a top of layer 0 (D50a)', { skip: noSpec, timeout: 300000 }, async () => {
+  const SPEC = specVrm(), sc = specChecker();
+  const dress = (await outfitItem(SPEC, newRecipe('dress'), { meta: META })).bytes, shirt = (await outfitItem(SPEC, newRecipe('shirt'), { meta: META })).bytes;
+  const hoodie = (await outfitItem(SPEC, over('hoodie'), { meta: META })).bytes;
+  for (const [name, pair, ok] of [['a dress and a top of layer 1', [dress, hoodie], true], ['a dress and a top of layer 0', [dress, shirt], false]]) {
+    const bundle = newBundle({ avatar: SPEC });
+    const x = await addItem(bundle, pair[0]), y = await addItem(bundle, pair[1]);
+    const c = closetOf(bundle); c.worn.items = [x.id, y.id]; setDocument(bundle, 'closet', c);
+    const bytes = await writeBundle(bundle);
+    const ours = (await checkBundle(bytes)).filter((f) => f.severity === 'error').map((f) => f.code);
+    const theirs = sc.checkFile(bytes, { name: 'case.vrmxa' }).filter((f) => f.severity === 'error').map((f) => f.code);
+    assert.deepEqual([...new Set(ours)], ok ? [] : ['closet.c4'], `${name}: the reference checker`);
+    assert.deepEqual([...new Set(theirs)], ok ? [] : ['closet.c4'], `${name}: the specification's own checker`);
+  }
+  const g = (id, name, slot, layer) => ({ id, name, slot, type: slot === 'onepiece' ? 'dress' : 'top', layer, status: 'waiting' });
+  assert.deepEqual(slotClashes({ groups: [g('a', 'Dress', 'onepiece', 0), g('b', 'Cardigan', 'tops', 1)] }), []);
+  assert.deepEqual(slotClashes({ groups: [g('a', 'Dress', 'onepiece', 0), g('b', 'Shirt', 'tops', 0)] }).map((c) => c.slot), ['onepiece']);
 });

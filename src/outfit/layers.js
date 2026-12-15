@@ -88,6 +88,8 @@ export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
   const socks = fam('socks');
   // a top over a top lies over every other top, whatever their order (VRMX-A D49)
   for (const t of fam('top')) if (isOverTop(recipes[t])) for (const u of fam('top')) if (!isOverTop(recipes[u])) add(t, u);
+  // and over a dress, whatever their order (VRMX-A D50b)
+  for (const t of fam('top')) if (isOverTop(recipes[t])) for (const d of fam('dress')) add(t, d);
   if (asBefore !== true) for (const l of fam('legs')) if (!isTights(recipes[l])) for (const s of socks) add(l, s);
   for (const f of fam('footwear')) {
     for (const s of socks) add(f, s);
@@ -115,7 +117,8 @@ export function tuckOf(recipes, i) {
   if (r?.family !== 'top') return null;
   // (legwear under a skirt or a dress is not what a top lies out over: the top is tucked into the skirt, over the tights)
   const L = layersOf(recipes);
-  const over = wornOver(recipes)[i].find((j) => recipes[j].family === 'skirt' || (recipes[j].family === 'legs' && L[j] !== LAYER_UNDER)) ?? null;
+  // (and a dress: a top worn over one, VRMX-A D50b, cannot tuck into it)
+  const over = wornOver(recipes)[i].find((j) => recipes[j].family === 'skirt' || recipes[j].family === 'dress' || (recipes[j].family === 'legs' && L[j] !== LAYER_UNDER)) ?? null;
   if (r.values?.tuck === 'out') return { lies: 'out', by: 'tuck', over };
   return over !== null ? { lies: 'out', by: 'order', over } : { lies: 'in', by: null, over: null };
 }

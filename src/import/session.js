@@ -237,7 +237,8 @@ export function slotClashes(doc, { statuses = ['waiting', 'approved'] } = {}) {
     out.push({ slot, groups: gs.map((g) => g.id), names: gs.map((g) => g.name), text: `${gs.map((g) => `"${g.name}"`).join(' and ')} are both ${slot}: only one can be worn at a time, so the other would come in as a spare. Merge them, or choose another type for one.` });
   }
   const one = bySlot.get('onepiece') || [];
-  const under = [...(bySlot.get('tops') || []), ...(bySlot.get('bottoms') || [])];
+  // (a top of a higher layer is worn over a onepiece, VRMX-A D50a: only tops of layer 0 and bottoms clash with it)
+  const under = [...(bySlot.get('tops') || []).filter((g) => !(g.layer > 0)), ...(bySlot.get('bottoms') || [])];
   if (one.length && under.length) {
     out.push({ slot: 'onepiece', groups: [...one, ...under].map((g) => g.id), names: [...one, ...under].map((g) => g.name), text: `${one.map((g) => `"${g.name}"`).join(' and ')} is a one-piece, which takes the place of ${under.map((g) => `"${g.name}"`).join(' and ')} when worn. Choose another type for one, or merge them.` });
   }

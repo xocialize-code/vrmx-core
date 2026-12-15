@@ -532,8 +532,8 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
           const [slot, layer] = key.split('\u0000');
           if (n > 1 && slot !== 'hair') F.error('closet.c4', w, layer && layer !== '0' ? `has ${n} items in the slot "${slot}" of layer ${layer}; one top per layer (VRMXA D49a)` : `has ${n} items in the slot "${slot}"; one per slot except accessory`);
         }
-        const tops = [...slots.keys()].some((k) => k.startsWith('tops'));
-        if (slots.has('onepiece') && (tops || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops or bottoms');
+        // (a onepiece replaces the tops of layer 0 and bottoms; a top of a higher layer is worn over it, VRMXA D50a)
+        if (slots.has('onepiece') && (slots.has('tops\u00000') || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops of layer 0 or bottoms');
         if (slots.has('legwear') && trousers) F.error('closet.c4', w, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
         for (const [id, st] of Object.entries(obj(states))) {
           if (!arr(ids).includes(id)) { F.error('closet.c5', w, `records a state for ${id}, which it doesn't list`); continue; }

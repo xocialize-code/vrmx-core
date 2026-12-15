@@ -1124,8 +1124,8 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
       const [s, layer] = key.split('\u0000');
       if (ids2.length > 1 && s !== 'hair') R.error('closet.c4', sat, layer && layer !== '0' ? `has ${ids2.length} items in the slot "${s}" of layer ${layer}; one top per layer (VRMXA §7.2, D49a)` : `has ${ids2.length} items in the slot "${s}"; one per slot except accessory (VRMXA §7.2)`);
     }
-    const anyTops = [...slots.keys()].some((k) => k.startsWith('tops'));
-    if (slots.has('onepiece') && (anyTops || slots.has('bottoms'))) R.error('closet.c4', sat, 'has a onepiece with tops or bottoms (VRMXA §7.2)');
+    // (a onepiece replaces the tops of layer 0 and bottoms; a top of a higher layer is worn over it, VRMXA D50a)
+    if (slots.has('onepiece') && (slots.has('tops\u00000') || slots.has('bottoms'))) R.error('closet.c4', sat, 'has a onepiece with tops of layer 0 or bottoms (VRMXA §7.2, D50a)');
     // (the type is the entry's own, as the closet's operations read it: an entry that records none is not trousers)
     if (legwearWithTrousers(list.map((id) => (byId.has(id) ? { slot: slotOf(id), type: byId.get(id).type } : null)))) R.error('closet.c4', sat, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
     for (const [id, st] of Object.entries(obj(states))) {

@@ -19,9 +19,13 @@ export function slotsClash(a, b) {
  * The rule names the type `pants` and no other: an item in `bottoms` of another type (a skirt, a vendor's type) or
  * with no type recorded is worn with legwear.
  * Two items in `tops` are worn together when their `layer` differs (D49a; absent: 0): one top per layer.
+ * A `onepiece` and a top of a higher layer are worn together, the top over (D50a): a onepiece replaces the tops of
+ * layer 0 and `bottoms`.
  */
 export function itemsClash(a, b) {
   if (a?.slot === 'tops' && b?.slot === 'tops' && (a?.layer ?? 0) !== (b?.layer ?? 0)) return false;
+  // a top of a higher layer is worn with a onepiece, over it; a onepiece replaces the tops of layer 0 only (D50a)
+  if ((a?.slot === 'onepiece' && b?.slot === 'tops' && (b?.layer ?? 0) > 0) || (b?.slot === 'onepiece' && a?.slot === 'tops' && (a?.layer ?? 0) > 0)) return false;
   if (slotsClash(a?.slot, b?.slot)) return true;
   return (a?.slot === 'legwear' && b?.type === 'pants') || (b?.slot === 'legwear' && a?.type === 'pants');
 }

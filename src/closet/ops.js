@@ -100,7 +100,8 @@ export function slotProblems(closet, ids) {
     if (list.length > 1 && s !== 'hair' && slotsClash(s, s)) out.push(layer && layer !== '0' ? `${list.length} items in the slot "${s}" of layer ${layer}: one top per layer (VRMXA §7.2, D49a)` : `${list.length} items in the slot "${s}": one per slot except accessory (VRMXA §7.2)`);
   }
   const slotNames = new Set([...slots.keys()].map((k) => k.split('\u0000')[0]));
-  if (slotNames.has('onepiece') && [...slotNames].some((s) => s !== 'onepiece' && slotsClash('onepiece', s))) out.push('a onepiece with tops or bottoms (VRMXA §7.2)');
+  // (a onepiece replaces the tops of layer 0 and bottoms; a top of a higher layer is worn over it, D50a)
+  if (slotNames.has('onepiece') && (slots.has('tops\u00000') || slotNames.has('bottoms'))) out.push('a onepiece with tops of layer 0 or bottoms (VRMXA §7.2, D50a)');
   if (legwearWithTrousers(ids.map((id) => entryOf(closet, id)))) out.push('legwear with trousers: an item in the slot "legwear" is not worn with one of type "pants" (VRMXA §7.2)');
   return out;
 }
