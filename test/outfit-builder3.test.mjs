@@ -299,7 +299,9 @@ test('pleats: every pleat has the same columns, a multiple of four, with a fold 
     assert.equal(nA, pleats * per, `${pleats} pleats: ${nA} columns`);
     assert.ok(nA >= 48 && nA <= 96, `${pleats} pleats: ${nA} columns`);
     // (two or four pleats are wider than the bends of the hem's own outline, so their folds are not counted this way)
-    const hem = turns(rings[RINGS - 1].r);
+    // (a fold: a crease at least 2 mm under the crest before it; a knife pleat's trough stands off the ring, so on a wide
+    // pleat the ring's own outline can dip half a millimetre on a panel, which is no fold)
+    const R = rings[RINGS - 1].r, t0 = turns(R), hem = { creases: t0.creases.filter((a) => Math.max(...Array.from({ length: per }, (_, k) => R[(a - 1 - k + nA) % nA])) - R[a] > 0.002) };
     if (pleats >= 6) {
       assert.equal(hem.creases.length, pleats, `${pleats} pleats: ${hem.creases.length} folds at the hem`);
       assert.deepEqual(gaps(hem.creases, nA), [per], `${pleats} pleats: folds ${gaps(hem.creases, nA)} columns apart`);

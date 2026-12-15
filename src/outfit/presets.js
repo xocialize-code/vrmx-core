@@ -22,6 +22,7 @@ export const PRESETS = Object.freeze({
   shorts: { label: 'Shorts', family: 'legs', style: 'trousers', values: { length: 0.18, fit: 0.4, rise: 0.5, flare: 0 }, look: look('#c2b280', '#8a7a50', '#a39265') },
   leggings: { label: 'Leggings or tights', family: 'legs', style: 'leggings', values: { length: 0.97, fit: 0, rise: 0.75, thickness: 0.05 }, look: look('#1d1d24', '#444444', '#1d1d24', { trimWidth: 0 }) },
   skirt: { label: 'Skirt', family: 'skirt', style: 'basic', values: { length: 0.42, rise: 0.6, flare: 0.4, pleats: 0, pleatShape: 'knife', waistband: 0.5 }, look: look('#3a3f58', '#c9b37e', '#2a2e40', { pattern: 'plaid' }) },
+  pleated: { label: 'Pleated skirt', family: 'skirt', style: 'basic', values: { length: 0.42, rise: 0.6, flare: 0.4, pleats: 12, pleatShape: 'knife', waistband: 0.5 }, look: look('#2f3448', '#4c5372', '#262a3a', { pattern: 'plaid' }) },
   socks: { label: 'Socks', family: 'socks', style: 'basic', values: { length: 0.3, thickness: 0.05 }, look: look('#f4f1ea', '#c8553d', '#c8553d') },
   shoes: { label: 'Shoes', family: 'footwear', style: 'shoe', values: { length: 0.3, thickness: 0.6 }, look: look('#f5f5f5', '#dddddd', '#d64545', { trimWidth: 0.008 }) },
   boots: { label: 'Boots', family: 'footwear', style: 'boot', values: { length: 0.6, fit: 0.3, thickness: 0.8 }, look: look('#3b2a20', '#5a4030', '#20160f', { trimWidth: 0.01 }) },

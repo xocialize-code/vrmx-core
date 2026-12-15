@@ -41,8 +41,15 @@ test('knife pleats: a straight rise over three quarters, the fold over the last,
   const B = body(), cz = outfitLandmarks(B.joints).hipsZ, n = 20, per = 4, nA = n * per, row = nA + 1, nR = 30;
   const K = skirtOf(makeGarment(B, plain('skirt', { pleats: n, pleatShape: 'knife' }))), S = skirtOf(makeGarment(B, plain('skirt', { pleats: n })));
   const rad = (P, k, a) => { const i = (k * row + a) * 3; return Math.hypot(P[i], P[i + 2] - cz); };
-  // the troughs are on the soft skirt's (whose pleats are nothing at their troughs)
-  for (let k = 0; k < nR; k++) for (let m = 0; m < n; m++) assert.ok(Math.abs(rad(K, k, m * per) - rad(S, k, m * per)) < 1e-6);
+  // the troughs stand 0.3 of the depth off the soft skirt's (whose pleats are nothing at their troughs): the same share
+  // of the way down at every trough, growing in a straight line from the top to the hem, where it is 0.3 of 12 to 20 mm
+  const yOf = (k) => K[k * row * 3 + 1], down = (k) => (yOf(0) - yOf(k)) / (yOf(0) - yOf(nR - 1));
+  const atHem = rad(K, nR - 1, 0) - rad(S, nR - 1, 0);
+  assert.ok(atHem > 0.3 * 0.012 && atHem < 0.3 * 0.02, `the trough at the hem ${(atHem * 1000).toFixed(2)} mm off`);
+  for (let k = 0; k < nR; k++) for (let m = 0; m < n; m++) {
+    const lift = rad(K, k, m * per) - rad(S, k, m * per);
+    assert.ok(Math.abs(lift - atHem * down(k)) < 1e-5, `the trough at ring ${k}: ${(lift * 1000).toFixed(2)} mm off`);
+  }
   // at the hem: out at a third, two thirds and all of the depth, then back in; deeper ring by ring
   let was = 0;
   for (let k = 1; k < nR; k++) {
@@ -51,7 +58,8 @@ test('knife pleats: a straight rise over three quarters, the fold over the last,
     assert.ok(d3 >= was - 1e-4, `deeper at ring ${k}`); was = d3;
   }
   const k = nR - 1, peak = rad(K, k, 3) - rad(K, k, 4), first = rad(K, k, 1) - rad(K, k, 0);
-  assert.ok(peak > 0.012 && peak < 0.02, `the fold at the hem is ${(peak * 1000).toFixed(1)} mm`);
+  // (the fold goes back to the next trough: 0.7 of the depth)
+  assert.ok(peak > 0.7 * 0.012 && peak < 0.7 * 0.02 + 0.001, `the fold at the hem is ${(peak * 1000).toFixed(1)} mm`);
   assert.ok(first > 0.003, 'it stands out from the first column');
 });
 
@@ -101,4 +109,30 @@ test('knife pleats are painted: the face folding back in shade, each panel light
   // soft pleats, and a skirt without the values, are not painted
   assert.equal(baked({ pleats: 20 }, '#5a6a8a'), null, 'soft pleats are not painted');
   assert.equal(baked({ pleats: 0 }, '#5a6a8a'), null, 'a plain skirt is not painted');
+});
+
+test('a Pleated skirt preset: twelve knife pleats under a band, a quiet plaid; the Skirt preset has no pleats', () => {
+  const p = newRecipe('pleated'), s = newRecipe('skirt');
+  assert.equal(p.family, 'skirt');
+  assert.deepEqual([p.values.pleats, p.values.pleatShape, p.values.waistband, p.look.pattern.type], [12, 'knife', 0.5, 'plaid']);
+  assert.equal(s.values.pleats, 0, 'a skirt read from a picture is not pleated');
+});
+
+test('a knife skirt\'s pattern jumps at each fold, below the pleats\' top, and nowhere above it', { skip: noSpec }, () => {
+  const B = body(), r = newRecipe('pleated'), g = makeGarment(B, r), looks = partLooks(r.look, g.parts), i = g.parts.findIndex((p) => p.name === 'skirt');
+  const part = g.parts[i], a = bakePart(part, looks[i]);
+  const still = { ...part, pleatPaint: { ...part.pleatPaint, shift: 0 } }, b = bakePart(still, partLooks(r.look, g.parts.map((p, k) => (k === i ? still : p)))[i]);
+  assert.ok(part.pleatPaint.shift > 0.02 && part.pleatPaint.shift < 0.04, `the cloth folded under: ${(part.pleatPaint.shift * 1000).toFixed(1)} mm`);
+  assert.deepEqual([a.width, a.height], [b.width, b.height]);
+  const [, v0, , v1] = a.crop, from = part.pleatPaint.from;
+  let above = 0, below = 0;
+  for (let y = 0; y < a.height; y++) {
+    const v = v0 + (y + 0.5) / a.height * (v1 - v0);
+    for (let x = 0; x < a.width; x++) {
+      const o = (y * a.width + x) * 3, d = Math.abs(a.rgb[o] - b.rgb[o]) + Math.abs(a.rgb[o + 1] - b.rgb[o + 1]) + Math.abs(a.rgb[o + 2] - b.rgb[o + 2]);
+      if (d > 6) { if (v < from - 0.01) above++; else if (v > from + 0.01) below++; }
+    }
+  }
+  assert.equal(above, 0, 'above the pleats the plaid is as it was');
+  assert.ok(below > a.width * a.height * 0.05, `below them it moves (${below} texels)`);
 });

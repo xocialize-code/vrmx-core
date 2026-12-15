@@ -1331,7 +1331,16 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
         const c = m < 0.25 ? base : m > 0.75 ? pat : camoMid;
         col0 = c[0]; col1 = c[1]; col2 = c[2];
       } else {
-        const m = type === 'none' ? 0 : patternAt(type, scale, q, qn, triP);
+        // a knife skirt's pattern jumps at each fold, below the pleats' top, by the cloth folded under there
+        let qq = q;
+        if (pleatPaint?.count && pleatPaint.shift && type !== 'none') {
+          const pu = w0 * uv[2 * a] + w1 * uv[2 * b] + w2 * uv[2 * c], pv = w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1];
+          if (pv > pleatPaint.from) {
+            const i = Math.floor((((pu % 1) + 1) % 1) * pleatPaint.count), l = Math.hypot(q[0], q[2]) || 1, d = i * pleatPaint.shift;
+            qq = [q[0] - (q[2] / l) * d, q[1], q[2] + (q[0] / l) * d];
+          }
+        }
+        const m = type === 'none' ? 0 : patternAt(type, scale, qq, qn, triP);
         col0 = base[0] + (pat[0] - base[0]) * m; col1 = base[1] + (pat[1] - base[1]) * m; col2 = base[2] + (pat[2] - base[2]) * m;
       }
       if (inside) {
