@@ -418,6 +418,10 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false,
 const HANG_OUT = 0.9;
 const HANG_FALL = 1.5;
 const HANG_CHECKS = 6;
+const HANG_HEAD = 0.1; // how much of a skirt's top tells its middle (metres)
+const HANG_MIDDLE = 0.05; // how near the middle cloth has no way out of its own (metres; part of one to twice that)
+const HANG_TURN = 40; // passes that give it one
+const HANG_SLACK = 0.04; // how far past the skirt the checks may take a place (metres)
 const HANG_EVEN = 12; // passes that spread pushed cloth even
 const HANG_SIDE = 1.5; // how fast the hang falls off sideways (metres a metre round)
 
@@ -434,9 +438,10 @@ export function clearHung(parts, skirts, thickness, own = Infinity) {
   const under = skirts.map(({ part, cloth }) => {
     const P = part.position;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    // the middle of its top ring: what it hangs from
+    // the middle of its top, as far down as HANG_HEAD: what it hangs from (a low waist dips at the front, and its highest
+    // centimetre is the back only)
     for (let i = 0; i < part.count; i++) { y0 = Math.min(y0, P[i * 3 + 1]); y1 = Math.max(y1, P[i * 3 + 1]); }
-    for (let i = 0; i < part.count; i++) if (P[i * 3 + 1] > y1 - 0.01) { x0 = Math.min(x0, P[i * 3]); x1 = Math.max(x1, P[i * 3]); z0 = Math.min(z0, P[i * 3 + 2]); z1 = Math.max(z1, P[i * 3 + 2]); }
+    for (let i = 0; i < part.count; i++) if (P[i * 3 + 1] > y1 - HANG_HEAD) { x0 = Math.min(x0, P[i * 3]); x1 = Math.max(x1, P[i * 3]); z0 = Math.min(z0, P[i * 3 + 2]); z1 = Math.max(z1, P[i * 3 + 2]); }
     const S = makeSurface(P, Int32Array.from(part.index), { cell: 0.03 });
     return { part, P, count: part.count, S, gap: layerGap(thickness, cloth ?? 0.3), cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, y0, y1 };
   });
@@ -459,12 +464,40 @@ export function clearHung(parts, skirts, thickness, own = Infinity) {
       if (l < 1e-6) continue;
       dir[i * 2] = x / l; dir[i * 2 + 1] = z / l;
     }
+    // the part's open edge: each place on it and the ones next to it along it
+    const ix = Int32Array.from(part.index), along = new Map();
+    {
+      const uses = new Map(), key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
+      for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = place[ix[t + c]], b = place[ix[t + (c + 1) % 3]]; if (a !== b) uses.set(key(a, b), (uses.get(key(a, b)) || 0) + 1); }
+      for (const [e, n] of uses) if (n === 1) { const a = Math.floor(e / 4194304), b = e % 4194304; for (const [p, q] of [[a, b], [b, a]]) { if (!along.has(p)) along.set(p, []); along.get(p).push(q); } }
+    }
+    // cloth near the middle (a long jacket's, between the legs) has no way out of its own: it goes the way the cloth
+    // round it goes, or places next to one another went opposite ways, across the skirt
+    {
+      const sure = new Float32Array(part.count).fill(1), vague = [];
+      for (let i = 0; i < part.count; i++) {
+        if (place[i] !== i) continue;
+        sure[i] = step(HANG_MIDDLE, HANG_MIDDLE * 2, hypot(pos[i * 3] - c0.cx, 0, pos[i * 3 + 2] - c0.cz));
+        if (sure[i] < 1) vague.push(i);
+      }
+      const own0 = Float32Array.from(dir), next = new Float32Array(vague.length * 2);
+      for (const i of vague) if (!sure[i]) { dir[i * 2] = 0; dir[i * 2 + 1] = 0; }
+      for (let pass = 0; pass < HANG_TURN; pass++) {
+        vague.forEach((i, k) => {
+          let x = 0, z = 0;
+          for (const j of along.get(i) || near[i]) { x += dir[j * 2]; z += dir[j * 2 + 1]; }
+          const l = hypot(x, 0, z) || 1, X = own0[i * 2] * sure[i] + (x / l) * (1 - sure[i]), Z = own0[i * 2 + 1] * sure[i] + (z / l) * (1 - sure[i]), m = hypot(X, 0, Z);
+          next[k * 2] = m > 1e-3 ? X / m : 0; next[k * 2 + 1] = m > 1e-3 ? Z / m : 0;
+        });
+        vague.forEach((i, k) => { dir[i * 2] = next[k * 2]; dir[i * 2 + 1] = next[k * 2 + 1]; });
+      }
+    }
     for (const u of under) for (let i = 0; i < part.count; i++) {
       if (place[i] !== i) continue;
       const dx = dir[i * 2], dz = dir[i * 2 + 1];
       if (!dx && !dz) continue;
       const r = (pos[i * 3] - u.cx) * dx + (pos[i * 3 + 2] - u.cz) * dz, R = out(u, pos[i * 3 + 1], dx, dz);
-      if (R === null || r < 0) continue;
+      if (R === null || r < -HANG_MIDDLE * 2) continue;
       raise(i, R + u.gap - r);
     }
     const fall = () => {
@@ -498,15 +531,12 @@ export function clearHung(parts, skirts, thickness, own = Infinity) {
       }
     };
     drop();
-    const ix = Int32Array.from(part.index), at = new Float32Array(pos.length);
+    const at = new Float32Array(pos.length);
     // cloth that went into a fold of the body (the cleft, under the seat) is spread even over the skirt: pushed
     // straight out its places fell over one another. Each goes toward the middle of its neighbours, round and down,
     // as far as it was pushed; a place on an open edge toward those along the edge.
     const Y = new Float32Array(part.count); for (let i = 0; i < part.count; i++) Y[i] = pos[i * 3 + 1];
     {
-      const uses = new Map(), key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a), along = new Map();
-      for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = place[ix[t + c]], b = place[ix[t + (c + 1) % 3]]; if (a !== b) uses.set(key(a, b), (uses.get(key(a, b)) || 0) + 1); }
-      for (const [e, n] of uses) if (n === 1) { const a = Math.floor(e / 4194304), b = e % 4194304; for (const [p, q] of [[a, b], [b, a]]) { if (!along.has(p)) along.set(p, []); along.get(p).push(q); } }
       const zone = []; for (let i = 0; i < part.count; i++) if (place[i] === i && push[i] > 0) zone.push(i);
       const rim = Float32Array.from(push, (b, i) => R0[i] + b), next = new Float32Array(zone.length * 4);
       for (let pass = 0; pass < HANG_EVEN; pass++) {
@@ -546,7 +576,13 @@ export function clearHung(parts, skirts, thickness, own = Infinity) {
         for (let c = 0; c < 3; c++) { const v = place[ix[t + c]]; if (dir[v * 2] || dir[v * 2 + 1]) short.set(v, Math.max(short.get(v) || 0, by)); }
       }
       if (!short.size) break;
-      for (const [v, by] of short) push[v] += by;
+      // (as far as it lacks, and never further out than HANG_SLACK past the skirt there)
+      for (const [v, by] of short) {
+        const r0 = even.has(v) ? 0 : R0[v];
+        let most = r0 + push[v] + HANG_SLACK;
+        for (const u of under) { const R = out(u, Y[v], dir[v * 2], dir[v * 2 + 1]); if (R !== null) most = Math.max(R + u.gap + HANG_SLACK, r0 + push[v]); }
+        push[v] = Math.max(push[v], Math.min(push[v] + by, most - r0));
+      }
     }
     lay();
     const far = Float32Array.from({ length: part.count }, (_, i) => hypot(at[i * 3] - pos[i * 3], at[i * 3 + 1] - pos[i * 3 + 1], at[i * 3 + 2] - pos[i * 3 + 2]));
