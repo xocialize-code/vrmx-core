@@ -2540,9 +2540,12 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const legsOverSocks = !asBefore && fam === 'legs' && inner.some((g) => g?.family === 'socks');
   // and a top or an outer garment over a top (VRMX-A D49): over a tank's armholes or a short sleeve's end the cloth was
   // pushed out along the edge's normal, 78 to 93 mm at the shoulder for a jacket over a tank; for the tops under it only,
-  // and not in the build of then. Not an apron or a skirt over a top, and not a top with no recipe (it has no family)
-  const overTops = !asBefore && (fam === 'top' || fam === 'outer') && inner.some((g) => g?.family === 'top');
-  const edges = overTops ? inner.map((g) => g?.family === 'top') : RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
+  // and not in the build of then. Not an apron or a skirt over a top, and not a top with no recipe (it has no family).
+  // And a top over a dress (VRMX-A D50), for the dress: a loose shirt over a dress's half sleeve stood out 47.6 mm at
+  // the shoulder. Not an outer garment over a dress, which is as it was before D50
+  const overDress = !asBefore && fam === 'top' && inner.some((g) => g?.family === 'dress');
+  const overTops = !asBefore && (fam === 'top' || fam === 'outer') && inner.some((g) => g?.family === 'top') || overDress;
+  const edges = overTops ? inner.map((g) => g?.family === 'top' || (overDress && g?.family === 'dress')) : RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
   // a top or a jacket that hangs over a skirt is cleared of it on its own (./clear.js clearHung), first

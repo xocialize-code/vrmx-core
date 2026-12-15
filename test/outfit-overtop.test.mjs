@@ -259,3 +259,11 @@ test('the checkers take a dress worn under a top of layer 1, and refuse one with
   assert.deepEqual(slotClashes({ groups: [g('a', 'Dress', 'onepiece', 0), g('b', 'Cardigan', 'tops', 1)] }), []);
   assert.deepEqual(slotClashes({ groups: [g('a', 'Dress', 'onepiece', 0), g('b', 'Shirt', 'tops', 0)] }).map((c) => c.slot), ['onepiece']);
 });
+
+test('a loose shirt made to go over a top, worn over a dress with half sleeves, does not stand out at the shoulder (D50, the edge rule)', { skip: noSpec, timeout: 120000 }, () => {
+  const body = outfitBody(parseGlb(specVrm()));
+  const dress = newRecipe('dress'); Object.assign(dress.values, { length: 0.39, flare: 0.59, sleeve: 0.52, fit: 0.1, neckline: 'boat', neckDepth: 0.35 });
+  const shirt = over('shirt', { fit: 0.76, length: 0.35 });
+  const alone = makeGarment(body, shirt).parts[0].position, on = buildOutfit(body, [dress, shirt]).at(-1).parts[0].position;
+  assert.ok(most(alone, on) <= 0.015, `moved ${(most(alone, on) * 1000).toFixed(1)} mm from itself alone`);
+});
