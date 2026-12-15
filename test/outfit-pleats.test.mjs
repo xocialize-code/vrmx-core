@@ -41,14 +41,15 @@ test('knife pleats: a straight rise over three quarters, the fold over the last,
   const B = body(), cz = outfitLandmarks(B.joints).hipsZ, n = 20, per = 4, nA = n * per, row = nA + 1, nR = 30;
   const K = skirtOf(makeGarment(B, plain('skirt', { pleats: n, pleatShape: 'knife' }))), S = skirtOf(makeGarment(B, plain('skirt', { pleats: n })));
   const rad = (P, k, a) => { const i = (k * row + a) * 3; return Math.hypot(P[i], P[i + 2] - cz); };
-  // the troughs stand 0.3 of the depth off the soft skirt's (whose pleats are nothing at their troughs): the same share
-  // of the way down at every trough, growing in a straight line from the top to the hem, where it is 0.3 of 12 to 20 mm
+  // the troughs are on the soft skirt's ring (whose pleats are nothing at their troughs) down to the middle, then off it
+  // in a straight line, the same at every trough, to 0.3 of the depth at the hem (0.3 of 12 to 20 mm)
   const yOf = (k) => K[k * row * 3 + 1], down = (k) => (yOf(0) - yOf(k)) / (yOf(0) - yOf(nR - 1));
   const atHem = rad(K, nR - 1, 0) - rad(S, nR - 1, 0);
   assert.ok(atHem > 0.3 * 0.012 && atHem < 0.3 * 0.02, `the trough at the hem ${(atHem * 1000).toFixed(2)} mm off`);
   for (let k = 0; k < nR; k++) for (let m = 0; m < n; m++) {
     const lift = rad(K, k, m * per) - rad(S, k, m * per);
-    assert.ok(Math.abs(lift - atHem * down(k)) < 1e-5, `the trough at ring ${k}: ${(lift * 1000).toFixed(2)} mm off`);
+    const want = atHem * Math.max(0, Math.min(1, (down(k) - 0.5) / 0.5));
+    assert.ok(Math.abs(lift - want) < 1e-5, `the trough at ring ${k}: ${(lift * 1000).toFixed(2)} mm off, not ${(want * 1000).toFixed(2)}`);
   }
   // at the hem: out at a third, two thirds and all of the depth, then back in; deeper ring by ring
   let was = 0;

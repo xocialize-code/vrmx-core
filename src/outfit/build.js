@@ -1489,11 +1489,12 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, ba
     let r = ringAt(k, f) + margin;
     if (inBand(k)) r += BAND_OUT;
     else if (knifeD > 0) {
-      // across each pleat: out in a straight line over its first three quarters, back over the last (the fold); the
-      // trough KNIFE_TROUGH of the depth off the ring. Deeper in a straight line from the band's foot (or the top) to
-      // the hem
+      // across each pleat: out in a straight line over its first three quarters, back over the last (the fold). Deeper
+      // in a straight line from the band's foot (or the top) to the hem; the trough on the ring down to the pleats'
+      // middle, then off it in a straight line to KNIFE_TROUGH of the depth at the hem
       const ph = (((f * pleats) % 1) + 1) % 1, s = ph < KNIFE_PANEL ? ph / KNIFE_PANEL : (1 - ph) / (1 - KNIFE_PANEL);
-      r += knifeD * clamp01((pleatTop - ys[k]) / Math.max(1e-6, pleatTop - hemY)) * (KNIFE_TROUGH + (1 - KNIFE_TROUGH) * s);
+      const rp = clamp01((pleatTop - ys[k]) / Math.max(1e-6, pleatTop - hemY));
+      r += knifeD * rp * s + knifeD * KNIFE_TROUGH * clamp01((rp - KNIFE_LIFT_FROM) / (1 - KNIFE_LIFT_FROM)) * (1 - s);
     } else if (pleats > 0) r *= 1 + 0.035 * ease(0.03, 0.2, drop) * Math.abs(Math.sin(th * pleats / 2));
     if (ruffle > 0) r += ruffle * 0.014 * (0.5 + 0.5 * Math.sin(th * waves)) * ease(0.06, 0, ys[k] - hemY);
     return [r, th, f];
@@ -1726,9 +1727,10 @@ export const HANG_NAMES = Object.freeze(['frill', 'petticoat']);
 const HANG_STEP = 0.01;
 // knife pleats and a waistband (pleatShape, waistband): a pleat stands out over this share of it and folds back over the
 // rest; its depth at the hem is this share of its width there, and no more than KNIFE_MOST; its trough stands this share
-// of the depth off the skirt's ring (at the ring, a leg in Walk came through the troughs: 14 and 31 px against a soft
-// skirt's 3 and 14). A band stands this far out from the skirt's ring
-const KNIFE_PANEL = 0.75, KNIFE_SHARE = 0.22, KNIFE_MOST = 0.018, KNIFE_TROUGH = 0.3;
+// of the depth off the skirt's ring at the hem, from KNIFE_LIFT_FROM of the way down the pleats (at the ring, a leg in
+// Walk came through the troughs: 14 and 31 px against a soft skirt's 3 and 14; lifted all the way down, a jacket over
+// the skirt stood out further, 30 mm against 1 on the thin body). A band stands this far out from the skirt's ring
+const KNIFE_PANEL = 0.75, KNIFE_SHARE = 0.22, KNIFE_MOST = 0.018, KNIFE_TROUGH = 0.3, KNIFE_LIFT_FROM = 0.5;
 const BAND_OUT = 0.002;
 // a skirt's hem's distance from its axis as its values put it (foldsOf's): the same on every body
 const hemSizeOf = (length, flare) => 0.15 + Math.max(0, lerp(0.23, 0.85, length) - 0.06) * (0.05 + 0.95 * flare); // the rings of a sweep carried on under a hem are this far apart
