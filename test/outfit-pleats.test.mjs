@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newRecipe, outfitBody, makeGarment, checkRecipe } from '../src/outfit/index.js';
 import { outfitLandmarks } from '../src/outfit/levels.js';
+import { bakePart, partLooks, needsBake } from '../src/outfit/bake.js';
 import { parseGlb } from '../src/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
@@ -54,13 +55,50 @@ test('knife pleats: a straight rise over three quarters, the fold over the last,
   assert.ok(first > 0.003, 'it stands out from the first column');
 });
 
-test('a waistband: no pleats on it, out from the skirt, and a ledge at its foot', { skip: noSpec }, () => {
+test('a waistband: no pleats on it, standing out from the skirt, the rings evenly spaced', { skip: noSpec }, () => {
   const B = body(), cz = outfitLandmarks(B.joints).hipsZ, n = 20, nA = 80, row = nA + 1;
   const P = skirtOf(makeGarment(B, plain('skirt', { pleats: n, pleatShape: 'knife', waistband: 0.5 })));
   const Q = skirtOf(makeGarment(B, plain('skirt', { pleats: n, waistband: 0.5 })));
-  const rad = (k, a) => { const i = (k * row + a) * 3; return Math.hypot(P[i], P[i + 2] - cz); }, y = (k) => P[k * row * 3 + 1];
-  assert.ok(Math.abs(y(0) - y(3) - 0.035) < 1e-4, 'a band of 3.5 cm for 0.5');
+  const R = skirtOf(makeGarment(B, plain('skirt', { pleats: n })));
+  const rad = (X, k, a) => { const i = (k * row + a) * 3; return Math.hypot(X[i], X[i + 2] - cz); }, y = (k) => P[k * row * 3 + 1];
+  const step = y(0) - y(1), inBand = [];
+  for (let k = 0; y(0) - y(k) <= 0.035 + 1e-9; k++) inBand.push(k);
+  const h = y(0) - y(inBand.at(-1));
+  assert.ok(h <= 0.035 + 1e-9 && h > 0.035 - step, `a band of 3.5 cm for 0.5, to the ring under it (${(h * 1000).toFixed(1)} mm)`);
+  for (let k = 1; k < 29; k++) assert.ok(Math.abs(y(k - 1) - y(k) - step) < 1e-6, 'the rings keep their even spacing');
   // the band is the same with knife pleats as with soft ones under it: neither folds it
-  assert.deepEqual([...P.slice(0, 4 * row * 3)], [...Q.slice(0, 4 * row * 3)], 'no fold on the band');
-  assert.ok(Math.abs(y(3) - y(4) - 0.002) < 1e-5 && rad(3, 0) - rad(4, 0) > 0.0015, 'a ledge at its foot');
+  const last = inBand.at(-1);
+  assert.deepEqual([...P.slice(0, (last + 1) * row * 3)], [...Q.slice(0, (last + 1) * row * 3)], 'no fold on the band');
+  for (const k of inBand) for (const a of [0, 20, 40, 60]) {
+    const d = rad(Q, k, a) - rad(R, k, a);
+    assert.ok(d > 0.0015 && d < 0.0025, `the band stands 2 mm out (ring ${k}, ${(d * 1000).toFixed(2)} mm)`);
+  }
+});
+
+test('knife pleats are painted: the face folding back in shade, each panel lighter toward the fold; a band a line at its foot', { skip: noSpec }, () => {
+  const B = body();
+  const baked = (values, base) => {
+    const r = plain('skirt', values);
+    r.look = { ...r.look, pattern: { type: 'none', scale: 1, image: null }, colors: { ...r.look.colors, base, trim: base } };
+    const g = makeGarment(B, r), looks = partLooks(r.look, g.parts), i = g.parts.findIndex((p) => p.name === 'skirt');
+    if (!needsBake(looks[i])) return null;
+    const b = bakePart(g.parts[i], looks[i]), [u0, v0, u1, v1] = b.crop;
+    const at = (u, v) => { const x = Math.min(b.width - 1, Math.floor((u - u0) / (u1 - u0) * b.width)), y = Math.min(b.height - 1, Math.floor((v - v0) / (v1 - v0) * b.height)), o = (y * b.width + x) * 3; return (b.rgb[o] + b.rgb[o + 1] + b.rgb[o + 2]) / 3; };
+    return { at, pleatPaint: g.parts[i].pleatPaint };
+  };
+  for (const n of [12, 20]) {
+    const u = (ph) => (3 + ph) / n, hem = 0.96;
+    for (const base of ['#5a6a8a', '#d8d0c0']) {
+      const b = baked({ pleats: n, pleatShape: 'knife' }, base), mid = b.at(u(0.375), hem), fold = b.at(u(0.875), hem);
+      assert.ok(fold <= mid * 0.82, `${n} pleats on ${base}: the folding face ${fold.toFixed(0)} against the panel's ${mid.toFixed(0)}`);
+    }
+    const d = baked({ pleats: n, pleatShape: 'knife' }, '#2b2d34'), mid = d.at(u(0.375), hem), edge = d.at(u(0.72), hem);
+    assert.ok(edge >= mid * 1.25, `${n} pleats on #2b2d34: the panel's edge ${edge.toFixed(0)} against its middle ${mid.toFixed(0)}`);
+  }
+  // a band: a line at its foot
+  const b = baked({ pleats: 20, pleatShape: 'knife', waistband: 0.5 }, '#5a6a8a'), at = b.pleatPaint.band;
+  assert.ok(b.at(0.51, at) < b.at(0.51, at / 2) * 0.75, 'a dark line at the band\'s foot on mid cloth');
+  // soft pleats, and a skirt without the values, are not painted
+  assert.equal(baked({ pleats: 20 }, '#5a6a8a'), null, 'soft pleats are not painted');
+  assert.equal(baked({ pleats: 0 }, '#5a6a8a'), null, 'a plain skirt is not painted');
 });

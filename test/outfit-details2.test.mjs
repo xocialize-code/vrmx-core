@@ -302,8 +302,10 @@ test('buttons at the sleeves\' ends: a row up each arm on the same side of it, c
 
 test('a border: its motif in a band along the edge, in whole repeats, past the edge\'s lace, trim and lines', { skip: noSpec }, (t) => {
   const border = (motif, at = ['hem'], width = 0.03) => ({ color: RED, width, motif, at });
+  // (the skirt as before knife pleats and a band: a band is painted, so a skirt without a border would bake too)
+  const SOFT = { pleatShape: 'soft', waistband: 0 };
   for (const motif of BORDERS) {
-    const { part, b } = baked(mk('skirt', {}, { border: border(motif) }))[0];
+    const { part, b } = baked(mk('skirt', SOFT, { border: border(motif) }))[0];
     const x = b.border[0];
     assert.deepEqual([b.border.length, x.edge, x.from, x.width], [1, 'hem', 0.006, 0.03], motif);
     // one loop round the hem, in whole repeats about as long as the motif asks
@@ -328,12 +330,12 @@ test('a border: its motif in a band along the edge, in whole repeats, past the e
     [{ trimWidth: 0.01, colors: { trim: GREEN }, stripes }, 0.01 + 0.006 + 0.012 + 0.006],
     [{ trimWidth: 0.02, trimAt: ['waist'], colors: { trim: GREEN } }, 0.006],
   ]) {
-    const { part, b } = baked(mk('skirt', {}, { border: border('diamonds'), ...look }))[0], tag = JSON.stringify(look);
+    const { part, b } = baked(mk('skirt', SOFT, { border: border('diamonds'), ...look }))[0], tag = JSON.stringify(look);
     assert.ok(Math.abs(b.border[0].from - from) < 1e-9, `${tag}: from ${b.border[0].from}`);
     const ink = inked(part, b, { e: (q) => q.edge('hem') });
     assert.ok(ink.n > 1000 && ink.e[0] > from - 0.002 && ink.e[1] < from + 0.03 + 0.002, `${tag}: ${ink.e}`);
     // and what is nearer the edge is as it was without the border, its holes too
-    const plain = baked(mk('skirt', {}, look))[0];
+    const plain = baked(mk('skirt', SOFT, look))[0];
     if (plain.b) {
       // (baked as finely as the border's picture is)
       const pb = bakePart(plain.part, plain.look, { texel: b.texel });
@@ -357,7 +359,7 @@ test('a border: its motif in a band along the edge, in whole repeats, past the e
   assert.equal(narrow.b.border, undefined);
   assert.equal(inked(narrow.part, narrow.b).n, 0);
   // a frill has the hem's border, in its folds' shade; the skirt above it none
-  const frilled = baked(mk('skirt', { frill: 0.6 }, { border: border('zigzag', ['hem'], 0.02) }));
+  const frilled = baked(mk('skirt', { ...SOFT, frill: 0.6 }, { border: border('zigzag', ['hem'], 0.02) }));
   assert.equal(of(frilled, 'skirt').b, null);
   assert.equal(of(frilled, 'frill').b.border[0].edge, 'hem');
 });
@@ -643,7 +645,7 @@ test('pinned: each bakes to the same bytes in Node, in a browser\'s page and in 
     'braid/open': pin('jacket', { open: 0.4 }, { closure: { type: 'braid', color: gold } }, 'shell'),
     'cuff buttons/sleeve': pin('longsleeve', {}, { cuffButtons: { color: gold, count: 2 } }, 'shell'),
     'cuff buttons/turned cuff': pin('longsleeve', { cuff: 'turned' }, { cuffButtons: { color: gold, count: 2 } }, 'cuff'),
-    'border diamonds/skirt': pin('skirt', {}, { border: border('diamonds', ['hem']) }, 'skirt'),
+    'border diamonds/skirt': pin('skirt', { pleatShape: 'soft', waistband: 0 }, { border: border('diamonds', ['hem']) }, 'skirt'),
     'border zigzag/frill': pin('skirt', { frill: 0.5 }, { border: border('zigzag', ['hem'], 0.02) }, 'frill'),
     'border waves/top': pin('longsleeve', {}, { border: border('waves', ['neck', 'cuff', 'hem'], 0.02) }, 'shell'),
     'border key/dress skirt': pin('dress', {}, { border: border('key', ['hem']) }, 'skirt'),

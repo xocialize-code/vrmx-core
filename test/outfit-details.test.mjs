@@ -495,7 +495,7 @@ test('pinned: each detail bakes to the same bytes (read again in the page\'s eng
     'robe zip/skirt': [newRecipe('robe', { look: { closure: { type: 'zip', color: '#d8c7a3' } } }), 1],
     'sailor/shell': [newRecipe('longsleeve', { values: { neckline: 'v', neckDepth: 0.5 }, look: { colors: { base: '#f4f4f0', trim: '#1f2f55' }, trimWidth: 0.04, trimAt: ['neck', 'cuff'], stripes: { color: '#f4f4f0', count: 2, at: ['neck', 'cuff'] }, bow: '#c0392b' } }), 0],
     'lacing/shell': [newRecipe('dress', { look: { closure: { type: 'lacing', color: '#fcd5ce' } } }), 0],
-    'skirt stripes/skirt': [newRecipe('skirt', { look: { trimAt: ['waist'], stripes: { color: '#ffffff', count: 2, at: ['hem'] } } }), 0],
+    'skirt stripes/skirt': [newRecipe('skirt', { values: { pleatShape: 'soft', waistband: 0 }, look: { trimAt: ['waist'], stripes: { color: '#ffffff', count: 2, at: ['hem'] } } }), 0],
   };
   const got = {};
   for (const [name, [r, pi]] of Object.entries(cases)) got[name] = pngHash(bakePart(makeGarment(body(), r).parts[pi], r.look));

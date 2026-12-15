@@ -319,7 +319,8 @@ test('pleats: every pleat has the same columns, a multiple of four, with a fold 
 test('a hem\'s wave: four columns to a wave, so 16 round a skirt and a whole number to each pleat', { skip: noSpec }, () => {
   // (44 waves asked of 64 columns, which drew about 20 of them, 3 and 4 columns wide by turns)
   for (const [values, waves] of [[{ ruffle: 1 }, 16], [{ ruffle: 0.5, flare: 0.8 }, 16], [{ pleats: 6, ruffle: 1 }, 18], [{ pleats: 8, ruffle: 1 }, 16], [{ pleats: 12, ruffle: 1 }, 12], [{ pleats: 20, ruffle: 0.6 }, 20]]) {
-    const g = makeGarment(body(), mk('skirt', values)), rings = ringsOf(part(g, 'skirt'), g.landmarks.hipsZ), nA = rings[0].r.length;
+    // (soft pleats and no band, as before knife pleats: knife pleats' sawtooth moves where a ruffle's crests are read)
+    const g = makeGarment(body(), mk('skirt', { pleatShape: 'soft', waistband: 0, ...values })), rings = ringsOf(part(g, 'skirt'), g.landmarks.hipsZ), nA = rings[0].r.length;
     const hem = turns(rings[RINGS - 1].r);
     assert.equal(hem.crests.length, waves, `${JSON.stringify(values)}: ${hem.crests.length} waves`);
     assert.deepEqual(gaps(hem.crests, nA), [4], `${JSON.stringify(values)}: waves ${gaps(hem.crests, nA)} columns apart`);

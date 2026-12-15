@@ -242,9 +242,9 @@ const PINS = { belt: '983729656dde53a6', wristbands: '7c67f9699c3b2bf7', skirt: 
 test('what is not a shell\'s open edge is pushed as it was: a band, a skirt, a panel (pinned from builder 3)', { skip: noSpec }, () => {
   const hash = (a) => createHash('sha256').update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)).digest('hex').slice(0, 16);
   for (const [ids, name, moved, pin] of [
-    [['shirt', 'skirt', 'belt'], 'shell', 175, PINS.belt],
+    [['shirt', ['skirt', { pleatShape: 'soft', waistband: 0 }], 'belt'], 'shell', 175, PINS.belt],
     [['longsleeve', 'wristbands'], 'shell', 137, PINS.wristbands],
-    [['tshirt', 'skirt'], 'skirt', 340, PINS.skirt],
+    [['tshirt', ['skirt', { pleatShape: 'soft', waistband: 0 }]], 'skirt', 340, PINS.skirt],
     [['dress', 'apron'], 'panel', 68, PINS.panel],
     [[['dress', { flare: 1 }], 'robe'], 'skirt', 52, PINS.robeSkirt],
   ]) {

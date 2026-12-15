@@ -203,7 +203,7 @@ test('a frill hangs from the hem as a part of its own, gathered, and the hem is 
   const cases = [
     ['dress, frill', 'dress', { frill: 0.5 }], ['dress, frill and petticoat', 'dress', { frill: 0.5, petticoat: 0.5 }], ['skirt, shallow frill', 'skirt', { frill: 0 + 0.01 }],
     ['skirt, petticoat', 'skirt', { petticoat: 1 }], ['straight short skirt, petticoat', 'skirt', { petticoat: 0.6, flare: 0, length: 0.3 }],
-    ['pleated skirt, deep frill', 'skirt', { frill: 1, pleats: 12 }], ['ruffled dress, frill and petticoat', 'dress', { ruffle: 1, frill: 0.4, petticoat: 0.4 }],
+    ['pleated skirt, deep frill', 'skirt', { frill: 1, pleats: 12, pleatShape: 'soft', waistband: 0 }], ['ruffled dress, frill and petticoat', 'dress', { ruffle: 1, frill: 0.4, petticoat: 0.4 }],
     ['apron, frill', 'apron', { frill: 0.5 }],
   ];
   for (const [name, id, values] of cases) {

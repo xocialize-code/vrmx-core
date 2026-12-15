@@ -109,7 +109,7 @@ test('the PNG holds the bake\'s pixels; the same look bakes to the same bytes', 
   assert.equal(`${b.width}x${b.height}`, '512x256');
   assert.equal(createHash('sha256').update(png).digest('hex').slice(0, 16), '14fa1a4065e92ed8');
   // a lathe is its own cloth: a skirt's plaid bakes as it did before bake 4
-  const sk = newRecipe('skirt');
+  const sk = newRecipe('skirt', { values: { pleatShape: 'soft', waistband: 0 } });
   sk.look.pattern = { type: 'plaid', scale: 1, image: null };
   const sb = bakePart(makeGarment(body(), sk).parts[0], sk.look);
   assert.equal(`${sb.width}x${sb.height}`, '1024x256');

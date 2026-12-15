@@ -217,7 +217,8 @@ export function needsBake(look) {
   // a lace edge is painted, and its holes cut out
   if (look.lace?.at?.length) return true;
   // a gathered part's folds are painted (partLook marks its look): toon shading alone leaves them flat
-  if (look.gathers) return true;
+  // knife pleats and a waistband are painted (partLooks marks the skirt part's look)
+  if (look.gathers || look.pleatPaint) return true;
   // a hood's inside is painted in the lining's colour (partLook marks its look)
   if (look.inside) return true;
   const c = look.colors || {};
@@ -325,6 +326,7 @@ export function partLooks(look, parts) {
     // glasses: the lenses are the painted place, in the trim colour, when they have lenses and whatever the trim's
     // width; frames alone have none
     if (own && p.name === 'glasses') own = { ...own, trimWidth: p.lens ? Math.max(own.trimWidth ?? 0, 0.001) : 0 };
+    if (own && p.pleatPaint) own = { ...own, pleatPaint: p.pleatPaint };
     if (!own || !p.edges) return own;
     if (own.lace?.at?.length) {
       const at = own.lace.at.filter((name) => p.edges[name]);
@@ -513,6 +515,11 @@ const CUFF_BUTTON = Object.freeze({ r: 0.0055, gap: 0.005, up: 0.5736, forward: 
 // The shade painted in a gathered part's folds: the colour it goes toward (the flat look's shade over its base,
 // ./item.js BAKED_SHADE), how far at a valley's deepest (`most`), and how much of that already at the seam
 const FOLD_SHADE = Object.freeze({ tint: Object.freeze([0.62, 0.6, 0.68]), most: 0.55, seam: 0.3 });
+// A knife pleat's paint: the face folding back shaded toward FOLD_SHADE's tint (`shade` at the hem, `top` of that where
+// the pleats start); each panel lighter toward the fold's edge (toward white, at most `ramp`); a light line along the
+// edge (`line`, `lineW` of the way round wide). A band's foot: a line `bandW` of the skirt's height, darker on light cloth and
+// lighter on dark
+const PLEAT_PAINT = Object.freeze({ shade: 0.55, top: 0.35, ramp: 0.16, line: 0.35, lineW: 0.003, bandW: 0.006, bandLine: 0.45 });
 
 // a stripe's width and the gap between two, in metres
 const STRIPE = { width: 0.004, gap: 0.004 };
@@ -1201,6 +1208,8 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
   // a gathered part's folds (./build.js hangStrip): how many across its UVs, which way they start, and where down
   // the part they deepen
   const folds = look?.gathers && part.folds ? part.folds : null;
+  // knife pleats and a band (./build.js sweepSkirt)
+  const pleatPaint = look?.pleatPaint || null;
   // a hood's inside (./build.js hoodOf): its UVs above the top of its rim, in the lining's colour
   const inside = look?.inside && part.inside && look.colors?.lining ? { to: part.inside.to, colour: hex(look.colors.lining) } : null;
   const col = [0, 0, 0], lc = [0, 0];
@@ -1419,6 +1428,21 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
         const q = clamp01(1 - off / 0.3), down = clamp01((w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1] - folds.from) / (folds.to - folds.from));
         const k = FOLD_SHADE.most * q * q * (3 - 2 * q) * (FOLD_SHADE.seam + (1 - FOLD_SHADE.seam) * down * down * (3 - 2 * down));
         col0 *= 1 + (FOLD_SHADE.tint[0] - 1) * k; col1 *= 1 + (FOLD_SHADE.tint[1] - 1) * k; col2 *= 1 + (FOLD_SHADE.tint[2] - 1) * k;
+      }
+      if (pleatPaint) {
+        const pu = w0 * uv[2 * a] + w1 * uv[2 * b] + w2 * uv[2 * c], pv = w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1], P = PLEAT_PAINT;
+        if (pleatPaint.count && pv > pleatPaint.from) {
+          const ph = ((pu * pleatPaint.count) % 1 + 1) % 1, down = clamp01((pv - pleatPaint.from) / (1 - pleatPaint.from)), deep = P.top + (1 - P.top) * down;
+          const k = ph >= pleatPaint.panel ? P.shade * deep : 0;
+          col0 *= 1 + (FOLD_SHADE.tint[0] - 1) * k; col1 *= 1 + (FOLD_SHADE.tint[1] - 1) * k; col2 *= 1 + (FOLD_SHADE.tint[2] - 1) * k;
+          const ramp = ph < pleatPaint.panel ? P.ramp * (ph / pleatPaint.panel) ** 2 * deep : 0;
+          const t = Math.max(ramp, Math.abs(ph - pleatPaint.panel) < P.lineW * pleatPaint.count ? P.line * deep : 0);
+          col0 += (1 - col0) * t; col1 += (1 - col1) * t; col2 += (1 - col2) * t;
+        }
+        if (pleatPaint.band && Math.abs(pv - pleatPaint.band) < P.bandW) {
+          if (0.3 * col0 + 0.59 * col1 + 0.11 * col2 > 0.35) { col0 *= 1 - P.bandLine; col1 *= 1 - P.bandLine; col2 *= 1 - P.bandLine; }
+          else { col0 += (1 - col0) * P.bandLine * 0.6; col1 += (1 - col1) * P.bandLine * 0.6; col2 += (1 - col2) * P.bandLine * 0.6; }
+        }
       }
       const o = (y * W + x) * 3;
       rgb[o] = Math.round(clamp01(col0) * 255); rgb[o + 1] = Math.round(clamp01(col1) * 255); rgb[o + 2] = Math.round(clamp01(col2) * 255);

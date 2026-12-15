@@ -1410,16 +1410,13 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, ba
   };
   const waves = whole ? nA / 4 : 44;
   const ys = Array.from({ length: nR }, (_, k) => lerp(topY, hemY, k / (nR - 1)));
-  // a waistband (a skirt's, all the way round): its top BAND_RINGS + 1 rings over its height, one ring BAND_LEDGE under
-  // its foot, back on the skirt's own ring, and the rest spread evenly to the hem. The pleats start at its foot
+  // a waistband (a skirt's, all the way round): the rings within its height of the top stand BAND_OUT out and carry no
+  // pleats, which start at its height
   const bandH = whole && band > 0 ? Math.min(lerp(0.02, 0.05, clamp01(band)), 0.35 * (topY - hemY)) : 0;
-  if (bandH) {
-    for (let k = 0; k <= BAND_RINGS; k++) ys[k] = topY - bandH * k / BAND_RINGS;
-    const foot = topY - bandH - BAND_LEDGE;
-    for (let k = BAND_RINGS + 1; k < nR; k++) ys[k] = lerp(foot, hemY, (k - BAND_RINGS - 1) / (nR - BAND_RINGS - 2));
-  }
-  const inBand = (k) => bandH > 0 && k <= BAND_RINGS;
-  const pleatTop = bandH ? topY - bandH - BAND_LEDGE : topY;
+  // (the rings keep their even spacing: a band of rings set closer, with a ledge a few millimetres tall under it,
+  // turned its triangles over where the skirt was pushed out over a T-shirt or a shirt)
+  const inBand = (k) => bandH > 0 && topY - ys[k] <= bandH + 1e-9;
+  const pleatTop = bandH ? topY - bandH : topY;
   // knife pleats: how deep a pleat is at the hem, from the values alone (the hem's size as foldsOf puts it), so that it
   // is the same on every body
   const knifeD = knife && pleats > 0 ? Math.min(KNIFE_MOST, KNIFE_SHARE * TAU * hemSizeOf(v.length, flare) / pleats) : 0;
@@ -1713,7 +1710,10 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, ba
   // a slit's faces are left out from its top down; the face above its top keeps the half that is not flat
   let tris = gridTris(nR, nA, false);
   if (cuts) tris = tris.filter((_, i) => { const q = i >> 1, k = Math.floor(q / nA), a = q % nA; return !cuts.includes(a) || k < cutTop - 1 || (k === cutTop - 1 && !(i & 1)); });
-  return { verts, tris, row: nA + 1, hemY, under, swing: chains };
+  // what the paint needs (./bake.js): knife pleats' count, where each folds back and where down they start; a band's
+  // height (both as shares of the skirt's height, which is its v)
+  const pleatPaint = knifeD > 0 || bandH > 0 ? { count: knifeD > 0 ? pleats : 0, panel: KNIFE_PANEL, from: (topY - pleatTop) / Math.max(1e-6, topY - hemY), band: bandH / Math.max(1e-6, topY - hemY) } : null;
+  return { verts, tris, row: nA + 1, hemY, under, swing: chains, ...(pleatPaint ? { pleatPaint } : {}) };
 }
 
 // the lower legs carry none of a ring that the chains carry this share of, or more
@@ -1724,10 +1724,10 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, ba
 export const HANG_NAMES = Object.freeze(['frill', 'petticoat']);
 const HANG_STEP = 0.01;
 // knife pleats and a waistband (pleatShape, waistband): a pleat stands out over this share of it and folds back over the
-// rest; its depth at the hem is this share of its width there, and no more than KNIFE_MOST. A band has this many
-// spans of rings, stands this far out from the skirt's ring, and ends this far above the next ring
+// rest; its depth at the hem is this share of its width there, and no more than KNIFE_MOST. A band stands this far
+// out from the skirt's ring
 const KNIFE_PANEL = 0.75, KNIFE_SHARE = 0.22, KNIFE_MOST = 0.018;
-const BAND_RINGS = 3, BAND_OUT = 0.003, BAND_LEDGE = 0.002;
+const BAND_OUT = 0.002;
 // a skirt's hem's distance from its axis as its values put it (foldsOf's): the same on every body
 const hemSizeOf = (length, flare) => 0.15 + Math.max(0, lerp(0.23, 0.85, length) - 0.06) * (0.05 + 0.95 * flare); // the rings of a sweep carried on under a hem are this far apart
 const HANG_TUCK = 0.002; // a hung strip starts this far above the hem, behind the cloth
@@ -2405,6 +2405,8 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     const slit = slitAt ? { at: slitAt, topY: lerp(lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length), (body.joints.leftUpperLeg?.[1] ?? L.crotchY) - 0.06, clamp01(v.slitSize ?? FIELDS.slitSize.default)) } : null;
     swept = { sw: sweepSkirt(body, v, L, { topY, length: v.length, flare: v.flare, pleats: v.pleats, knife: v.pleatShape === 'knife', band: fam === 'skirt' ? v.waistband ?? 0 : 0, ruffle: v.ruffle, hang: hangs.frill + hangs.petticoat, swing, name: fam, cut: cutOf(fam === 'dress' ? L0.waistY - 0.005 : waistTopY(v, L0)), slit }), flare: v.flare, arc: 1 };
     parts.push(swept.part = lathePart(body, swept.sw, 'skirt'));
+    // knife pleats and a band are painted (./bake.js): toon shading leaves the folds flat
+    if (swept.sw.pleatPaint) swept.part.pleatPaint = swept.sw.pleatPaint;
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it
     const flare = Math.max(0.5, under);
