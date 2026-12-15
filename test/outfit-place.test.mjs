@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newRecipe, outfitBody, makeGarment, buildOutfit, checkRecipe, outfitItem, outfitItems, placedItem, remadeOver, recipeOfItem,
-  addChange, placeList, applyPlace, PLACE_MOST,
+  addChange, placeList, applyPlace, isPlacedPair, PLACE_MOST,
 } from '../src/outfit/index.js';
 import { parseGlb } from '../src/index.js';
 import { createBundle } from '../src/vrmxa.js';
@@ -222,4 +222,15 @@ test('no point of cloth goes further than the change takes it', () => {
     a.parts.forEach((p, k) => { for (let i = 0; i < p.count * 3; i += 3) w = Math.max(w, Math.hypot(...[0, 1, 2].map((c) => p.position[i + c] - b.parts[k].position[i + c]))); });
     assert.ok(w > 0.001 && w < 0.0035, `${id}: 2 mm up moved a point ${(w * 1000).toFixed(1)} mm`);
   }
+});
+
+test('bands on both arms or both legs are a pair; a belt and a band on one side are one thing', () => {
+  const yes = [['wristbands'], ['armcovers'], ['garter', { side: 'both' }], ['socks'], ['shoes'], ['gloves']], no = [['belt'], ['garter'], ['armcovers', { side: 'left' }], ['choker'], ['skirt'], ['leggings']];
+  for (const [id, v] of yes) assert.equal(isPlacedPair(placed(id, null, v)), true, id);
+  for (const [id, v] of no) assert.equal(isPlacedPair(placed(id, null, v)), false, id);
+  // each half's middle: turned, each arm's covers turn about their own arm, not the body's middle; moved out, both go out
+  const middles = (g) => [1, -1].map((s) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const p of g.parts) for (let i = 0; i < p.count * 3; i += 3) if (p.position[i] * s > 0) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], p.position[i + a]); hi[a] = Math.max(hi[a], p.position[i + a]); } return lo.map((x, a) => (x + hi[a]) / 2); });
+  const a = middles(makeGarment(body(), placed('armcovers'))), t = middles(makeGarment(body(), placed('armcovers', [{ turn: [0, 5, 0] }]))), m = middles(makeGarment(body(), placed('armcovers', [{ move: [0.01, 0, 0] }])));
+  for (const h of [0, 1]) assert.ok(Math.abs(t[h][2] - a[h][2]) < 0.012, `turned 5 degrees, a half's middle goes ${((t[h][2] - a[h][2]) * 1000).toFixed(1)} mm`);
+  assert.ok((m[0][0] - a[0][0]) * (m[1][0] - a[1][0]) < 0, 'moved along x, the two go apart or together');
 });

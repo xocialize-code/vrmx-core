@@ -7,9 +7,9 @@
 //
 // The list is ordered: each change acts on the garment as the change before left it, on the body it is built on (a
 // move in metres; a turn and a size about the middle of its box; a lattice's points spread over its box). A pair (the
-// socks, footwear and gloves families) is changed half by half, each half about its own middle and the right half
-// mirrored, so moving the left shoe out moves the right one out too. Which garments are pairs is the family's, never
-// read from weights, so it is the same on every body.
+// socks, footwear and gloves families, and a band on both arms or both legs) is changed half by half, each half about
+// its own middle and the right half mirrored, so moving the left shoe out moves the right one out too. Which garments
+// are pairs is the family's and style's (isPlacedPair), never read from weights, so it is the same on every body.
 //
 // The arithmetic is + − × ÷ and square roots only (the turn's sines by ../measure/meshIndex.js sinCosDeg, the
 // lattice's powers by repeated products, lengths by ../math.js hypot), so the bytes built are the same in every
@@ -23,6 +23,10 @@ import { nearest, makeSurface, rayTriangle, weldGroups, groupNeighbours, boundar
 export const PLACE_MOST = 32;
 /** The families changed half by half by default (W48a). */
 export const PAIR_FAMILIES = Object.freeze(['socks', 'footwear', 'gloves']);
+/** The styles of other families that are: bands on the arms or the legs (wristbands, arm covers, garters), not the waist's. */
+export const PAIR_STYLES = Object.freeze(['wrap/arm', 'wrap/leg']);
+/** Whether a recipe's garment is changed half by half by default. One worn on one side only is changed as one thing. */
+export const isPlacedPair = (r) => (PAIR_FAMILIES.includes(r?.family) || PAIR_STYLES.includes(`${r?.family}/${r?.style}`)) && (r?.values?.side ?? 'both') === 'both';
 /** Rigid pieces, pinned to one bone (./families.js): a change moves them whole, and the skin bends them as little as it can. */
 const RIGID_FAMILIES = Object.freeze(['headwear', 'eyewear', 'tail']);
 /** The limits a change is kept to: a move ±0.5 m, a size 0.5 to 2, a lattice offset ±0.2 m, a grid 2 to 6 points a side. */
@@ -389,9 +393,8 @@ function carryWeights(parts, was, skin, body) {
  * parts: [{ position, normal?, count }]; bones: [{ at }]; skin: a surface of the body (../fit/geom.js makeSurface).
  * → { changes, travel (metres, the most any point moved) }
  */
-export function applyPlace(list, parts, { family, leftSign = 1, bones = [], skin = null, body = null } = {}) {
+export function applyPlace(list, parts, { family, pair = PAIR_FAMILIES.includes(family), leftSign = 1, bones = [], skin = null, body = null } = {}) {
   if (!list.length || !parts.length) return { changes: 0, travel: 0 };
-  const pair = PAIR_FAMILIES.includes(family);
   const lists = parts.map((p) => p.position);
   const was = parts.map((p) => p.position.slice());
   for (const c of list) {

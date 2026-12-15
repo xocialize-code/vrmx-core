@@ -24,7 +24,7 @@ import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
-import { placeList, applyPlace, coveredPlaced } from './place.js';
+import { placeList, applyPlace, coveredPlaced, isPlacedPair } from './place.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -2513,7 +2513,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   if (placing.length) {
     const chainBones = [swept?.sw.swing, robed?.swing, tailed].flatMap((ch) => ch?.bones || []);
     const placed = [...parts, ...made.map((b) => b.part), ...(hood ? [hood.part] : [])];
-    applyPlace(placing, placed, { family: fam, leftSign: (body.joints.leftUpperLeg?.[0] ?? 1) < 0 ? -1 : 1, bones: chainBones, skin: skinSurface(body), body });
+    applyPlace(placing, placed, { family: fam, pair: isPlacedPair({ family: fam, style: st, values: recipe.values }), leftSign: (body.joints.leftUpperLeg?.[0] ?? 1) < 0 ? -1 : 1, bones: chainBones, skin: skinSurface(body), body });
     if (hood?.was) hood.was = shell.position.slice();
   }
   // a band round the neck, a limb or the waist is pushed out square to what it goes round, so its edges stay where
