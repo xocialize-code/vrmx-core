@@ -31,6 +31,7 @@ import { underOf, wornOver, buildOutfit } from './layers.js';
 import { rigRest } from './swing.js';
 import { needsBake, partLooks, liningLook, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
 import { PICTURE_ID, pictureId, readPicture } from './picture.js';
+import { addChange } from './place.js';
 
 export { underOf };
 
@@ -449,6 +450,50 @@ export async function outfitItems(vrm, recipes, opts = {}) {
     out.push(await outfitItem(spec, recipes[i], { ...opts, ...(opts.types?.[i] || {}), name: undefined, body, under: unders[i], over: over[i].map((j) => recipes[j]), built: built[i] }));
   }
   return out;
+}
+
+// an outfit item made again from a recipe document, keeping what the item is: its id (as its next revision), name,
+// type and slot, licence, thumbnail and pictures, and what it was built over
+async function remake(spec, item, doc, recipe, over, opts) {
+  const m = item.manifest;
+  return outfitItem(spec, recipe, {
+    meta: m.meta, name: m.name, type: m.type, ...(m.slot && m.slot !== itemTypeOf(recipe.family, recipe.style, buildValues(recipe)).slot ? { slot: m.slot } : {}),
+    over, under: doc.build?.under ?? 0, body: opts.body, id: m.id, revision: (m.revision ?? 1) + 1, created: m.created,
+    ...(m.thumbnail && item.entries.get(m.thumbnail) ? { thumbnail: item.entries.get(m.thumbnail) } : {}),
+    pictures: await picturesOfItem(item),
+  });
+}
+
+/**
+ * An outfit item placed on Spec (VRMX-W W48d): the change is added to its recipe's placement (./place.js addChange:
+ * a plain move after a plain move folds into it) and the item made again, as its next revision, so it is still built
+ * again for every body. `clear` takes its placement away instead. → { bytes, item, built, recipe (the new one),
+ * was (the recipe before) } | null when the item has no recipe (an imported item: change its model instead)
+ */
+export async function placedItem(vrm, input, change, { eachSide = undefined, clear = false, body = null } = {}) {
+  const item = input instanceof Uint8Array ? await readItem(input) : input;
+  const doc = await recipeOfItem(item);
+  if (!doc?.recipe) return null;
+  const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
+  const was = doc.recipe, recipe = clone(was);
+  const list = clear ? [] : addChange(was.place, eachSide === undefined ? change : { ...change, eachSide });
+  if (list.length) recipe.place = list; else delete recipe.place;
+  const made = await remake(spec, item, doc, recipe, doc.build?.over || [], { body: body || outfitBody(spec) });
+  return { ...made, recipe, was };
+}
+
+/**
+ * An outfit item made again over a garment that changed (a placed one, VRMX-W W48d): where the recipes it was built
+ * over hold `was`, they hold `now` instead. → { bytes, item, built } | null when it was not built over `was`
+ */
+export async function remadeOver(vrm, input, was, now, { body = null } = {}) {
+  const item = input instanceof Uint8Array ? await readItem(input) : input;
+  const doc = await recipeOfItem(item);
+  const over = doc?.build?.over || [];
+  const key = JSON.stringify(was);
+  if (!over.some((r) => JSON.stringify(r) === key)) return null;
+  const spec = vrm instanceof Uint8Array ? parseGlb(vrm) : vrm;
+  return remake(spec, item, doc, doc.recipe, over.map((r) => (JSON.stringify(r) === key ? now : r)), { body: body || outfitBody(spec) });
 }
 
 /** The recipe an outfit item was made from, or null when it has none. → recipeDocument's shape */

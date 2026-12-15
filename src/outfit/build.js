@@ -24,6 +24,7 @@ import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
+import { placeList, applyPlace } from './place.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -2504,6 +2505,17 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
       shell.edges[band.edge].fill(1);
     }
   }
+  // the placement kept in the recipe (./place.js; VRMX-W W48, FITTING.md §5.8): after the garment is cut and grown
+  // and before its own clearing, so it is cleared over what is under it as placed, and what is built over it clears
+  // it as placed. Its bands, its hood and its own bones go with it; what hangs from its hem is hung after, on the hem
+  // where it then is. A tie or a bow placed is cleared over the cloth it lies on, as nothing else laid is
+  const placing = placeList(recipe);
+  if (placing.length) {
+    const chainBones = [swept?.sw.swing, robed?.swing, tailed].flatMap((ch) => ch?.bones || []);
+    const placed = [...parts, ...made.map((b) => b.part), ...(hood ? [hood.part] : [])];
+    applyPlace(placing, placed, { family: fam, leftSign: (body.joints.leftUpperLeg?.[0] ?? 1) < 0 ? -1 : 1, bones: chainBones, skin: skinSurface(body) });
+    if (hood?.was) hood.was = shell.position.slice();
+  }
   // a band round the neck, a limb or the waist is pushed out square to what it goes round, so its edges stay where
   // they were cut: along its own normals a belt's lower edge over a loose shirt went up and down by 28 mm round the waist
   const ring = isRing(fam, st);
@@ -2532,7 +2544,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const edges = overTops ? inner.map((g) => g?.family === 'top') : RULE9.includes(fam) && (fam === 'footwear' || socksOverLegs || legsOverSocks || inner.some((g) => g?.family === 'footwear')) ? inner.map((g) => RULE9.includes(g?.family)) : null;
   // footwear over socks or a leg garment: both take their outward normals from the way they were grown (./clear.js byGrowth)
   const grown = fam === 'footwear' ? inner.map((g) => g?.family === 'socks' || g?.family === 'legs') : null;
-  const cleared = inner.length && !laid && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
+  const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown }) : { moved: 0, most: 0 };
   if (soleWas) {
     let low = Infinity;
     for (const w of soleWas) for (let i = 1; i < w.length; i += 3) low = Math.min(low, w[i]);

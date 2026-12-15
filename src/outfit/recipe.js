@@ -6,6 +6,7 @@ import { Validator } from '@cfworker/json-schema';
 import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, fieldsOf } from './families.js';
 import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
+import { PLACE_MOST, PLACE_LIMITS } from './place.js';
 
 export const RECIPE_VERSION = 1;
 
@@ -160,6 +161,8 @@ const evidenceSchema = {
   },
 };
 
+const vec3 = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } };
+
 /** The recipe's JSON Schema (2020-12): one branch for each family and style, holding exactly that style's values. */
 export const RECIPE_SCHEMA = Object.freeze({
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -177,6 +180,16 @@ export const RECIPE_SCHEMA = Object.freeze({
     values: { type: 'object' },
     look: lookSchema,
     evidence: evidenceSchema,
+    // where the garment was placed on Spec (./place.js, VRMX-W W48a): an ordered list of changes
+    place: {
+      type: 'array', maxItems: PLACE_MOST,
+      items: {
+        oneOf: [
+          { type: 'object', additionalProperties: false, minProperties: 1, properties: { move: vec3, turn: vec3, size: { type: 'number', minimum: PLACE_LIMITS.sizeMin, maximum: PLACE_LIMITS.sizeMax }, eachSide: { type: 'boolean' } } },
+          { type: 'object', additionalProperties: false, required: ['shape'], properties: { shape: { type: 'object', additionalProperties: false, required: ['grid', 'offsets'], properties: { grid: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'integer', minimum: PLACE_LIMITS.gridMin, maximum: PLACE_LIMITS.gridMax } }, offsets: { type: 'array', items: { type: 'number', minimum: -PLACE_LIMITS.offset, maximum: PLACE_LIMITS.offset } } } }, eachSide: { type: 'boolean' } } },
+        ],
+      },
+    },
   },
   additionalProperties: false,
   anyOf: FAMILY_NAMES.flatMap((family) => Object.entries(FAMILIES[family].styles).map(([style, s]) => ({
@@ -224,6 +237,12 @@ export function checkRecipe(recipe, { where = '' } = {}) {
     const leaf = res.errors.filter((e) => !['anyOf', 'allOf', 'properties', 'items', '$ref', 'additionalProperties', 'false'].includes(e.keyword));
     for (const e of (leaf.length ? leaf : res.errors).slice(0, 8)) add('outfit.schema', e.instanceLocation.replace(/^#/, ''), e.error);
   }
+  // a lattice's offsets are three for each of its points, and a move stays within half a metre (./place.js)
+  (Array.isArray(recipe.place) ? recipe.place : []).forEach((c, k) => {
+    const g = c?.shape?.grid;
+    if (Array.isArray(g) && g.length === 3 && Array.isArray(c.shape.offsets) && c.shape.offsets.length !== g[0] * g[1] * g[2] * 3) add('outfit.place', `/place/${k}/shape/offsets`, `a ${g.join('×')} lattice has ${g[0] * g[1] * g[2] * 3} offsets`);
+    if (Array.isArray(c?.move) && c.move.some((v) => Math.abs(v) > PLACE_LIMITS.move)) add('outfit.place', `/place/${k}/move`, `a move is at most ${PLACE_LIMITS.move} m each way`);
+  });
   // a picture pattern names its picture (./picture.js): without one there is nothing to paint
   const pat = recipe.look?.pattern;
   if (pat?.type === 'image' && !(typeof pat.image === 'string' && pat.image)) add('outfit.picture', '/look/pattern/image', 'a picture pattern names its picture');
