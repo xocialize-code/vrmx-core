@@ -215,3 +215,11 @@ test('a small change does not stretch a garment into spikes', () => {
     assert.ok(n <= 2, `${id}: ${n} edges stretched over 3 times`);
   }
 });
+
+test('no point of cloth goes further than the change takes it', () => {
+  for (const id of ['gloves', 'socks', 'shoes', 'leggings']) {
+    const a = makeGarment(body(), placed(id)), b = makeGarment(body(), placed(id, [{ move: [0, 0.002, 0] }])); let w = 0;
+    a.parts.forEach((p, k) => { for (let i = 0; i < p.count * 3; i += 3) w = Math.max(w, Math.hypot(...[0, 1, 2].map((c) => p.position[i + c] - b.parts[k].position[i + c]))); });
+    assert.ok(w > 0.001 && w < 0.0035, `${id}: 2 mm up moved a point ${(w * 1000).toFixed(1)} mm`);
+  }
+});

@@ -251,8 +251,8 @@ function keepRigid(skin, parts, was) {
 
 /**
  * Takes cloth to its place over the body: in steps of at most STEP from where it was to where the change puts it, put
- * back off the skin at each where it has come nearer than it was (or than FLOOR), and each correction shared with the
- * points beside it. So cloth slides on the skin and stretches over it, and cannot come out of the far side of a limb:
+ * back off the skin at each where it has come nearer than it was (or than FLOOR), each correction shared with the points
+ * beside it, and no point further from where it started than the change takes it. So cloth slides on the skin and stretches over it, and cannot come out of the far side of a limb:
  * sent straight to its place and then to the nearest skin, a raised sleeve's underside went through the arm, and single
  * points went round the fingers and drew spikes. Points at one place move together, so no seam opens.
  */
@@ -290,6 +290,16 @@ function layCloth(skin, parts, was) {
       if (need > 1e-7) { touched = true; clear[g] = 0; for (let a = 0; a < 3; a++) C[g * 3 + a] += h.n[a] * need; }
     }
   };
+  // where a point started is always clear of the skin, so going no further than the change goes is always open to it
+  const hold = (s) => {
+    for (let g = 0; g < count; g++) {
+      const o = g * 3; if (!(C[o] || C[o + 1] || C[o + 2])) continue;
+      const x = V[o] * s + C[o], y = V[o + 1] * s + C[o + 1], z = V[o + 2] * s + C[o + 2], l = hypot(x, y, z), most = far[g] * s;
+      if (l <= most) continue;
+      const f = most / l; clear[g] -= l - most;
+      C[o] = x * f - V[o] * s; C[o + 1] = y * f - V[o + 1] * s; C[o + 2] = z * f - V[o + 2] * s;
+    }
+  };
   for (let k = 1; k <= steps; k++) {
     const s = k / steps;
     for (let g = 0; g < count; g++) clear[g] -= far[g] / steps;
@@ -305,6 +315,7 @@ function layCloth(skin, parts, was) {
       for (let g = 0; g < count; g++) { clear[g] -= hypot(D[g * 3] - C[g * 3], D[g * 3 + 1] - C[g * 3 + 1], D[g * 3 + 2] - C[g * 3 + 2]); for (let a = 0; a < 3; a++) C[g * 3 + a] = D[g * 3 + a]; }
     }
     putOff(s);
+    hold(s);
   }
   if (!touched) return;
   // and the cloth between the points: a triangle's middle in the skin takes its corners out with it
@@ -323,6 +334,7 @@ function layCloth(skin, parts, was) {
     for (let g = 0; g < count; g++) if (push[g] > 0) { moved = true; clear[g] = 0; for (let a = 0; a < 3; a++) C[g * 3 + a] += way[g * 3 + a] * push[g]; }
     if (!moved) break;
   }
+  hold(1);
   parts.forEach((p, k) => { for (let i = 0; i < p.count; i++) { const g = group[i + start[k]]; if (C[g * 3] || C[g * 3 + 1] || C[g * 3 + 2]) for (let a = 0; a < 3; a++) p.position[i * 3 + a] = at(g, a); } });
 }
 
