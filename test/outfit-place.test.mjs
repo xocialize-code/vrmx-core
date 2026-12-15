@@ -152,3 +152,25 @@ test('a garment built over a placed one is made again over it as placed', async 
   assert.equal(again.item.manifest.revision, (boots.item.manifest.revision ?? 1) + 1);
   assert.deepEqual((await recipeOfItem(again.bytes)).build.over[0].place, p.recipe.place);
 });
+
+test('rigid pieces are moved whole: glasses, ears and a hat moved 1 cm are not bent by the skin', () => {
+  for (const id of ['glasses', 'beanie', 'catears']) {
+    const a = allPos(makeGarment(body(), placed(id))), b = allPos(makeGarment(body(), placed(id, [{ move: [0, 0.01, 0] }])));
+    let most = 0;
+    for (let i = 0; i < a.length; i += 3) most = Math.max(most, Math.hypot(b[i] - a[i], b[i + 1] - a[i + 1] - 0.01, b[i + 2] - a[i + 2]));
+    assert.ok(most < 0.001, `${id}: a point is ${(most * 1000).toFixed(1)} mm from where the move puts it`);
+  }
+});
+
+test('a placed garment stays off the skin, between its points too', () => {
+  const skin = makeSurface(body().pos, body().index, { cell: 0.02 });
+  for (const [id, change] of [['dress', { size: 0.92 }], ['tshirt', { move: [0, 0.03, 0] }]]) {
+    const s = makeGarment(body(), placed(id, [change])).parts.find((p) => p.name === 'shell'), P = s.position;
+    let inside = 0;
+    for (let t = 0; t < s.index.length; t += 3) {
+      const m = [0, 1, 2].map((a) => (P[s.index[t] * 3 + a] + P[s.index[t + 1] * 3 + a] + P[s.index[t + 2] * 3 + a]) / 3), h = nearest(skin, m, 0.08);
+      if (h && (m[0] - h.q[0]) * h.n[0] + (m[1] - h.q[1]) * h.n[1] + (m[2] - h.q[2]) * h.n[2] < -0.0005) inside++;
+    }
+    assert.equal(inside, 0, `${id}: ${inside} triangles' middles in the body`);
+  }
+});

@@ -24,7 +24,7 @@ import { clearInner, layerGap } from './clear.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
-import { placeList, applyPlace } from './place.js';
+import { placeList, applyPlace, coveredPlaced } from './place.js';
 
 /**
  * The builders' version, written with a recipe into an item: a rebuild by another version may differ, so an item is
@@ -2659,5 +2659,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // skin's are these bones, in order
   const chains = swept?.sw.swing || robed?.swing || tailed || null;
   const rig = chains ? { bones: chains.bones, springs: chains.springs, colliders: chains.colliders } : null;
+  // a placed garment no longer hides skin its cloth has left (W48)
+  if (placing.length && covered) covered = coveredPlaced(covered, body, parts);
   return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig, family: fam };
 }
