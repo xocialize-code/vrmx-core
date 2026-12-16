@@ -120,22 +120,25 @@ export function seatInPalm(prims, spec, side) {
  *   prims  the item's triangles as they are placed on Spec in its rest pose: [{ pos, idx }]
  *   spec   wearSpec's
  *   side   'left' | 'right'
+ *   around the triangles the hand closes on, where they are known (a made thing's handle): else all of them. An open
+ *          hand's thumb lies where a guard is, and the closed one's doesn't: closed on the handle alone, then looked
+ *          at against the whole
  * → { fingers: { bone: [x, y, z, w] }, bends: { Index: [degrees, …], … } (the thumb's first, how far it drops), touch: { Index: [true, …], … }, notes }
  */
-export function gripOn(prims, spec, side) {
+export function gripOn(prims, spec, side, around = null) {
   const { points } = handSkin(spec, side), left = side === 'left';
   const name = (f, k) => `${side}${f}${(BONES[f] || BONES.Index)[k]}`;
-  const held = heldSurface(prims), { verts } = held;
+  const held = heldSurface(around || prims), whole = around ? heldSurface(prims) : held;
   // is a point inside it: across what is held, every way out leaves through its surface from behind
-  const within = (p) => ACROSS.every((d) => {
-    const h = rayTriangle(held, p, d, 0.2);
+  const within = (p, of = held) => ACROSS.every((d) => {
+    const h = rayTriangle(of, p, d, 0.2);
     if (!h) return false;
-    const [a, b, c] = [0, 1, 2].map((k) => { const v = held.tris[h.tri * 3 + k] * 3; return [verts[v], verts[v + 1], verts[v + 2]]; });
+    const [a, b, c] = [0, 1, 2].map((k) => { const v = of.tris[h.tri * 3 + k] * 3; return [of.verts[v], of.verts[v + 1], of.verts[v + 2]]; });
     const u = b.map((x, i) => x - a[i]), v = c.map((x, i) => x - a[i]);
     return (u[1] * v[2] - u[2] * v[1]) * d[0] + (u[2] * v[0] - u[0] * v[2]) * d[1] > 0;
   });
   let inside = 0;
-  for (const { p, lead } of points) if (lead === `${side}Hand` && within(p)) inside++;
+  for (const { p, lead } of points) if (lead === `${side}Hand` && within(p, whole)) inside++;
   const fingers = {}, bends = {}, touch = {}, notes = [];
   for (const f of [...FINGERS, 'Thumb']) {
     const bones = [0, 1, 2].map((k) => name(f, k)), at = bones.map((b) => spec.at(b));
@@ -191,14 +194,14 @@ export function gripOn(prims, spec, side) {
       let best = { aside: ASIDE, down: 0 };
       for (aside = 0; aside <= ASIDE && best.down < most[0]; aside += 5) {
         let down = 0, now = posed([0, 0, 0]);
-        if (now.some(within)) continue; // it lies where the thumb is, so the thumb moves further aside
+        if (now.some((p) => within(p))) continue; // it lies where the thumb is, so the thumb moves further aside
         for (; down < most[0]; down += 2) { const then = posed([down + 2, 0, 0]); if (meets(now, then) < 3) break; now = then; }
         if (down > best.down) best = { aside, down };
       }
       aside = best.aside;
       deg = close([best.down, 0, 0], [true, false, false]);
     }
-    for (const p of posed(deg)) if (within(p)) inside++;
+    for (const p of posed(deg)) if (within(p, whole)) inside++;
     bends[f] = deg.map((d) => Math.round(d));
     touch[f] = met;
     turns(deg).forEach((q, k) => { fingers[bones[k]] = q.map((v) => Math.round(v * 1e5) / 1e5 || 0); });
