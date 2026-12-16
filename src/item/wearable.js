@@ -10,6 +10,7 @@
 //   item writer (extractItemModel), so the model is laid out as every other item. The Movement step adds no new
 //   spring chains: a model that has springs keeps them, with their settings editable.
 
+import { openShoes } from './open.js';
 import { parseGlb, bufferViewBytes } from '../glb.js';
 import { concat, clone } from '../bytes.js';
 import { invert, parents, worldMatrix, transformPoint, IDENTITY, hypot } from '../math.js';
@@ -113,10 +114,11 @@ export function bindToSpec(glb, spec, opts = {}) {
       p.nor.set(v.map((x) => x / l), i);
     }
   }
-  if (type === 'shoes') setFeet(prims, place, box.centre);
+  const sides = type === 'shoes' ? setFeet(prims, place, box.centre) : null;
   let lowest = Infinity; // where its lowest point stands on Spec, whose floor is y = 0 (a shoe's lift)
   for (const p of prims) for (let i = 1; i < p.pos.length; i += 3) lowest = Math.min(lowest, p.pos[i]);
   if (place.feet?.sole !== undefined) lowest = box.centre[1] + place.move[1] + place.feet.sole; // loose bits under a sole don't raise it
+  if (sides && place.feet.open) openShoes(prims, sides, s, { room: place.feet.open, floor: lowest });
   // Spec with the model added, so the one item writer cuts the item exactly as it cuts any other
   const json = clone(s.json);
   const parts = [];
@@ -172,8 +174,11 @@ export function bindToSpec(glb, spec, opts = {}) {
     if (kind === 'worn') {
       const n = p.pos.length / 3;
       const J = new Uint16Array(n * 4), W = new Float32Array(n * 4);
+      const known = new Map(); // a seam's vertices stand in one place, and take one weight
       for (let i = 0; i < n; i++) {
-        const w = weightsAt(body, g, cell, [p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]], settings);
+        const at = [p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]], key = at.join();
+        if (!known.has(key)) known.set(key, weightsAt(body, g, cell, at, settings));
+        const w = known.get(key);
         w.forEach(([b, x], k) => { J[i * 4 + k] = bi(b); W[i * 4 + k] = x; share.set(b, (share.get(b) || 0) + x); });
       }
       attributes.JOINTS_0 = acc(J, 5123, 'VEC4');

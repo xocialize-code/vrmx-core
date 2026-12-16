@@ -470,7 +470,8 @@ function placeInHand(S, L, side, length) {
 
 // ---- shoes ----------------------------------------------------------------------------------------------
 
-const FOOT = 0.12; // metres: what of the leg a shoe is sized by; a tall boot's shaft is opened, not its whole made larger
+const FOOT = 0.07; // metres: what of the foot a shoe is sized by, under the ankle; over it the leg leans, and the shoe is bent to it (./open.js)
+const OPEN = 0.003; // metres: the room a shoe is opened with, between the skin and its outside
 const SOLE = 0.006; // metres: the least of a sole under the foot
 
 /** Where a pair comes apart: the cut across X (quarters k) that the least surface crosses. → { at, share } of the area */
@@ -587,7 +588,7 @@ function placeShoes(prims, centre, S0, L) {
   }
   const shows = out(best), { size, wide } = best;
   if (wide > 1) notes.push(`made ${Math.round((wide - 1) * 100)} % wider, for Spec's foot`);
-  if (shows > 0.02) notes.push(`${Math.round(shows * 100)} % of the foot and leg inside comes through: it is narrower than Spec's there and has to be opened`);
+  if (shows > 0.02) notes.push(`${Math.round(shows * 100)} % of the foot and leg inside came through; it is opened over them`);
   return { notes, k4, size, at, wide, sole: bits ? -best.under : null, put: { left: put(best, 'left'), right: put(best, 'right') } };
 }
 
@@ -597,31 +598,34 @@ const round5 = (v) => Math.round(v * 1e5) / 1e5 || 0;
 
 /**
  * A place cleaned, with a pair of shoes' own part of it kept:
- * feet { cut, wide, sole, left: [x, y, z], right: [x, y, z] }: where the pair comes apart (the model's own units, from its
- * centre), how much wider each shoe is made, the sole's height from the placed centre where bits hang under it (metres), and each shoe's shift (metres).
+ * feet { cut, wide, open, sole, left: [x, y, z], right: [x, y, z] }: where the pair comes apart (the model's own units, from its
+ * centre), how much wider each shoe is made, the room it is opened
+ * over the foot and leg with (metres; ./open.js), the sole's height from the placed centre where bits hang under it (metres), and each shoe's shift (metres).
  */
 export function cleanWearPlace(place) {
   const out = cleanPlace(place, WIDE), f = place?.feet;
   const ok = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && Math.abs(x) <= WIDE.move);
-  if (f && Number.isFinite(f.cut) && ok(f.left) && ok(f.right)) out.feet = { cut: f.cut, ...(f.wide >= 0.5 && f.wide <= 2 && f.wide !== 1 ? { wide: f.wide } : {}), ...(Number.isFinite(f.sole) ? { sole: round5(f.sole) } : {}), left: f.left.map(round5), right: f.right.map(round5) };
+  if (f && Number.isFinite(f.cut) && ok(f.left) && ok(f.right)) out.feet = { cut: f.cut, ...(f.wide >= 0.5 && f.wide <= 2 && f.wide !== 1 ? { wide: f.wide } : {}), ...(f.open > 0 && f.open <= 0.02 ? { open: f.open } : {}), ...(Number.isFinite(f.sole) ? { sole: round5(f.sole) } : {}), left: f.left.map(round5), right: f.right.map(round5) };
   return out;
 }
 
 /**
  * A placed pair of shoes put on its feet: each shoe made wider and moved by its own part of the place, and what joined the two left out
- * (a model of a pair can touch). Changes prims (their vertices already placed).
+ * (a model of a pair can touch). Changes prims (their vertices already placed). → each prim's vertices' shoes (1 left,
+ * -1 right), or null when the place has no pair
  */
 export function setFeet(prims, place, centre) {
-  if (!place.feet) return;
+  if (!place.feet) return null;
   const { cut, wide = 1, left, right } = place.feet, mid = centre[0] + place.move[0], x0 = mid + cut * place.size;
-  for (const p of prims) {
-    const onLeft = (v) => p.pos[v * 3] > x0;
+  return prims.map((p) => {
+    const sides = Int8Array.from({ length: p.pos.length / 3 }, (_, v) => (p.pos[v * 3] > x0 ? 1 : -1)), onLeft = (v) => sides[v] > 0;
     const idx = [];
     for (let t = 0; t + 2 < p.idx.length; t += 3) { const n = onLeft(p.idx[t]) + onLeft(p.idx[t + 1]) + onLeft(p.idx[t + 2]); if (n === 0 || n === 3) idx.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]); }
     p.idx = Uint32Array.from(idx);
-    for (let i = 0; i < p.pos.length; i += 3) { const d = p.pos[i] > x0 ? left : right; p.pos[i] = mid + (p.pos[i] - mid) * wide; for (let c = 0; c < 3; c++) p.pos[i + c] += d[c]; }
+    for (let i = 0; i < p.pos.length; i += 3) { const d = onLeft(i / 3) ? left : right; p.pos[i] = mid + (p.pos[i] - mid) * wide; for (let c = 0; c < 3; c++) p.pos[i + c] += d[c]; }
     if (p.nor && wide !== 1) for (let i = 0; i < p.nor.length; i += 3) { const x = p.nor[i] / wide, l = hypot(x, p.nor[i + 1], p.nor[i + 2]) || 1; p.nor[i] = x / l; p.nor[i + 1] /= l; p.nor[i + 2] /= l; }
-  }
+    return sides;
+  });
 }
 
 /**
@@ -658,7 +662,7 @@ export function autoPlace(glb, type, spec, opts = {}) {
         const turn = [0, ((((r.k4 % 4) + 4) % 4) * 90 + 180) % 360 - 180, 0], mean = r.put.left.map((v, a) => (v + r.put.right[a]) / 2);
         const place = { move: mean.map((v, a) => v - c[a]), turn, size: r.size };
         const clean = cleanPlace(place, WIDE), own = (v) => v.map((x, a) => round5(x - c[a] - clean.move[a]));
-        return { ...clean, feet: { cut: r.at, ...(r.wide > 1 ? { wide: r.wide } : {}), ...(r.sole !== null ? { sole: round5(r.sole - c[1] - clean.move[1]) } : {}), left: own(r.put.left), right: own(r.put.right) }, notes: r.notes };
+        return { ...clean, feet: { cut: r.at, ...(r.wide > 1 ? { wide: r.wide } : {}), open: OPEN, ...(r.sole !== null ? { sole: round5(r.sole - c[1] - clean.move[1]) } : {}), left: own(r.put.left), right: own(r.put.right) }, notes: r.notes };
       }
       // one shoe or a pair that won't come apart: by the box, as a whole
       const s = Math.min((L.ankle * 3) / Math.max(box.size[1], 1e-6), L.feetWidth / Math.max(box.size[0], 1e-6));

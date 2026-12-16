@@ -115,8 +115,8 @@ test('place, shoes narrower than the foot are made wider, and the item keeps by 
   assert.ok(p.feet.wide > 1 && p.feet.wide <= 1.241, `${p.feet.wide}`);
   assert.ok(p.notes.some((n) => n.includes('wider')));
   assert.equal(cleanWearPlace(p).feet.wide, p.feet.wide);
-  const { wide, ...feet } = p.feet, left = (place) => { const b = placed(glb, s, 'shoes', place); let lo = Infinity, hi = -Infinity; for (const q of b.prims) for (let i = 0; i < q.pos.length; i += 3) if (q.pos[i] > 0) { lo = Math.min(lo, q.pos[i]); hi = Math.max(hi, q.pos[i]); } return { w: hi - lo, b }; };
-  const a = left(p), b = left({ ...p, feet });
+  const { wide, open, ...feet } = p.feet, left = (place) => { const b = placed(glb, s, 'shoes', place); let lo = Infinity, hi = -Infinity; for (const q of b.prims) for (let i = 0; i < q.pos.length; i += 3) if (q.pos[i] > 0) { lo = Math.min(lo, q.pos[i]); hi = Math.max(hi, q.pos[i]); } return { w: hi - lo, b }; };
+  const a = left({ ...p, feet: { ...feet, wide } }), b = left({ ...p, feet });
   near(a.w / b.w, wide, 0.001, 'each shoe is that much wider');
   near(a.b.size[2], b.b.size[2], 1e-5, 'and no longer');
   for (const q of a.b.prims) { assert.ok(q.nor, 'has normals'); for (let i = 0; i < q.nor.length; i += 3) near(Math.hypot(q.nor[i], q.nor[i + 1], q.nor[i + 2]), 1, 1e-3, 'a normal’s length'); }
