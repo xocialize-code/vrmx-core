@@ -145,6 +145,11 @@ function cleanState(item, s, others) {
     if (!Array.isArray(s.matrix) || s.matrix.length !== 16 || !s.matrix.every(Number.isFinite)) fail('state.matrix', 'a placement is 16 numbers, column-major');
     out.matrix = s.matrix.map((v) => Math.round(v * 1e6) / 1e6);
   }
+  if (s.fingers !== undefined && s.fingers !== null) {
+    if (m.kind !== 'pin') fail('state.fingers', 'only a held item says how the hand closes');
+    for (const [b, q] of Object.entries(s.fingers)) if (!HUMAN_BONE_SET.has(b) || !/(Thumb|Index|Middle|Ring|Little)/.test(b) || !Array.isArray(q) || q.length !== 4 || !(Math.abs(Math.hypot(...q) - 1) <= 1e-3)) fail('state.fingers', `${b}: a finger or thumb bone's turn, a unit quaternion`);
+    out.fingers = clone(s.fingers);
+  }
   const meshes = itemMeshes(item);
   if (s.show !== undefined && s.show !== null) {
     // meshes by node name; a node index is accepted from a caller and stored as the node's name
@@ -178,7 +183,7 @@ export function addState(item, state) {
   return it;
 }
 
-/** Change a state (by name): any of name, tags, bone, matrix, show, morphs; null removes a key. */
+/** Change a state (by name): any of name, tags, bone, matrix, fingers, show, morphs; null removes a key. */
 export function updateState(item, name, patch) {
   const it = copy(item);
   const states = it.manifest.states || [];

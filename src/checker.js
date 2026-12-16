@@ -460,6 +460,16 @@ async function checkItemInto(input, opts, R, where) {
     if (!isPlainObject(m.attach) || !HUMAN_BONE_SET.has(m.attach.bone)) R.error('item.attach', at('attach'), 'a pinned item must name the humanoid bone it follows (attach.bone)');
     else if (rig[m.attach.bone] === undefined) R.error('item.attach', at('attach.bone'), `"${m.attach.bone}" is not in rig.humanBones`);
   } else if (m.attach !== null && m.attach !== undefined) R.warn('item.attach', at('attach'), 'only pinned items have attach');
+  const fingers = (f, fat) => {
+    if (f === undefined) return;
+    if (m.kind !== 'pin') R.warn('item.fingers', fat, 'fingers applies to pinned items only');
+    if (!isPlainObject(f)) { R.error('item.fingers', fat, 'must map finger bones to rotations'); return; }
+    for (const [b, q] of Object.entries(f)) {
+      if (!HUMAN_BONE_SET.has(b) || !/(Thumb|Index|Middle|Ring|Little)/.test(b)) R.error('item.fingers', fat, `"${b}" is not a finger or thumb bone`);
+      else if (!Array.isArray(q) || q.length !== 4 || !q.every(num) || Math.abs(Math.hypot(...q) - 1) > 1e-3) R.error('item.fingers', fat, `${b} must be a unit quaternion [x, y, z, w]`);
+    }
+  };
+  fingers(m.attach?.fingers, at('attach.fingers'));
   const stateNames = new Set();
   const stateTags = new Set();
   for (const [i, s] of arr(m.states).entries()) {
@@ -475,6 +485,7 @@ async function checkItemInto(input, opts, R, where) {
       if (m.kind !== 'pin') R.warn('item.state', sat, 'bone applies to pinned items only');
       else if (rig[s.bone] === undefined) R.error('item.state', sat, `bone "${s.bone}" is not in rig.humanBones`);
     }
+    fingers(s.fingers, `${sat}.fingers`);
     if (s.matrix !== undefined && !(Array.isArray(s.matrix) && s.matrix.length === 16 && s.matrix.every(num))) R.error('item.state', sat, 'matrix must be 16 numbers');
     // `show` names meshes by node name (VRMXW §8, SPEC-QUESTIONS #44); an older item's node indices are read as names
     const mnodes = arr(model?.json?.nodes);

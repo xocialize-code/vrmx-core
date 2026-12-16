@@ -35,6 +35,7 @@ const baseRef = (b) => ({ name: b.name, species: b.species || 'human', sha256: b
  *                 sets: [{ name, priority, requires, slots }] } — a set's slot entries name a clip by
  *                 its `sha256` or by its index in `clips` ({ clip: 0 }).
  *   extensions: { name: { data, files: { 'relative/path': bytes } } }
+ *   fingers: for what is held, how the hand closes on it: finger bone → [x, y, z, w] (VRMXW §8.2)
  *   thumbnail: PNG bytes
  */
 export async function createItem(o) {
@@ -89,7 +90,7 @@ export async function createItem(o) {
     model: { file: 'model.glb' },
     rig: { humanBones: clone(o.rig.humanBones) },
     fit,
-    attach: kind === 'pin' ? { bone: o.attach || t.bone } : null,
+    attach: kind === 'pin' ? { bone: o.attach || t.bone, ...(o.fingers ? { fingers: clone(o.fingers) } : {}) } : null,
     states: clone(o.states || []),
     animations,
     extensions,

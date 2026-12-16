@@ -192,6 +192,24 @@ export default {
     "x-section": "VRMXW §13 Rig; VRM 1.0 humanoid",
     "x-rule": "a bone is one of VRM 1.0's 55 humanoid bones"
    },
+   "fingers": {
+    "type": "object",
+    "propertyNames": {
+     "pattern": "^(left|right)(Thumb(Metacarpal|Proximal|Distal)|(Index|Middle|Ring|Little)(Proximal|Intermediate|Distal))$"
+    },
+    "additionalProperties": {
+     "type": "array",
+     "minItems": 4,
+     "maxItems": 4,
+     "items": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+     }
+    },
+    "x-section": "VRMXW §8.2, W50",
+    "x-rule": "fingers maps finger and thumb bones to unit quaternions [x, y, z, w]"
+   },
    "animationSlot": {
     "anyOf": [
      {
@@ -6118,12 +6136,15 @@ export default {
       "properties": {
        "bone": {
         "$ref": "defs.schema.json#/$defs/humanBone"
+       },
+       "fingers": {
+        "$ref": "defs.schema.json#/$defs/fingers"
        }
       }
      }
     ],
     "x-section": "VRMXW §4, §8",
-    "x-rule": "attach is { bone } for a pinned item"
+    "x-rule": "attach is { bone } for a pinned item, with fingers when it says how the hand closes on it"
    },
    "states": {
     "type": "array",
@@ -6150,6 +6171,9 @@ export default {
         "type": "number"
        },
        "x-rule": "a state's matrix is 16 numbers, column-major"
+      },
+      "fingers": {
+       "$ref": "defs.schema.json#/$defs/fingers"
       },
       "show": {
        "type": "array",

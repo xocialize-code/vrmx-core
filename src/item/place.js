@@ -401,6 +401,7 @@ function placeOnBack(S0, L) {
 }
 
 export const HELD_LENGTH = 0.35; // metres, when none is given
+export const STAFF_LENGTH = 1.65; // metres: twice the height of Spec's palm with its arm lowered (0.82), so that a staff held at its middle reaches the ground when it stands upright
 const GRIP = 0.12; // where along it a hand holds it, from its lower end
 
 /** The direction a model is longest in, by how its surface lies, and how much longer than it is wide; y up when upright. */
@@ -424,7 +425,7 @@ function turnOf([X, Y, Z]) {
   return Math.abs(X[2]) < 0.9999999 ? [Math.atan2(-Y[2], Z[2]) * deg, y * deg, Math.atan2(-X[1], X[0]) * deg] : [Math.atan2(Z[1], Y[1]) * deg, y * deg, 0];
 }
 
-function placeInHand(S, L, side, length) {
+function placeInHand(S, L, side, length, hold) {
   const notes = [];
   let axis = longAxis(S);
   const along = (v) => { let lo = Infinity, hi = -Infinity; for (let i = 0, q = S.corners; i < q.length; i += 3) { const t = q[i] * v[0] + q[i + 1] * v[1] + q[i + 2] * v[2]; lo = Math.min(lo, t); hi = Math.max(hi, t); } return [lo, hi]; };
@@ -446,7 +447,7 @@ function placeInHand(S, L, side, length) {
   const flip = Math.max(...guards) > 0 ? guards[1] > guards[0] : Math.max(...heads) > 1.6 * usual ? heads[0] > 1.2 * heads[1] : false;
   if (flip) { axis = axis.map((x) => -x); [lo, hi] = [-hi, -lo]; notes.push(guards[1] > 0 ? 'turned end for end, its guard over the hand' : 'turned end for end, its wide end the far one'); }
   else if (!Math.max(...guards) && Math.max(...heads) <= 1.6 * usual && Math.abs(axis[1]) < 0.7) notes.push('which end is held is a guess');
-  const size = (length > 0 ? length : HELD_LENGTH) / (hi - lo);
+  const size = (length > 0 ? length : hold === 'middle' ? STAFF_LENGTH : HELD_LENGTH) / (hi - lo);
   // out of the fist is forward, +Z: the arm comes down about that axis, so it points the same way with the arm down.
   // What was its front is turned up
   let up = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
@@ -457,15 +458,16 @@ function placeInHand(S, L, side, length) {
   for (let i = 0; i < T.length; i += 3) T.set(put([S.p[i], S.p[i + 1], S.p[i + 2]]), i);
   // held where it is thinnest near that end: on the grip, not on the guard or the pommel
   let grip = lo + GRIP * (hi - lo), thick = null;
-  for (const g of [0.12, 0.1, 0.14, 0.08, 0.16, 0.06, 0.18]) {
+  for (const g of hold === 'middle' ? [0.5] : [0.12, 0.1, 0.14, 0.08, 0.16, 0.06, 0.18]) {
     const z0 = lo + g * (hi - lo), b = boxIn({ p: T }, (x, y, z) => Math.abs(z - z0) < 0.02 * (hi - lo));
     if (b && (!thick || b.size[0] + b.size[1] < 0.85 * (thick.size[0] + thick.size[1]))) { thick = b; grip = z0; }
   }
+  if (!thick && hold === 'middle') grip = (lo + hi) / 2;
   thick ||= boxIn({ p: T });
   const sign = side === 'left' ? 1 : -1, wrist = L[`${side}Hand`], knuckle = L[`${side}Knuckle`];
   const palm = knuckle ? wrist.map((v, c) => v + 0.75 * (knuckle[c] - v)) : [wrist[0] + sign * 0.06, wrist[1], wrist[2]];
   const under = boxIn({ p: L.body.pts }, (x, y, z) => Math.abs(x - palm[0]) < 0.015 && Math.abs(z - palm[2]) < 0.03 && Math.abs(y - palm[1]) < 0.06);
-  return { notes, turn: turnOf(rows), size, ref: [thick.mid[0], thick.mid[1], grip], target: [palm[0], (under ? under.min[1] : palm[1] - 0.012) - (size * thick.size[1]) / 2, palm[2]] };
+  return { notes, hold, turn: turnOf(rows), size, ref: [thick.mid[0], thick.mid[1], grip], target: [palm[0], (under ? under.min[1] : palm[1] - 0.012) - (size * thick.size[1]) / 2, palm[2]] };
 }
 
 // ---- shoes ----------------------------------------------------------------------------------------------
@@ -601,11 +603,13 @@ const round5 = (v) => Math.round(v * 1e5) / 1e5 || 0;
  * feet { cut, wide, open, sole, left: [x, y, z], right: [x, y, z] }: where the pair comes apart (the model's own units, from its
  * centre), how much wider each shoe is made, the room it is opened
  * over the foot and leg with (metres; ./open.js), the sole's height from the placed centre where bits hang under it (metres), and each shoe's shift (metres).
+ * And what is held, with how: hold 'end' | 'middle' (makeWearable closes the hand on it).
  */
 export function cleanWearPlace(place) {
   const out = cleanPlace(place, WIDE), f = place?.feet;
   const ok = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && Math.abs(x) <= WIDE.move);
   if (f && Number.isFinite(f.cut) && ok(f.left) && ok(f.right)) out.feet = { cut: f.cut, ...(f.wide >= 0.5 && f.wide <= 2 && f.wide !== 1 ? { wide: f.wide } : {}), ...(f.open > 0 && f.open <= 0.02 ? { open: f.open } : {}), ...(Number.isFinite(f.sole) ? { sole: round5(f.sole) } : {}), left: f.left.map(round5), right: f.right.map(round5) };
+  if (place?.hold === 'end' || place?.hold === 'middle') out.hold = place.hold;
   return out;
 }
 
@@ -636,7 +640,9 @@ export function setFeet(prims, place, centre) {
  * A hat, glasses, what is worn on the back, what is held and shoes are measured, not taken by their box, and turned where
  * the model shows its front elsewhere than +Z. Two more keys come with them: `notes`, what was turned or is in doubt, in
  * words; and for a pair of shoes `feet`, where the pair comes apart and each shoe's own shift, which bindToSpec applies.
- *   opts.length  what is held: its longest side, metres (0.35). It points forward out of the fist
+ *   opts.length  what is held: its longest side, metres (0.35; a staff 1.65). It points forward out of the fist
+ *   opts.hold    what is held: 'end' (a sword, a wand, a tool: the default) or 'middle' (a staff). A model has no size
+ *                of its own to tell a staff from a wand by, so it is asked for
  *   opts.room    hats, rings and bands: the room left round the bare head for hair, metres (0.02)
  *   opts.shape   'hat', 'ring' (open on top: a tiara) or 'band' (ear to ear), instead of what the model's shape says
  */
@@ -667,9 +673,9 @@ export function autoPlace(glb, type, spec, opts = {}) {
       // one shoe or a pair that won't come apart: by the box, as a whole
       const s = Math.min((L.ankle * 3) / Math.max(box.size[1], 1e-6), L.feetWidth / Math.max(box.size[0], 1e-6));
       return { ...cleanPlace({ move: [L.feetMid[0] - c[0], (box.size[1] * s) / 2 - c[1], L.feetMid[2] + 0.03 - c[2]], turn: [0, 0, 0], size: s }, WIDE), notes: ['not a pair that comes apart: placed whole, look at it'] };
-    } else r = placeInHand(S, L, type === 'handL' ? 'left' : 'right', opts.length);
+    } else r = placeInHand(S, L, type === 'handL' ? 'left' : 'right', opts.length, opts.hold === 'middle' ? 'middle' : 'end');
     const turn = r.turn || [0, ((((r.k4 % 4) + 4) % 4) * 90 + 180) % 360 - 180, 0];
-    return { ...cleanPlace({ move: r.target.map((t, a) => t - c[a] - r.size * r.ref[a]), turn, size: r.size }, WIDE), ...(r.kind ? { shape: r.kind } : {}), notes: r.notes };
+    return { ...cleanPlace({ move: r.target.map((t, a) => t - c[a] - r.size * r.ref[a]), turn, size: r.size }, WIDE), ...(r.kind ? { shape: r.kind } : {}), ...(r.hold ? { hold: r.hold } : {}), notes: r.notes };
   }
   let s = 1, ref, target;
   if (p.top) {

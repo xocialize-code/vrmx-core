@@ -196,6 +196,7 @@ const EXACT = {
   'item.lift': R('VRMXW §7.1, W28', 'shoes record their lift in metres, 0 to 0.3 (0 when they add none); other items never have one'),
   'item.rig': R('VRMXW §5.3 rule 2, §13 Rig', 'every name in rig.humanBones is a VRM 1.0 humanoid bone and every index a node of the model'),
   'item.attach': R('VRMXW §8, §13 Pin', 'a pinned item names the humanoid bone it follows'),
+  'item.fingers': R('VRMXW §8.2, W50, §13 Fingers', 'fingers, in attach or a state of a pinned item, gives finger and thumb bones a unit quaternion each'),
   'item.state': R('VRMXW §8, §13 States', 'state names are unique; each bone is in rig.humanBones; show names mesh nodes; morphs are the item\'s'),
   'item.show-index': R('VRMXW §8, W24', 'an older item\'s show indices are read as names'),
   'item.node-names': R('VRMXW §8, W24', 'in an item with states, node names are unique'),

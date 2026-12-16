@@ -66,6 +66,7 @@ const SECTIONS = {
   'item.model-vrm': ['VRMXW §5, §13 Model', 'the model is a glTF 2.0 GLB with no VRMC_vrm'],
   'item.rig': ['VRMXW §13 Rig', 'every index in rig.humanBones is a node in the model'],
   'item.state': ['VRMXW §8, §13 States', 'state names are unique; each bone is in the rig; show names mesh nodes; morphs are the item\'s'],
+  'item.fingers': ['VRMXW §8.2, W50, §13 Fingers', 'fingers, in attach or a state of a pinned item, gives each bone a unit quaternion'],
   'item.worn-skin': ['VRMXW §5.3 rule 1, §13 Worn', 'every mesh of a worn item has a skin'],
   'item.worn-joint': ['VRMXW §5.3, §13 Worn', 'every weighted joint is a humanoid bone or descends from one'],
   'item.pin-skin': ['VRMXW §5.4, W16, §13 Pin', 'no mesh of a pinned item is skinned to a humanoid bone'],
@@ -221,12 +222,19 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
     const rig = obj(m.rig?.humanBones);
     const model = typeof m.model?.file === 'string' ? c.entries.get(m.model.file) : null;
     if (typeof m.model?.file === 'string' && !model) F.error('item.model', join(where, m.model.file), 'the model entry is missing');
+    const fingers = (f, fat) => {
+      if (!isObj(f)) return;
+      if (m.kind !== 'pin') F.warn('item.fingers', fat, 'fingers applies to pinned items only');
+      for (const [b, q] of Object.entries(f)) if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.abs(Math.hypot(...q) - 1) > 1e-3) F.error('item.fingers', fat, `${b} is not a unit quaternion`);
+    };
+    if (isObj(m.attach)) fingers(m.attach.fingers, at('attach.fingers'));
     // states, by the manifest
     const names = new Set();
     for (const [i, s] of arr(m.states).entries()) {
       if (!isObj(s)) continue;
       if (names.has(s.name)) F.error('item.state', at(`states[${i}]`), `the name "${s.name}" is used twice`);
       names.add(s.name);
+      fingers(s.fingers, at(`states[${i}].fingers`));
       if (s.bone !== undefined && m.kind === 'pin' && rig[s.bone] === undefined) F.error('item.state', at(`states[${i}]`), `bone "${s.bone}" is not in rig.humanBones`);
     }
     // animations the item brings

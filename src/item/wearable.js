@@ -18,6 +18,7 @@ import { extractItemModel } from '../item-writer.js';
 import { ITEM_TYPES } from '../vocab.js';
 import { placeMatrix, specRig, WIDE } from '../import/onSpec.js';
 import { plainPrims, boxOf, bodyOf, cleanWearPlace, setFeet } from './place.js';
+import { gripOn } from './grip.js';
 
 export { plainModelInfo, specLandmarks, autoPlace } from './place.js';
 
@@ -92,9 +93,10 @@ const align4 = (n) => (n + 3) & ~3;
 
 /**
  * Steps 2 and 3 together: a plain model placed on Spec and bound, as an item's model cut by the one item writer.
- *   opts: { type, kind ('worn' | 'pin'), attach (pin), place, follow (0.7), clean (true), legBlend (0.6), name }
+ *   opts: { type, kind ('worn' | 'pin'), attach (pin), place, follow (0.7), clean (true), legBlend (0.6), name,
+ *           grip (false: the hand is left open) }
  * → { glb, rig, bones: [{ bone, share }] (worn: how much of the weight each bone takes), place, springs, lowest (the
- *   height of its lowest point on Spec, whose floor is y = 0) }
+ *   height of its lowest point on Spec, whose floor is y = 0), grip (gripOn's, for what is held) }
  */
 export function bindToSpec(glb, spec, opts = {}) {
   const s = spec.bind ? spec : specRig(spec);
@@ -119,6 +121,9 @@ export function bindToSpec(glb, spec, opts = {}) {
   for (const p of prims) for (let i = 1; i < p.pos.length; i += 3) lowest = Math.min(lowest, p.pos[i]);
   if (place.feet?.sole !== undefined) lowest = box.centre[1] + place.move[1] + place.feet.sole; // loose bits under a sole don't raise it
   if (sides && place.feet.open) openShoes(prims, sides, s, { room: place.feet.open, floor: lowest });
+  // what autoPlace put in a hand: how the hand closes on it there (VRMXW §8.2)
+  const hand = kind === 'pin' && place.hold ? { rightHand: 'right', leftHand: 'left' }[opts.attach || ITEM_TYPES[type]?.bone] : null;
+  const grip = hand && opts.grip !== false ? gripOn(prims, s, hand) : null;
   // Spec with the model added, so the one item writer cuts the item exactly as it cuts any other
   const json = clone(s.json);
   const parts = [];
@@ -212,7 +217,7 @@ export function bindToSpec(glb, spec, opts = {}) {
   const cut = extractItemModel({ json, bin }, { prims: primsOut.map((_, i) => [meshIndex, i]), kind, attach: kind === 'pin' ? (opts.attach || ITEM_TYPES[type]?.bone || 'hips') : undefined, name: (opts.name || 'Item').replace(/[^\w-]+/g, '_') });
   const total = [...share.values()].reduce((a, b) => a + b, 0) || 1;
   return {
-    glb: cut.glb, rig: cut.rig, place, springs: cut.springs, lowest,
+    glb: cut.glb, rig: cut.rig, place, springs: cut.springs, lowest, ...(grip ? { grip } : {}),
     bones: [...share].sort((a, b) => b[1] - a[1]).map(([bone, w]) => ({ bone, share: Math.round((w / total) * 1000) / 1000 })),
   };
 }
@@ -232,11 +237,11 @@ export async function makeWearable(glb, spec, opts = {}) {
   const lift = type === 'shoes' ? opts.lift ?? Math.max(0, Math.round(-b.lowest * 10000) / 10000) : undefined;
   return {
     item: await createItem({
-      model: b.glb, name: opts.name || 'Item', type, kind: opts.kind || t?.kind, attach: (opts.kind || t?.kind) === 'pin' ? (opts.attach || t?.bone) : undefined,
+      model: b.glb, name: opts.name || 'Item', type, kind: opts.kind || t?.kind, attach: (opts.kind || t?.kind) === 'pin' ? (opts.attach || t?.bone) : undefined, ...(b.grip ? { fingers: b.grip.fingers } : {}),
       rig: b.rig, meta: opts.meta, tags: opts.tags || [], listing: opts.listing || null, ...(lift !== undefined ? { lift } : {}),
       origin: { made: 'imported', ...(opts.source ? { source: opts.source } : {}), ...(opts.origin || {}), fit: 'four-steps', place: b.place, follow: opts.follow ?? 0.7 },
     }),
-    bones: b.bones, place: b.place,
+    bones: b.bones, place: b.place, ...(b.grip ? { grip: b.grip } : {}),
   };
 }
 
