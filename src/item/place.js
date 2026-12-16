@@ -320,7 +320,7 @@ function placeOnHead(S0, L, { room, shape }) {
   const round = (y) => { const h = headAt(body, y); return Math.max((h.wide + 2 * room) / (wx * opening.size[0]), (h.deep + 2 * room) / (wz * opening.size[2])); }; // the size that goes round the head there
   let size = round(seatY), seat = seatY;
   if (kind === 'hat') {
-    // the hat has to stay outside the head with its room: its sides all the way up, and its top over it.
+    // the hat's outer surface has to stay outside the head with its room: its sides all the way up, and its top over it.
     // What is inside it (a lining, a crown's velvet) is out of sight and may meet the hair
     const inHead = headWith(L, 0.75 * room), c = opening.mid, M = 28, roof = new Map(), cell = (v, k) => Math.floor(((v - cbox.min[k]) / cbox.size[k]) * M);
     for (let i = 0; i < crown.p.length; i += 3) { const k = cell(crown.p[i], 0) * 64 + cell(crown.p[i + 2], 2); if (!(roof.get(k) >= crown.p[i + 1])) roof.set(k, crown.p[i + 1]); }
@@ -333,7 +333,7 @@ function placeOnHead(S0, L, { room, shape }) {
         const y = y0 + s * ((k + 0.5 - o.open) * o.H), over = (y - L.headTop) / room;
         if (k < o.open || over >= 1) return true;
         const h = headAt(body, Math.min(y, L.headTop - 0.004)), part = over > 0 ? Math.sqrt(1 - over * over) : 1;
-        return s * wx * b.size[0] >= (h.wide + 2 * room) * part && s * wz * b.size[2] >= (h.deep + 2 * room) * part;
+        return s * b.size[0] >= (h.wide + 2 * room) * part && s * b.size[2] >= (h.deep + 2 * room) * part;
       });
     };
     const top = (s, y0) => y0 + s * (cbox.max[1] - bottom) >= L.headTop + room; // and its top to stand over the head's
