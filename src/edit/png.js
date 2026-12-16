@@ -3,7 +3,7 @@
 // grey + alpha, RGB, RGBA and palette images, not interlaced; anything else is refused with the
 // reason. Writes 8-bit RGBA with each row's filter chosen the same way every time.
 
-import { unzlibSync, zlibSync } from 'fflate';
+import { Unzlib, zlibSync } from 'fflate';
 import { crc32 } from '../zip.js';
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -17,8 +17,32 @@ const be32 = (u8, o) => ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | 
 export const isPng = (u8) => u8?.length > 8 && SIGNATURE.every((b, i) => u8[i] === b);
 
 /**
+ * The first `want` bytes a zlib stream unpacks to (fewer when it holds fewer). A stream that holds more is left there:
+ * it is fed a piece at a time, so a small file that unpacks to hundreds of megabytes costs what its size asks for, not
+ * what it holds. One that holds no more is read to its end. A piece of n bytes unpacks to at most 1032 n,
+ * so the last one goes past `want` by no more than `want` again, or 4 MB.
+ */
+function unpackUpTo(z, want) {
+  // no more room than the data could fill: a small file that declares a large picture is short, and found so without
+  // the large picture being set aside for it
+  const out = new Uint8Array(Math.min(want, z.length * 1032));
+  let got = 0;
+  const stream = new Unzlib((piece) => {
+    if (got < out.length) out.set(piece.length > out.length - got ? piece.subarray(0, out.length - got) : piece, got);
+    got += piece.length;
+  });
+  const step = Math.max(4096, Math.ceil(want / 1032));
+  for (let at = 0; got <= want; at += step) {
+    const last = at + 2 * step > z.length; // the remainder goes with the last piece: the stream's checksum is never split
+    stream.push(z.subarray(at, last ? z.length : at + step), last);
+    if (last) break;
+  }
+  return out.subarray(0, Math.min(got, want));
+}
+
+/**
  * PNG bytes → { width, height, data: Uint8ClampedArray RGBA }. opts.max: refuse a picture wider or higher than that
- * many pixels. The picture's data is unpacked into no more room than its size asks for.
+ * many pixels. The picture's data is unpacked no further than its size asks for.
  */
 export function decodePng(bytes, { max = 0 } = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -54,11 +78,8 @@ export function decodePng(bytes, { max = 0 } = {}) {
   let o = 0;
   for (const c of idat) { z.set(c, o); o += c.length; }
   const stride = width * channels;
-  // The unpack is bounded both ways. One byte of room past what the size asks for: a stream that unpacks to more
-  // stops there. And no more room than the data could fill (deflate gives at most 1032 bytes for one): a small file
-  // that declares a large picture is short, and found so without the large picture being set aside for it.
   const want = height * (stride + 1);
-  const raw = unzlibSync(z, { out: new Uint8Array(Math.min(want, total * 1032 + 1024) + 1) });
+  const raw = unpackUpTo(z, want);
   if (raw.length < want) throw new PngError('the picture data is short');
   const px = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {

@@ -82,18 +82,20 @@ test('what is not a kept picture is refused', () => {
   const wide = encodePng({ width: 300, height: 8, data: new Uint8ClampedArray(300 * 8 * 4).fill(255) });
   assert.throws(() => readPicture(wide), /larger than 256/);
   assert.throws(() => readPicture(new Uint8Array(PICTURE_BYTES_MAX + 1)), /bytes at most/);
-  // a small picture whose data unpacks to 30 MB: only what its size asks for is unpacked
+  // a small picture whose data unpacks to 30 MB: only what its size asks for is unpacked. Shown without a clock: the
+  // second half of the data is missing, which a reader that went on past the picture would come to and refuse
   const be = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
   const chunk = (name, data) => [...be(data.length), ...[...name].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
-  const packed = zlibSync(new Uint8Array(30e6), { level: 9 });
-  const bomb = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [...be(8), ...be(8), 8, 6, 0, 0, 0]), ...chunk('IDAT', packed), ...chunk('IEND', [])]);
-  const t0 = performance.now(), tile = readPicture(bomb);
+  const packed = zlibSync(new Uint8Array(30e6), { level: 9 }), half = packed.subarray(0, packed.length >> 1);
+  const png = (w, h, data) => Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [...be(w), ...be(h), 8, 6, 0, 0, 0]), ...chunk('IDAT', data), ...chunk('IEND', [])]);
+  const tile = readPicture(png(8, 8, half));
   assert.deepEqual([tile.width, tile.height, tile.levels.length], [8, 8, 4]);
-  assert.ok(performance.now() - t0 < 200, 'read in the time a small picture takes');
+  assert.throws(() => decodePng(png(2000, 2000, half)), /unexpected EOF/, 'a picture that needs that half is refused');
+  assert.deepEqual([...readPicture(png(8, 8, packed)).levels[0].d], [...tile.levels[0].d]);
   // the other way round, for every reader of a PNG: a few bytes that declare a large picture are short (and the
   // room set aside is what those bytes could fill, not the picture declared); one past the largest is refused
   const few = zlibSync(new Uint8Array(64), { level: 9 });
-  const declares = (w, h) => Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [...be(w), ...be(h), 8, 6, 0, 0, 0]), ...chunk('IDAT', few), ...chunk('IEND', [])]);
+  const declares = (w, h) => png(w, h, few);
   assert.throws(() => decodePng(declares(8192, 8192)), /the picture data is short/);
   assert.throws(() => decodePng(declares(50000, 50000)), /larger than 8192/);
   // and a picture that packs as small as a picture can (one flat colour) is still read whole
