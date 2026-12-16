@@ -1,9 +1,9 @@
-// How a hand closes on what it holds (VRMXW §8.2, W50; src/item/grip.js), and a staff held at its middle (W49), on
+// How a hand holds a thing: seated against the palm, the fingers closed on it (VRMXW §8.2, W50; src/item/grip.js), and a staff held at its middle (W49), on
 // made-up shapes. Each shape is measured against the hand's own skin, posed as a reader would pose it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as ed from '../src/item/index.js';
-import { gripOn } from '../src/item/grip.js';
+import { gripOn, seatInPalm } from '../src/item/grip.js';
 import { bodyOf } from '../src/item/place.js';
 import { addState, updateState } from '../src/item/edit.js';
 import { writeItem, readItem } from '../src/vrmxw.js';
@@ -13,7 +13,7 @@ import { noSpec, specVrm } from './helpers.mjs';
 
 const spec = noSpec ? null : ed.wearSpec(specVrm());
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
-const PALM = { x: 0.598, y: 1.2354 }; // under Spec's palm, where autoPlace puts the top of what is held
+const PALM = { x: 0.598, y: 1.2354 }; // under Spec's palm, the lowest of the skin by the palm: the thumb's base
 
 /** A round rod along z: its middle line at (x, y), its radius. */
 function rod(x, y, r, z0 = -0.3, z1 = 0.3, n = 24) {
@@ -72,6 +72,29 @@ test('the fingers close until they touch, and not into it: thin and thick, and t
   assert.ok(Math.min(...thin.map((q) => q[1])) < PALM.y - 0.02 && Math.min(...thin.map((q) => q[0])) < -PALM.x, 'the thumb is round it');
 });
 
+/** How far the palm's own skin (the thumb's and the fingers' left out) stands from a rod, at its nearest. */
+const palmGap = (x, y, r) => { const { pts, wts } = bodyOf(spec); let d = Infinity; wts.forEach((w, i) => { const b = [...w].sort((a, c) => c[1] - a[1])[0][0]; if (/Hand$/.test(b) && Math.abs(pts[i * 3]) > 0.55) d = Math.min(d, Math.hypot(pts[i * 3] - x, pts[i * 3 + 1] - y) - r); }); return d; };
+
+test('seated: brought up against the palm, not into it, and the fingers close round it there', { skip: noSpec }, () => {
+  for (const side of ['right', 'left']) for (const r of [0.005, 0.01, 0.02, 0.03]) {
+    const sign = side === 'left' ? 1 : -1, x0 = sign * PALM.x, y0 = PALM.y - r, [dx, dy, dz] = seatInPalm(rod(x0, y0, r), spec, side), x = x0 + dx, y = y0 + dy;
+    assert.equal(dz, 0);
+    assert.ok(palmGap(x0, y0, r) > 0.003, 'the control: under the thumb\'s base it hangs clear of the palm');
+    const gap = palmGap(x, y, r);
+    assert.ok(gap > -0.0001 && gap < 0.0025, `${side}, ${2000 * r} mm: ${(gap * 1000).toFixed(1)} mm from the palm`);
+    assert.ok(sign * dx >= 0 && sign * dx <= 0.0141, 'and no further than the roots of the fingers');
+    const g = gripOn(rod(x, y, r), spec, side);
+    assert.doesNotMatch(g.notes.join(), /inside/);
+    for (const f of [...FOUR, 'Thumb']) assert.ok(clear(skinOf(g.fingers, side, f), x, y, r) > -0.001, `${f} is not in it`);
+    // from wherever it starts it is seated in the same height
+    assert.ok(Math.abs(seatInPalm(rod(x0, y0 - 0.02, r), spec, side)[1] - 0.02 - dy) < 1e-4);
+  }
+  // a guard that would meet the hand holds it down: nothing goes into the palm
+  const guard = [...rod(-PALM.x, PALM.y - 0.01, 0.01), ...rod(-PALM.x, PALM.y - 0.01, 0.025, -0.04, -0.03)], plain = seatInPalm(rod(-PALM.x, PALM.y - 0.01, 0.01), spec, 'right');
+  assert.ok(seatInPalm(guard, spec, 'right')[1] < plain[1] - 0.01);
+  assert.deepEqual(seatInPalm(rod(5, 1, 0.01), spec, 'right'), [0, 0, 0], 'nowhere near the hand: left where it is');
+});
+
 test('nothing in reach: a closed hand, and it says so; too thick to reach round: it says so', { skip: noSpec }, () => {
   const far = gripOn(rod(-PALM.x, 0.2, 0.01), spec, 'right');
   for (const f of FOUR) assert.deepEqual(far.bends[f], [85, 100, 65]);
@@ -82,7 +105,7 @@ test('nothing in reach: a closed hand, and it says so; too thick to reach round:
 
 test('placed into the open hand, it says so', { skip: noSpec }, () => {
   for (const r of [0.01, 0.03]) {
-    assert.match(gripOn(rod(-PALM.x, PALM.y + 0.007 - r, r), spec, 'right').notes.join(), /inside the open hand/, 'against the palm, the thumb is in it');
+    assert.match(gripOn(rod(-PALM.x, PALM.y + 0.02 - r, r), spec, 'right').notes.join(), /partly inside/, 'above the palm, the hand is in it');
     assert.doesNotMatch(gripOn(rod(-PALM.x, PALM.y - r, r), spec, 'right').notes.join(), /inside/);
   }
 });
@@ -103,6 +126,10 @@ test('a staff is held at its middle and reaches the ground stood upright; withou
   assert.equal(staff.p.hold, 'middle'); assert.equal(wand.p.hold, 'end');
   assert.ok(Math.abs(staff.back - staff.front) < 0.02, 'as much behind the hand as before it');
   assert.ok(wand.front > 5 * wand.back);
+  for (const type of ['handR', 'handL']) for (const hold of ['end', 'middle']) { // and placing seats it in the palm
+    const p = ed.autoPlace(stick(), type, spec, { hold }), b = ed.plainModelInfo(ed.bindToSpec(stick(), spec, { type, place: p }).glb).box, gap = palmGap(b.centre[0], b.centre[1], b.size[0] / 2);
+    assert.ok(gap > -0.0003 && gap < 0.0025, `${type}, ${hold}: ${(gap * 1000).toFixed(1)} mm from the palm`);
+  }
   // the palm's height with the arm lowered by 64 degrees, as it stands idle
   const a = spec.at('rightUpperArm'), h = spec.at('rightHand'), k = spec.at('rightMiddleProximal'), reach = Math.abs(h[0] - a[0]) + 0.75 * Math.abs(k[0] - h[0]);
   assert.ok(Math.abs(a[1] - Math.sin((64 * Math.PI) / 180) * reach - staff.back) < 0.03, 'its end is at the floor');

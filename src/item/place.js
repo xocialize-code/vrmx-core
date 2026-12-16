@@ -7,7 +7,8 @@
 
 import { parseGlb, readAccessor } from '../glb.js';
 import { invert, parents, worldMatrix, transformPoint, IDENTITY, hypot } from '../math.js';
-import { cleanPlace, specRig, WIDE } from '../import/onSpec.js';
+import { cleanPlace, placeMatrix, specRig, WIDE } from '../import/onSpec.js';
+import { seatInPalm } from './grip.js';
 
 // where the types placed by their box sit on the body
 const PLACES = {
@@ -675,7 +676,13 @@ export function autoPlace(glb, type, spec, opts = {}) {
       return { ...cleanPlace({ move: [L.feetMid[0] - c[0], (box.size[1] * s) / 2 - c[1], L.feetMid[2] + 0.03 - c[2]], turn: [0, 0, 0], size: s }, WIDE), notes: ['not a pair that comes apart: placed whole, look at it'] };
     } else r = placeInHand(S, L, type === 'handL' ? 'left' : 'right', opts.length, opts.hold === 'middle' ? 'middle' : 'end');
     const turn = r.turn || [0, ((((r.k4 % 4) + 4) % 4) * 90 + 180) % 360 - 180, 0];
-    return { ...cleanPlace({ move: r.target.map((t, a) => t - c[a] - r.size * r.ref[a]), turn, size: r.size }, WIDE), ...(r.kind ? { shape: r.kind } : {}), ...(r.hold ? { hold: r.hold } : {}), notes: r.notes };
+    const move = r.target.map((t, a) => t - c[a] - r.size * r.ref[a]);
+    if (r.hold) { // up against the palm
+      const M = placeMatrix(cleanPlace({ move, turn, size: r.size }, WIDE), c, WIDE);
+      const put = prims.map((p) => { const pos = new Float32Array(p.pos.length); for (let i = 0; i < pos.length; i += 3) pos.set(transformPoint(M, [p.pos[i], p.pos[i + 1], p.pos[i + 2]]), i); return { pos, idx: p.idx }; });
+      seatInPalm(put, spec.bind ? spec : specRig(spec), type === 'handL' ? 'left' : 'right').forEach((v, a) => { move[a] += v; });
+    }
+    return { ...cleanPlace({ move, turn, size: r.size }, WIDE), ...(r.kind ? { shape: r.kind } : {}), ...(r.hold ? { hold: r.hold } : {}), notes: r.notes };
   }
   let s = 1, ref, target;
   if (p.top) {
