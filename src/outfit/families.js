@@ -79,6 +79,9 @@ export const FAMILIES = Object.freeze({
       regular: style('shell', ['length', 'sleeve', 'puff', 'bell', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'overTop', 'tuck']),
       straps: style('shell', ['length', 'fit', 'neckline', 'neckDepth', 'ruffle', 'thickness', 'overTop', 'tuck']),
       loose: style('shell', ['length', 'sleeve', 'fit', 'neckline', 'neckDepth', 'thickness', 'collar', 'collarSize', 'cuff', 'cuffSize', 'hood', 'hoodSize', 'overTop', 'tuck']),
+      // the front open from the neckline to the hem, or buttoned up with `open` at 0.02 or less. It is a style and not a
+      // value of the two above: `open` is a value every recipe of its style holds, and the tops made before hold none
+      cardigan: style('shell', ['length', 'sleeve', 'fit', 'open', 'neckline', 'neckDepth', 'thickness', 'cuff', 'cuffSize', 'overTop', 'tuck']),
     },
   },
   outer: {
@@ -350,12 +353,15 @@ export const sleeved = (family, style, values = {}) => !!DETAILS_OF[family]?.inc
 
 /**
  * The painted details a garment takes, [] for none: its family's (DETAILS_OF), and a boot's lacing up its shaft (a
- * `closure`; no other footwear takes one). Given its `values` too, cuff buttons only where it has sleeves.
+ * `closure`; no other footwear takes one). Given its `values` too, cuff buttons only where it has sleeves, and a bow
+ * only where its front is shut (an open one has no cloth where the knot would be).
  */
 export function detailsOf(family, style, values) {
   if (family === 'footwear') return style === 'boot' ? BOOT_DETAILS : NONE;
   const d = DETAILS_OF[family] ?? NONE;
-  return values && d.includes('cuffButtons') && !sleeved(family, style, values) ? d.filter((x) => x !== 'cuffButtons') : d;
+  if (!values) return d;
+  const not = [...(d.includes('cuffButtons') && !sleeved(family, style, values) ? ['cuffButtons'] : []), ...(d.includes('bow') && opensFront(family, values) ? ['bow'] : [])];
+  return not.length ? d.filter((x) => !not.includes(x)) : d;
 }
 
 /** The closures a garment can have (CLOSURES): every kind down a front; lacing alone on a boot; [] where it takes none. */
@@ -364,8 +370,11 @@ export function closuresOf(family, style) {
   return DETAILS_OF[family]?.includes('closure') ? CLOSURES : NONE;
 }
 
-/** Whether a garment's front is open: a jacket or a robe whose `open` value is over 0.02 (under it the front is shut). */
-export const opensFront = (family, values = {}) => family === 'outer' && (values.open ?? 0) > 0.02;
+/**
+ * Whether a garment's front is open: a jacket's, a robe's or a cardigan's whose `open` value is over 0.02 (under it the
+ * front is shut). A top of another style has no such value, and its front is shut.
+ */
+export const opensFront = (family, values = {}) => (family === 'outer' || family === 'top') && (values.open ?? 0) > 0.02;
 
 /**
  * What a jacket's or a robe's collar is on an open front, where it runs on down the front's edge: 'notched' (a flat
@@ -379,12 +388,12 @@ export function lapelsOf(family, values = {}) {
 }
 
 /**
- * The edges a garment has, in EDGES' order: where its trim and its stripes can go. A jacket has a `front` edge only
+ * The edges a garment has, in EDGES' order: where its trim and its stripes can go. A jacket or a cardigan has a `front` edge only
  * when it is open (its `open` value over 0.02); an armhole counts as a `cuff`.
  */
 export function edgesOf(family, style, values = {}) {
   switch (family) {
-    case 'top': return ['neck', 'cuff', 'hem'];
+    case 'top': return opensFront(family, values) ? ['neck', 'cuff', 'front', 'hem'] : ['neck', 'cuff', 'hem'];
     case 'outer':
       if (style === 'robe') return ['neck', 'cuff', 'front', 'waist', 'hem'];
       return opensFront(family, values) ? ['neck', 'cuff', 'front', 'hem'] : ['neck', 'cuff', 'hem'];

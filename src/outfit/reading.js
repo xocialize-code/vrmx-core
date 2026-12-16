@@ -250,9 +250,10 @@ export function fromReading(reply, { landmarks = SPEC_LANDMARKS } = {}) {
     return made.recipe;
   };
   recipes = recipes.map((r, i) => { const made = standIn(i); return made?.when === 'always' ? take(i, made) : r; });
-  // two tops read: the one named later is made to go over the other (VRMX-A D49), which lets both be worn
+  // two tops read: the one named later is made to go over the other (VRMX-A D49), which lets both be worn. Where one of
+  // them goes over already (a cardigan, by its preset) the two can be worn as they are, whichever was named first
   const tops = recipes.map((r, i) => (r.family === 'top' ? i : -1)).filter((i) => i >= 0);
-  if (tops.length >= 2) {
+  if (tops.length >= 2 && !tops.some((i) => recipes[i].values.overTop === 'yes')) {
     const t = tops.at(-1);
     recipes[t].values.overTop = 'yes';
     recipes[t].evidence['values.overTop'] = { from: 'reader', how: 'guess', said: read[t].said };

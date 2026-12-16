@@ -122,7 +122,7 @@ const isUpper = (fam) => fam === 'top' || fam === 'outer' || fam === 'dress';
 function clothOffsets(fam, st, v) {
   const t = 0.0015 + v.thickness * 0.008;
   if (fam === 'outer') return { clear: 0.004, ease: 0.008 + v.fit * 0.05, thick: t + 0.003, passes: 4 + Math.round(v.fit * 10) };
-  if (fam === 'top' && st === 'loose') return { clear: 0.004, ease: 0.006 + v.fit * 0.045, thick: t, passes: 4 + Math.round(v.fit * 10) };
+  if (fam === 'top' && (st === 'loose' || st === 'cardigan')) return { clear: 0.004, ease: 0.006 + v.fit * 0.045, thick: t, passes: 4 + Math.round(v.fit * 10) };
   if (fam === 'legs' && st === 'trousers') return { clear: 0.003, ease: 0.003 + v.fit * 0.03, thick: t, passes: 2 + Math.round(v.fit * 6) };
   if (fam === 'legs') return { clear: 0.0018, ease: v.fit * 0.01, thick: t * 0.5, passes: 1 };
   if (fam === 'socks') return { clear: 0.0018, ease: 0.001, thick: t * 0.5, passes: 1 };
@@ -155,7 +155,7 @@ const skirtHemY = (v, L) => lerp(L.crotchY - 0.03, L.ankleY + 0.02, v.length);
 // to climb (the strap over the shoulder comes out about a centimetre narrower, the climb being a slope).
 const STRAP_OUTER = 0.105, STRAP_WIDE = 0.04;
 
-// How far from the middle an outer layer's open front is cut at a height: a gap that widens above the underbust, and
+// How far from the middle an open front (an outer layer's, a cardigan's) is cut at a height: a gap that widens above the underbust, and
 // is never wider than the neckline it runs up into (so the two meet beside the neck and not out on the shoulder).
 // Where the widening gap reaches that width it turns into it over a centimetre or so, not at a corner.
 const frontHalf = (v, L, y) => {
@@ -472,7 +472,7 @@ function outline(fam, st, v, L, J = null) {
 /**
  * Where a garment's painted details go (./bake.js), on the body its rest shape is on: `frontTop` and `frontBottom`
  * (a front closure's run, from the neckline's lowest point to the hem), `laceBottom` (where lacing stops), `bowY`
- * (a bow's knot, just under the neckline), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
+ * (a bow's knot, just under the neckline of a shut front), `beltY` (a belt's middle, for a garment worn over the waist) or `beltTop` (the top edge a belt hangs
  * under, for a skirt or trousers), `lapelY` (where an outer layer's open front starts to widen), `sleeve` (how long
  * its sleeves are, in metres, where it has them: buttons go at their ends), `bootTop` and `bootBottom` (a boot's
  * shaft, from its top down to where the foot starts: lacing runs up its front). Only what the family takes is given.
@@ -487,9 +487,10 @@ export function detailFrame(recipe, L) {
     // lacing closes the bodice: it stops a little under the waist, or at a hem above that
     frame.laceBottom = Math.max(upperHemY(fam, st, v, L), L.waistY - 0.05);
     frame.beltY = L.waistY - 0.02;
-    // an open front widens above the underbust, as lapels do: buttons along it start there
+    // an outer layer's open front widens above the underbust, as lapels do: buttons along it start there. A cardigan's
+    // run all the way up to its neckline; and an open front has no cloth in the middle for a bow
     if (fam === 'outer') frame.lapelY = L.underbustY;
-    else frame.bowY = frontY - 0.018;
+    else if (!opensFront(fam, v)) frame.bowY = frontY - 0.018;
     if (hasSleeve(fam, st, v)) frame.sleeve = (L.wristX - 0.012 - (L.shoulderX + 0.035)) * v.sleeve;
   } else if (isLegs(fam) || fam === 'skirt') {
     frame.beltTop = waistTopY(v, L);

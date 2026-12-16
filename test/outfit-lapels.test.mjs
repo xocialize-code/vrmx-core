@@ -331,7 +331,7 @@ test('a closed front has no lapels: the collar is a shirt\'s; a stand collar on 
   }
   // lapelsOf says which a collar is, by the rule the builder goes by: lapels come down to the break, a top's collar
   // stays up round the neck
-  assert.deepEqual([opensFront('outer', { open: 0.02 }), opensFront('outer', { open: 0.03 }), opensFront('top', { open: 0.5 }), opensFront('outer')], [false, true, false, false]);
+  assert.deepEqual([opensFront('outer', { open: 0.02 }), opensFront('outer', { open: 0.03 }), opensFront('top', { open: 0.5 }), opensFront('top'), opensFront('dress', { open: 0.5 }), opensFront('outer')], [false, true, true, false, false, false]);
   assert.deepEqual([lapelsOf('outer', { open: 0.6, collar: 'flat' }), lapelsOf('outer', { open: 0.6, collar: 'round' }), lapelsOf('outer', { open: 0.6, collar: 'stand' }), lapelsOf('outer', { open: 0.6 }), lapelsOf('outer', { open: 0, collar: 'flat' }), lapelsOf('top', { collar: 'flat' })],
     ['notched', 'shawl', null, null, null, null]);
   for (const id of ['jacket', 'robe']) for (const collar of ['flat', 'round']) for (const open of [0, 0.02, 0.03, 0.3]) {

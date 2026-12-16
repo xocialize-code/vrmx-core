@@ -42,8 +42,8 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
 
 test('all the presets make recipes that check clean, and the schema alone agrees', () => {
   // the first generator's 21, and the accessories since: a choker and four bands, a tie and two bows, two pairs of
-  // ears and three tails, and a pleated skirt
-  assert.equal(PRESET_IDS.length, 38);
+  // ears and three tails, a pleated skirt, and a cardigan
+  assert.equal(PRESET_IDS.length, 39);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);

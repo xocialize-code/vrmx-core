@@ -106,8 +106,8 @@ test('the vocabulary: tuck is a top\'s, optional, and the last value of each top
   for (const style of Object.keys(FAMILIES.top.styles)) assert.equal(fieldsOf('top', style).at(-1), 'tuck', style);
   // no other family takes it
   for (const [family, f] of Object.entries(FAMILIES)) if (family !== 'top') for (const style of Object.keys(f.styles)) assert.ok(!fieldsOf(family, style).includes('tuck'), `${family} ${style}`);
-  // no preset gives it: a new recipe holds none, and is the recipe it was
-  for (const id of Object.keys(PRESETS)) assert.ok(!('tuck' in newRecipe(id).values), id);
+  // no preset gives it but the cardigan's: a new recipe holds none, and is the recipe it was
+  for (const id of Object.keys(PRESETS)) assert.equal(newRecipe(id).values.tuck, id === 'cardigan' ? 'out' : undefined, id);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12');
   const plain = newRecipe('tshirt'), worn = newRecipe('tshirt', { values: { tuck: 'out' } });
   assert.equal(worn.values.tuck, 'out');
