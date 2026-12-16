@@ -39,6 +39,9 @@ const shapes = {
   droop: (turn) => model([round([[0.5, 0.15], [0.5, 0.4], [0.35, 0.6], [0, 0.7]]), { pos: [[-0.35, 0.2, 0.35], [0.35, 0.2, 0.35], [0.3, 0, 0.95], [-0.3, 0, 0.95]], idx: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] }], turn), // a peak that hangs under the crown's edge
   ring: (turn) => model([round([[0.5, 0], [0.5, 0.25]])], turn),
   band: (turn) => model([box([-0.5, 0, -0.04], [-0.46, 0.9, 0.04]), box([0.46, 0, -0.04], [0.5, 0.9, 0.04]), box([-0.5, 0.9, -0.04], [0.5, 0.94, 0.04]), box([-0.4, 0.94, -0.03], [-0.3, 1.4, 0.03]), box([0.3, 0.94, -0.03], [0.4, 1.4, 0.03])], turn),
+  // headphones: cups that lean in until they all but touch below, under a band
+  phones: (turn) => model([box([-0.4, 0, -0.2], [-0.015, 0.2, 0.2]), box([0.015, 0, -0.2], [0.4, 0.2, 0.2]), box([-0.5, 0.2, -0.2], [-0.3, 0.45, 0.2]), box([0.3, 0.2, -0.2], [0.5, 0.45, 0.2]), box([-0.5, 0.45, -0.05], [-0.45, 1, 0.05]), box([0.45, 0.45, -0.05], [0.5, 1, 0.05]), box([-0.5, 1, -0.05], [0.5, 1.05, 0.05])], turn),
+  wreath: (turn) => model([round([[0.5, 0.35], [0.5, 0.55]]), box([-0.3, 0, -0.42], [-0.26, 0.4, -0.38]), box([0.26, 0, -0.42], [0.3, 0.4, -0.38])], turn), // a ring of flowers with two ends at the back
   glasses: (turn) => model([box([-0.5, 0, 0.9], [-0.08, 0.35, 0.92]), box([0.08, 0, 0.9], [0.5, 0.35, 0.92]), box([-0.08, 0.2, 0.9], [0.08, 0.23, 0.92]), box([-0.5, 0.25, 0], [-0.48, 0.28, 0.9]), box([0.48, 0.25, 0], [0.5, 0.28, 0.9])], turn),
   flatPack: (turn) => model([box([-0.4, 0, -0.25], [0.4, 1, 0.25]), box([-0.2, 0.1, 0.25], [0.2, 0.5, 0.3]), box([-0.25, 0.2, -0.28], [-0.14, 0.95, -0.25]), box([0.14, 0.2, -0.28], [0.25, 0.95, -0.25])], turn), // its straps lie on the sack
   pack: (turn) => model([box([-0.4, 0, -0.25], [0.4, 1, 0.25]), box([-0.2, 0.1, 0.25], [0.2, 0.5, 0.35]), box([-0.3, 0.2, -0.5], [-0.15, 0.95, -0.45]), box([0.15, 0.2, -0.5], [0.3, 0.95, -0.45])], turn), // as drawn: its pocket to the front, its straps behind
@@ -81,6 +84,19 @@ test('place, a ring and a band are told from a hat by their shape; the band goes
     assert.ok(b.min[1] < L.headTop - 0.1 && b.max[1] > L.headTop + 0.05, 'its ends beside the head, its ears over it');
   }
   assert.equal(ed.autoPlace(shapes.ring(), 'hat', s, { shape: 'hat' }).shape, 'hat', 'and can be told');
+});
+
+test('place, headphones go from ear to ear however near their cups are below; a wreath with two ends goes round the head by its ring', { skip: noSpec }, () => {
+  const s = ed.wearSpec(specVrm());
+  for (const turn of [0, 90]) {
+    const p = ed.autoPlace(shapes.phones(turn), 'hat', s), b = placed(shapes.phones(turn), s, 'hat', p);
+    assert.equal(p.shape, 'band', `turned ${turn}`);
+    assert.ok(b.size[0] > 0.2 && b.size[0] < 0.36 && b.size[0] > b.size[2], `turned ${turn}: ${b.size}`);
+  }
+  const p = ed.autoPlace(shapes.wreath(0), 'hat', s), b = placed(shapes.wreath(0), s, 'hat', p);
+  assert.equal(p.shape, 'band');
+  const ring = placed(shapes.ring(0), s, 'hat', ed.autoPlace(shapes.ring(0), 'hat', s));
+  near((b.min[2] + b.max[2]) / 2, (ring.min[2] + ring.max[2]) / 2, 0.005, 'its ring is over the middle of the head, as a plain ring is, and not its ends');
 });
 
 test('place, glasses: the lenses before the eyes and the arms behind, whichever way the model faces', { skip: noSpec }, () => {

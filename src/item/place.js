@@ -249,11 +249,18 @@ function inside(S, at, c, y0, y1) {
   return Math.max(0.75, (2 * Math.min(...near)) / at.size[c] || 1);
 }
 
-/** Whether the lower part is two ends apart along an axis (0 or 2) with nothing between them: a band's, or headphones'. */
+/**
+ * Whether it is two ends apart along an axis (0 or 2) with nothing between them, at its foot or a little over it: a band's
+ * ends, or headphones' (whose cups can all but touch below).
+ */
 function twoEnds(S, box, c) {
-  const low = boxIn(S, (x, y) => y <= box.min[1] + 0.3 * box.size[1]);
-  const between = boxIn(S, (x, y, z) => y <= box.min[1] + 0.3 * box.size[1] && Math.abs((c ? z : x) - low.mid[c]) < 0.1 * low.size[c]);
-  return !between || between.area < 0.01 * low.area;
+  const h = box.size[1];
+  return [[0, 0.3], [0.25, 0.5]].some(([lo, hi]) => {
+    const there = (y) => y >= box.min[1] + lo * h && y <= box.min[1] + hi * h, part = boxIn(S, (x, y) => there(y));
+    if (!part) return false;
+    const between = boxIn(S, (x, y, z) => there(y) && Math.abs((c ? z : x) - part.mid[c]) < 0.1 * part.size[c]);
+    return !between || between.area < 0.01 * part.area;
+  });
 }
 
 /** What a thing worn on the head is, by its shape: a band from ear to ear, a ring open on top, or a hat. */
@@ -279,7 +286,8 @@ function placeOnHead(S0, L, { room, shape }) {
     for (let y = L.headTop - 0.1; y < L.headTop - 0.05; y += 0.01) wide = Math.max(wide, headAt(body, y)?.wide || 0);
     const wall = inside(S, legs, 0, box.min[1] + 0.45 * (top - box.min[1]), box.min[1] + 0.75 * (top - box.min[1]));
     const size = (wide + 2 * room) / (wall * legs.size[0]);
-    return { kind, notes, k4, size, ref: [legs.mid[0], top, legs.mid[2]], target: [L.headCentre[0], L.headTop + room + 0.006, headAt(body, L.headTop - 0.07).z] };
+    const over = boxIn(S, (x, y) => y >= box.min[1] + 0.5 * h), wreath = over && over.size[2] > 0.7 * over.size[0]; // as deep as it is wide: a wreath with two ends, which goes round the head by its ring
+    return { kind, notes, k4, size, ref: [legs.mid[0], top, (wreath ? over : legs).mid[2]], target: [L.headCentre[0], L.headTop + room + 0.006, headAt(body, L.headTop - 0.07).z] };
   }
   const name = kind === 'ring' ? 'high side' : 'peak';
   // its front: where a ring stands highest; where a cap's peak reaches out past its crown, on one side and not its opposite
@@ -312,7 +320,7 @@ function placeOnHead(S0, L, { room, shape }) {
   const round = (y) => { const h = headAt(body, y); return Math.max((h.wide + 2 * room) / (wx * opening.size[0]), (h.deep + 2 * room) / (wz * opening.size[2])); }; // the size that goes round the head there
   let size = round(seatY), seat = seatY;
   if (kind === 'hat') {
-    // the hat's outer surface has to stay outside the head with its room: its sides all the way up, and its top over it.
+    // the hat has to stay outside the head with its room: its sides all the way up, and its top over it.
     // What is inside it (a lining, a crown's velvet) is out of sight and may meet the hair
     const inHead = headWith(L, 0.75 * room), c = opening.mid, M = 28, roof = new Map(), cell = (v, k) => Math.floor(((v - cbox.min[k]) / cbox.size[k]) * M);
     for (let i = 0; i < crown.p.length; i += 3) { const k = cell(crown.p[i], 0) * 64 + cell(crown.p[i + 2], 2); if (!(roof.get(k) >= crown.p[i + 1])) roof.set(k, crown.p[i + 1]); }
@@ -325,7 +333,7 @@ function placeOnHead(S0, L, { room, shape }) {
         const y = y0 + s * ((k + 0.5 - o.open) * o.H), over = (y - L.headTop) / room;
         if (k < o.open || over >= 1) return true;
         const h = headAt(body, Math.min(y, L.headTop - 0.004)), part = over > 0 ? Math.sqrt(1 - over * over) : 1;
-        return s * b.size[0] >= (h.wide + 2 * room) * part && s * b.size[2] >= (h.deep + 2 * room) * part;
+        return s * wx * b.size[0] >= (h.wide + 2 * room) * part && s * wz * b.size[2] >= (h.deep + 2 * room) * part;
       });
     };
     const top = (s, y0) => y0 + s * (cbox.max[1] - bottom) >= L.headTop + room; // and its top to stand over the head's
