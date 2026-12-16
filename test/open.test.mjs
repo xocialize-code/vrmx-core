@@ -97,6 +97,27 @@ test('shoes opened: a low shoe, which doesn’t go round the leg, keeps its heel
   assert.ok(Math.abs(back(a) - back(b)) < 0.005, `${back(a)} and ${back(b)}`);
 });
 
+/** A pair of boots with a heel: the sole `high` over the floor between the heel and the ball of the foot. */
+function heeled(high) {
+  const sole = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map((f) => [0, 0.05 * f, 0.025 - 0.125 * f, 0.025 + 0.125 * f]); // points all over the sole
+  const glb = boots([...sole, ...boot({ w: 0.05 })], 0.077), { json, bin } = parseGlb(glb), n = json.accessors[0].count, pos = new Float32Array(bin.buffer, bin.byteOffset, n * 3);
+  // the arch from z -0.05 to 0.04: what is low there drawn up, as a heel of 4 cm behind it stays on the floor
+  for (let i = 0; i < pos.length; i += 3) { const z = pos[i + 2], up = high * Math.max(0, Math.min(1, (z + 0.06) / 0.01)) * Math.max(0, Math.min(1, (0.05 - z) / 0.05)); if (up && pos[i + 1] < 0.1) pos[i + 1] = up + pos[i + 1] * (1 - up / 0.1); }
+  return buildGlb(json, bin);
+}
+test('shoes opened: the arch of a low heel comes down to the foot, which is flat; a high heel keeps its own', { skip: noSpec }, () => {
+  const s = ed.wearSpec(specVrm()), drop = { ...still(), move: [0, -0.008, 0] }; // as Place puts it: the sole a little under the floor
+  // the lowest the boot is over the middle of the left foot's arch, between points of the rings
+  const arch = (m) => { let lo = Infinity; for (let i = 0; i < m.pos.length; i += 3) if (m.pos[i] > 0 && Math.abs(m.pos[i + 2] + 0.03) < 0.012) lo = Math.min(lo, m.pos[i + 1]); return lo; };
+  const low = heeled(0.036), a = worn(low, s, drop), b = worn(low, s, opened(drop));
+  assert.ok(arch(a) > 0.012, `the arch is over the foot's sole: ${arch(a)}`);
+  assert.ok(arch(b) < 0.002, `and comes down: ${arch(b)}`);
+  const least = (m) => { let lo = Infinity; for (let i = 1; i < m.pos.length; i += 3) lo = Math.min(lo, m.pos[i]); return lo; };
+  assert.equal(least(a), least(b), 'the heel stands where it stood');
+  const high = heeled(0.07), c = worn(high, s, drop), d = worn(high, s, opened(drop));
+  assert.ok(arch(d) > arch(c) - 0.02, `a high heel's stays up: ${arch(c)}, ${arch(d)}`);
+});
+
 test('shoes opened: the place says with how much room, and the item keeps it and is made the same twice', { skip: noSpec }, async () => {
   const s = ed.wearSpec(specVrm()), spec = specVrm(), glb = boots(boot(), 0.077), p = ed.autoPlace(glb, 'shoes', s);
   assert.equal(p.feet.open, 0.003);
