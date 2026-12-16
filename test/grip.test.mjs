@@ -80,6 +80,13 @@ test('nothing in reach: a closed hand, and it says so; too thick to reach round:
   assert.match(gripOn(rod(-PALM.x, PALM.y - 0.04, 0.04), spec, 'right').notes.join(), /too thick/);
 });
 
+test('placed into the open hand, it says so', { skip: noSpec }, () => {
+  for (const r of [0.01, 0.03]) {
+    assert.match(gripOn(rod(-PALM.x, PALM.y + 0.007 - r, r), spec, 'right').notes.join(), /inside the open hand/, 'against the palm, the thumb is in it');
+    assert.doesNotMatch(gripOn(rod(-PALM.x, PALM.y - r, r), spec, 'right').notes.join(), /inside/);
+  }
+});
+
 test('the left hand is the right one seen in a mirror', { skip: noSpec }, () => {
   const R = gripOn(rod(-PALM.x, PALM.y - 0.015, 0.015), spec, 'right'), L = gripOn(rod(PALM.x, PALM.y - 0.015, 0.015), spec, 'left');
   for (const f of [...FOUR, 'Thumb']) ORDER('right', f).forEach((b, k) => {

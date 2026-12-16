@@ -6,7 +6,7 @@
 // body: a motion made for the item may refine it.
 
 import { hypot } from '../math.js';
-import { makeSurface, rayHit } from '../fit/geom.js';
+import { makeSurface, rayHit, rayTriangle } from '../fit/geom.js';
 import { bodyOf } from './place.js';
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
@@ -15,6 +15,7 @@ const BONES = { Thumb: ['Metacarpal', 'Proximal', 'Distal'], Index: ['Proximal',
 const MOST = { finger: [85, 100, 65], thumb: [60, 45, 60] };
 const ASIDE = 50; // degrees, how far the thumb may move aside: there it points straight ahead, along what is held
 const STEPS = 100;
+const ACROSS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 const ROUND = 125; // degrees in all: a finger that bends less than this doesn't reach round what it holds
 
 // the axes for a right hand, in Spec's rest pose (+X its left, +Y up, +Z forward): a finger closes about Z, the line
@@ -43,6 +44,15 @@ export function gripOn(prims, spec, side) {
   let off = 0;
   for (const p of prims) { verts.set(p.pos, off); for (const i of p.idx) tris.push(i + off / 3); off += p.pos.length; }
   const held = makeSurface(verts, Int32Array.from(tris));
+  // is a point inside it: across what is held, every way out leaves through its surface from behind
+  const within = (p) => ACROSS.every((d) => {
+    const h = rayTriangle(held, p, d, 0.2);
+    if (!h) return false;
+    const [a, b, c] = [0, 1, 2].map((k) => { const v = held.tris[h.tri * 3 + k] * 3; return [verts[v], verts[v + 1], verts[v + 2]]; });
+    const u = b.map((x, i) => x - a[i]), v = c.map((x, i) => x - a[i]);
+    return (u[1] * v[2] - u[2] * v[1]) * d[0] + (u[2] * v[0] - u[0] * v[2]) * d[1] > 0;
+  });
+  let inside = 0;
   const fingers = {}, bends = {}, touch = {}, notes = [];
   for (const f of [...FINGERS, 'Thumb']) {
     const bones = [0, 1, 2].map((k) => name(f, k)), at = bones.map((b) => spec.at(b));
@@ -58,6 +68,7 @@ export function gripOn(prims, spec, side) {
     });
     let aside = 0;
     const turns = (deg) => deg.map((d, k) => (k === 0 && aside ? after(quat(axes[0], d), quat([0, left ? -1 : 1, 0], aside)) : quat(axes[k], d)));
+    for (const { p } of skin) if (within(p)) inside++;
     const posed = (deg) => {
       const q = turns(deg);
       return skin.map(({ p, own, rest }) => {
@@ -109,6 +120,7 @@ export function gripOn(prims, spec, side) {
     touch[f] = met;
     turns(deg).forEach((q, k) => { fingers[bones[k]] = q.map((v) => Math.round(v * 1e5) / 1e5 || 0); });
   }
+  if (inside > 1) notes.push('it starts inside the open hand: move it away from the palm');
   const closed = FINGERS.filter((f) => bends[f]), met = closed.filter((f) => touch[f].includes(true));
   if (closed.length && !met.length) notes.push('the fingers close without meeting it');
   else if (met.filter((f) => bends[f][0] + bends[f][1] + bends[f][2] < ROUND).length > 1) notes.push('too thick where it is held for the fingers to reach round');

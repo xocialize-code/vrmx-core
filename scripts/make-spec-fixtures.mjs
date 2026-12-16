@@ -163,6 +163,14 @@ write('items/shoes-lift.vrmxw', itemBytes.shoes);
   r.manifest.listing = { url: 'https://example.com/items/borrowed-hat', marketplace: 'Example Market', id: 'FX-0099' };
   itemBytes.restricted = await writeItem(r);
   write('items/restricted.vrmxw', itemBytes.restricted);
+  // the sword again, with how the hand closes on it; stowed, the hand is the animation's (VRMXW §8.2, W50)
+  const g = await readItem(itemBytes.states);
+  g.manifest.id = uuid('item grip');
+  g.manifest.name = 'Sword with a grip';
+  const bend = (deg) => [0, 0, Math.round(Math.sin((deg * Math.PI) / 360) * 1e5) / 1e5, Math.round(Math.cos((deg * Math.PI) / 360) * 1e5) / 1e5];
+  g.manifest.attach.fingers = Object.fromEntries(['Index', 'Middle', 'Ring', 'Little'].flatMap((f) => [['Proximal', 55], ['Intermediate', 65], ['Distal', 42]].map(([k, d]) => [`right${f}${k}`, bend(d)])));
+  itemBytes.grip = await writeItem(g);
+  write('items/held-grip.vrmxw', itemBytes.grip);
 }
 for (const f of await fittedSamples(specBytes)) {
   const r = await readItem(f.bytes);
@@ -631,6 +639,8 @@ await itemFault('item-bad-tag.vrmxw', (m) => { m.tags = ['Head Wear']; }, { rule
 await itemFault('item-rig-not-humanoid.vrmxw', (m) => { m.rig.humanBones.hatBrim = m.rig.humanBones.head; }, { rule: 'every name in rig.humanBones is a VRM 1.0 humanoid bone', section: 'VRMXW §13 Rig', codes: ['item.rig'], spec: ['schema.item'] });
 await itemFault('item-rig-node-missing.vrmxw', (m) => { m.rig.humanBones.neck = 9999; }, { rule: 'every index in rig.humanBones is a node in the model', section: 'VRMXW §13 Rig', codes: ['item.rig'], spec: ['item.rig'] });
 await itemFault('item-pin-without-attach.vrmxw', (m) => { m.attach = null; }, { rule: 'a pinned item names the humanoid bone it follows', section: 'VRMXW §8, §13 Pin', codes: ['item.attach'], spec: ['schema.item'] });
+await itemFault('item-fingers-not-unit.vrmxw', (m) => { m.attach.fingers.rightIndexDistal = [0, 0, 0.5, 0.5]; }, { rule: 'each finger\'s turn is a unit quaternion', section: 'VRMXW §8.2, W50, §13 Fingers', codes: ['item.fingers'], spec: ['item.fingers'] }, itemBytes.grip);
+await itemFault('item-fingers-not-a-finger.vrmxw', (m) => { m.attach.fingers.rightFoot = [0, 0, 0, 1]; }, { rule: 'fingers names only finger and thumb bones', section: 'VRMXW §8.2, W50, §13 Fingers', codes: ['item.fingers'], spec: ['schema.item'] }, itemBytes.grip);
 await itemFault('item-state-name-twice.vrmxw', (m) => { m.states[1].name = 'held'; }, { rule: 'state names are unique', section: 'VRMXW §8, §13 States', codes: ['item.state'], spec: ['item.state'] }, itemBytes.states);
 await itemFault('item-state-bone-not-rigged.vrmxw', (m) => { m.states[1].bone = 'leftFoot'; }, { rule: 'each state\'s bone is in rig.humanBones', section: 'VRMXW §8, §13 States', codes: ['item.state'], spec: ['item.state'] }, itemBytes.states);
 await itemFault('item-state-shows-unknown-mesh.vrmxw', (m) => { m.states[0].show = [...m.states[0].show, 'Hood']; }, { rule: 'each show name is a mesh node\'s', section: 'VRMXW §8, W24, §13 States', codes: ['item.state'], spec: ['item.state'] }, itemBytes.shown);
@@ -708,6 +718,7 @@ const VALID = {
   'items/worn-skinned.vrmxw': { what: 'a worn, skinned top: MToon with a texture, a ribbon on three bones of its own with a spring and a collider, a thumbnail, a listing', covers: 'VRMXW §5.3, §5.5, §11' },
   'items/pinned.vrmxw': { what: 'a hat pinned to the head', covers: 'VRMXW §5.4, §8' },
   'items/states-pinned.vrmxw': { what: 'a sword with two states: held in the right hand, stowed on the upper chest with a matrix; state tags', covers: 'VRMXW §8' },
+  'items/held-grip.vrmxw': { what: 'the sword with how the hand closes on it: fingers beside attach.bone, for the state that holds it', covers: 'VRMXW §8.2, W50' },
   'items/states-shown.vrmxw': { what: 'a worn top whose ribbon is a part of its own; states name the parts they show', covers: 'VRMXW §8, W24' },
   'items/animated.vrmxw': { what: 'a staff that brings a clip and a set requiring its own tag, and carries a vendor extension with a file', covers: 'VRMXW §9, §10' },
   'items/hair.vrmxw': { what: 'a hair piece made from drawn strands (type hair, fit head)', covers: 'VRMXW §6, §7; EDITS §6' },
