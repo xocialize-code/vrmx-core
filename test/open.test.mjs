@@ -115,6 +115,10 @@ test('shoes opened: the arch of a low heel comes down to the foot, which is flat
   const least = (m) => { let lo = Infinity; for (let i = 1; i < m.pos.length; i += 3) lo = Math.min(lo, m.pos[i]); return lo; };
   assert.equal(least(a), least(b), 'the heel stands where it stood');
   const high = heeled(0.07), c = worn(high, s, drop), d = worn(high, s, opened(drop));
+  // and its heel isn't pulled about by the foot that hangs out under it: what stands behind the arch, near the floor, stays
+  const heel = (m) => { const v = []; for (let i = 0; i < m.pos.length; i += 3) if (c.pos[i] > 0 && c.pos[i + 2] < -0.062 && c.pos[i + 1] < 0.03) v.push(m.pos[i], m.pos[i + 1], m.pos[i + 2]); return v; };
+  const was = heel(c), now = heel(d); assert.ok(was.length > 30);
+  was.forEach((v, i) => assert.ok(Math.abs(v - now[i]) < 0.004, `${v} and ${now[i]}`));
   assert.ok(arch(d) > arch(c) - 0.02, `a high heel's stays up: ${arch(c)}, ${arch(d)}`);
 });
 

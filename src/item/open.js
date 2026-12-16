@@ -114,6 +114,7 @@ function bend(shoe, leg, room, ankle) {
  * 2. The arch of a low heel brought down to just under the foot, which is flat: over each part of the foot's sole, what is
  * between the floor and the arch is pressed together and what is over it drawn down, so nothing folds and the underside
  * stays. A high heel (more than HEEL to bring down) is left: it holds a foot that stands on its toes. Moves `shoe.verts`.
+ * → { moved: at most, metres, heel: how high a high heel's arch is, or 0 }
  */
 function arch(shoe, leg, room, floor) {
   const cell = 0.005, cells = new Map(), key = (i, j) => (i + 1024) * 4096 + j + 1024;
@@ -122,12 +123,14 @@ function arch(shoe, leg, room, floor) {
     const k = key(Math.floor(leg.pts[i] / cell), Math.floor(leg.pts[i + 2] / cell)), c = cells.get(k);
     if (!c || leg.pts[i + 1] < c.p[1]) cells.set(k, { p: [leg.pts[i], leg.pts[i + 1], leg.pts[i + 2]], i: Math.floor(leg.pts[i] / cell), j: Math.floor(leg.pts[i + 2] / cell) });
   }
-  const surface = makeSurface(shoe.verts, shoe.tris), asks = []; let most = 0;
+  const surface = makeSurface(shoe.verts, shoe.tris), asks = [], over = []; // what is to come down, and what is too far over the foot
   for (const c of cells.values()) {
     const up = rayHit(surface, [c.p[0], floor - 0.001, c.p[2]], [0, 1, 0], 0.1), high = floor - 0.001 + up, by = high - (c.p[1] - room);
-    if (up < 0.1 && by > 0.001) { asks.push({ x: c.p[0], z: c.p[2], high, by }); most = Math.max(most, by); }
+    if (up < 0.1 && by > 0.001) (by > HEEL ? over : asks).push({ x: c.p[0], z: c.p[2], high, by });
   }
-  if (asks.length < 8 || most > HEEL) return 0;
+  // (a patch of 2 cm²: less is a hole in the model)
+  if (over.length >= 8) return { moved: 0, heel: Math.max(...over.map((a) => a.high)) };
+  if (asks.length < 24) return { moved: 0, heel: 0 }; // (6 cm²: less is a groove in the tread)
   let moved = 0;
   for (let v = 0; v < shoe.used.length; v++) {
     const x = shoe.verts[v * 3], y = shoe.verts[v * 3 + 1], z = shoe.verts[v * 3 + 2];
@@ -139,11 +142,11 @@ function arch(shoe, leg, room, floor) {
     const now = y <= a ? floor + ((y - floor) * (to - floor)) / (a - floor) : y < end ? to + ((y - a) * (end - to)) / (end - a) : y;
     shoe.verts[v * 3 + 1] = now; moved = Math.max(moved, y - now);
   }
-  return moved;
+  return { moved, heel: 0 };
 }
 
 /** 3. What skin still comes through pushes the shoe out: moves `shoe.verts`; what it moved at most (metres). */
-function push(shoe, leg, room, floor) {
+function push(shoe, leg, room, floor, heel) {
   const from = shoe.verts.slice();
   let top = -Infinity; for (let i = 0; i < shoe.used.length; i++) if (shoe.used[i]) top = Math.max(top, from[i * 3 + 1]);
   const first = makeSurface(from, shoe.tris), skin = []; // the skin's points, and how far under each the foot's other side is
@@ -153,6 +156,7 @@ function push(shoe, leg, room, floor) {
     const p = [leg.pts[i], leg.pts[i + 1], leg.pts[i + 2]], n = [leg.pts[i + 3], leg.pts[i + 4], leg.pts[i + 5]], in_ = n.map((v) => -v);
     const t = rayHit(leg.surface, p.map((v, c) => v + in_[c] * 0.002), in_, 0.12), deep = Math.min(THROUGH, 0.45 * (Math.min(t, 0.12) + 0.002));
     if (!over(p, n, deep)) continue; // no shoe there: its throat, or over its collar
+    if (p[1] < heel && rayHit(first, p, [0, -1, 0], 0.15) === Infinity) continue; // it hangs out under a high heel's arch, which keeps its shape
     // at an edge of it, where a little further up there is none, skin may show: the edge stays as it was made
     const l = Math.sqrt(Math.max(0, 1 - n[1] * n[1])), up = l > 0.3 ? [-n[0] * n[1] / l, l, -n[2] * n[1] / l] : null;
     skin.push({ p, n, in_, deep, edge: !!up && !over(p.map((v, c) => v + up[c] * EDGE), n, deep) });
@@ -210,8 +214,9 @@ export function openShoes(prims, sides, spec, { room = 0.003, floor = 0 } = {}) 
     if (!shoe.tris.length) return;
     const ankle = spec.at(side > 0 ? 'leftFoot' : 'rightFoot')[1];
     done.bent = Math.max(done.bent, bend(shoe, legs[k], room, ankle));
-    done.arch = Math.max(done.arch, arch(shoe, legs[k], room, floor));
-    done.pushed = Math.max(done.pushed, push(shoe, legs[k], room, floor));
+    const { moved, heel } = arch(shoe, legs[k], room, floor);
+    done.arch = Math.max(done.arch, moved);
+    done.pushed = Math.max(done.pushed, push(shoe, legs[k], room, floor, heel));
     shoe.put();
   });
   prims.forEach((p, k) => {
