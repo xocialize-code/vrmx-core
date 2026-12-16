@@ -36,9 +36,11 @@ function round(outline, N = 32) {
 const shapes = {
   hat: (turn) => model([round([[1, 0], [0.5, 0.02], [0.5, 0.5], [0, 0.55]])], turn), // a brim twice the crown's width
   cap: (turn) => model([round([[0.5, 0], [0.5, 0.3], [0.35, 0.5], [0, 0.6]]), box([-0.3, 0, 0.4], [0.3, 0.03, 1])], turn), // its peak at +Z
+  droop: (turn) => model([round([[0.5, 0.15], [0.5, 0.4], [0.35, 0.6], [0, 0.7]]), { pos: [[-0.35, 0.2, 0.35], [0.35, 0.2, 0.35], [0.3, 0, 0.95], [-0.3, 0, 0.95]], idx: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] }], turn), // a peak that hangs under the crown's edge
   ring: (turn) => model([round([[0.5, 0], [0.5, 0.25]])], turn),
   band: (turn) => model([box([-0.5, 0, -0.04], [-0.46, 0.9, 0.04]), box([0.46, 0, -0.04], [0.5, 0.9, 0.04]), box([-0.5, 0.9, -0.04], [0.5, 0.94, 0.04]), box([-0.4, 0.94, -0.03], [-0.3, 1.4, 0.03]), box([0.3, 0.94, -0.03], [0.4, 1.4, 0.03])], turn),
   glasses: (turn) => model([box([-0.5, 0, 0.9], [-0.08, 0.35, 0.92]), box([0.08, 0, 0.9], [0.5, 0.35, 0.92]), box([-0.08, 0.2, 0.9], [0.08, 0.23, 0.92]), box([-0.5, 0.25, 0], [-0.48, 0.28, 0.9]), box([0.48, 0.25, 0], [0.5, 0.28, 0.9])], turn),
+  flatPack: (turn) => model([box([-0.4, 0, -0.25], [0.4, 1, 0.25]), box([-0.2, 0.1, 0.25], [0.2, 0.5, 0.3]), box([-0.25, 0.2, -0.28], [-0.14, 0.95, -0.25]), box([0.14, 0.2, -0.28], [0.25, 0.95, -0.25])], turn), // its straps lie on the sack
   pack: (turn) => model([box([-0.4, 0, -0.25], [0.4, 1, 0.25]), box([-0.2, 0.1, 0.25], [0.2, 0.5, 0.35]), box([-0.3, 0.2, -0.5], [-0.15, 0.95, -0.45]), box([0.15, 0.2, -0.5], [0.3, 0.95, -0.45])], turn), // as drawn: its pocket to the front, its straps behind
   stick: () => model([box([-0.02, 0, -0.02], [0.02, 1, 0.02])]),
   sword: (down) => model([box([-0.02, 0, -0.02], [0.02, 0.2, 0.02]), box([-0.15, 0.2, -0.02], [0.15, 0.24, 0.02]), box([-0.03, 0.24, -0.01], [0.03, 1, 0.01])].map((p) => (down ? { ...p, pos: p.pos.map(([x, y, z]) => [-x, 1 - y, z]) } : p))),
@@ -59,8 +61,9 @@ test('place, a hat: by its crown and not its brim, over the head with room for h
   assert.ok(b.min[1] > L.eyes[1] && b.min[1] < L.headTop - 0.04, 'its brim over the eyes, and down on the head');
   // more room makes it larger
   assert.ok(ed.autoPlace(shapes.hat(), 'hat', s, { room: 0.04 }).size > p.size * 1.1);
-  for (const turn of [0, 90, 180, 270]) {
-    const glb = shapes.cap(turn), c = placed(glb, s, 'hat', ed.autoPlace(glb, 'hat', s));
+  for (const kind of ['cap', 'droop']) for (const turn of [0, 90, 180, 270]) {
+    const glb = shapes[kind](turn), p = ed.autoPlace(glb, 'hat', s), c = placed(glb, s, 'hat', p);
+    assert.ok(p.size > 0.2 && p.size < 0.35, `${kind}: its crown is the head's size, not its peak's: ${p.size}`);
     assert.ok(c.max[2] + c.min[2] > 0.03, `turned ${turn}: the peak is to the front`);
   }
 });
@@ -92,8 +95,8 @@ test('place, glasses: the lenses before the eyes and the arms behind, whichever 
 
 test('place, a pack: its straps to the back, as tall as most of the torso, whichever way the model faces', { skip: noSpec }, () => {
   const s = ed.wearSpec(specVrm()), L = ed.specLandmarks(s);
-  for (const turn of [0, 90, 180, 270]) {
-    const glb = shapes.pack(turn), p = ed.autoPlace(glb, 'back', s), b = placed(glb, s, 'back', p);
+  for (const kind of ['pack', 'flatPack']) for (const turn of [0, 90, 180, 270]) {
+    const glb = shapes[kind](turn), p = ed.autoPlace(glb, 'back', s), b = placed(glb, s, 'back', p);
     near(b.size[1], 0.9 * (L.shoulder - L.hips), 0.002, 'its height');
     near(((p.turn[1] + turn) % 360 + 360) % 360, 180, 0.01, 'its pocket away from the body');
     assert.ok(b.min[2] < -0.2 && b.max[1] < L.shoulder + 0.03, 'behind');

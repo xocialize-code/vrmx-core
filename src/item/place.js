@@ -185,8 +185,16 @@ const toFront = (x, z) => (Math.abs(z) >= Math.abs(x) ? (z >= 0 ? 0 : 2) : x > 0
 
 // ---- the head -------------------------------------------------------------------------------------------
 
-/** Spec's bare head at a height: its width and depth, and the middle of its depth, with the face. */
-function headAt(body, y) {
+const heads = new WeakMap();
+/** Spec's bare head at a height (to the mm): its width and depth, and the middle of its depth, with the face. */
+function headAt(body, at) {
+  let rows = heads.get(body);
+  if (!rows) heads.set(body, (rows = new Map()));
+  const mm = Math.round(at * 1000);
+  if (!rows.has(mm)) rows.set(mm, readHead(body, mm / 1000));
+  return rows.get(mm);
+}
+function readHead(body, y) {
   let x = 0, lo = Infinity, hi = -Infinity;
   for (const pts of [body.pts, body.facePts]) for (let i = 0; i < pts.length; i += 3) {
     if (Math.abs(pts[i + 1] - y) > 0.008) continue;
@@ -195,8 +203,23 @@ function headAt(body, y) {
   return Number.isFinite(lo) ? { wide: 2 * x, deep: hi - lo, z: (lo + hi) / 2 } : null;
 }
 
-const SEAT = 0.075; // how far under the top of the head a hat's opening comes: above the brows
+const SEAT = 0.075; // how far under the top of the head a hat's opening comes: above the brows, for its brim
+const PULLED = 0.1; // one with no brim is pulled down to them
+const PEAK_SEAT = 0.11; // a cap's is its back edge, which comes lower than its front
+const RAISE = 0.054; // as far as a hat is raised to clear the head, before it is made larger
 const RING_SEAT = 0.05;
+
+/** Whether a point is inside Spec's bare head with `room` round it, over the top as well. */
+function headWith(L, room) {
+  return (x, y, z) => {
+    const over = y - L.headTop;
+    if (over >= room) return false;
+    const h = headAt(L.body, Math.min(y, L.headTop - 0.004));
+    if (!h) return false;
+    const k = over > 0 ? Math.sqrt(1 - (over / room) ** 2) : 1;
+    return hypot((x - L.headCentre[0]) / (h.wide / 2 + room), (z - h.z) / (h.deep / 2 + room)) < k;
+  };
+}
 
 /** A hat's outline in slabs from the bottom up, and the slab its opening is at: above the brim, where it stops narrowing. */
 function outline(S, box) {
@@ -204,9 +227,11 @@ function outline(S, box) {
   const slabs = Array.from({ length: N }, (_, k) => boxIn(S, (x, y) => y >= box.min[1] + k * H - 1e-9 && y <= box.min[1] + (k + 1) * H + 1e-9));
   for (let k = 1; k < N; k++) slabs[k] ||= slabs[k - 1];
   for (let k = N - 2; k >= 0; k--) slabs[k] ||= slabs[k + 1];
-  let open = 0;
-  for (let k = 0; k < N / 2; k++) if (slabs[k + 1].size[0] < 0.88 * slabs[k].size[0] || slabs[k + 1].size[2] < 0.88 * slabs[k].size[2]) open = k + 1;
-  return { slabs, H, open };
+  const m = slabs[N / 2];
+  let open = Math.max(0, slabs.findIndex((b) => b.size[0] >= 0.7 * m.size[0] && b.size[2] >= 0.7 * m.size[2])); // (not a piece that hangs under it)
+  const start = open;
+  for (let k = open; k < N / 2; k++) if (slabs[k + 1].size[0] < 0.88 * slabs[k].size[0] || slabs[k + 1].size[2] < 0.88 * slabs[k].size[2]) open = k + 1;
+  return { slabs, H, open, brim: open > start };
 }
 
 /**
@@ -234,8 +259,9 @@ function twoEnds(S, box, c) {
 /** What a thing worn on the head is, by its shape: a band from ear to ear, a ring open on top, or a hat. */
 function headShape(S, box) {
   if (twoEnds(S, box, 0) || twoEnds(S, box, 2)) return 'band';
-  const h = box.size[1], low = boxIn(S, (x, y) => y <= box.min[1] + 0.2 * h);
-  const over = boxIn(S, (x, y, z) => y > box.min[1] + 0.25 * h && hypot((x - low.mid[0]) / low.size[0], (z - low.mid[2]) / low.size[2]) < 0.2);
+  // open on top: nothing over the middle of its lower edge, nor over the middle of its half height (a cap's peak can hang lower)
+  const h = box.size[1], half = (x, y) => y > box.min[1] + 0.4 * h && y < box.min[1] + 0.6 * h;
+  const over = [boxIn(S, (x, y) => y <= box.min[1] + 0.2 * h), boxIn(S, half)].some((at) => at && boxIn(S, (x, y, z) => y > box.min[1] + 0.25 * h && hypot((x - at.mid[0]) / at.size[0], (z - at.mid[2]) / at.size[2]) < 0.2));
   return over ? 'hat' : 'ring';
 }
 
@@ -255,38 +281,61 @@ function placeOnHead(S0, L, { room, shape }) {
     const size = (wide + 2 * room) / (wall * legs.size[0]);
     return { kind, notes, k4, size, ref: [legs.mid[0], top, legs.mid[2]], target: [L.headCentre[0], L.headTop + room + 0.006, headAt(body, L.headTop - 0.07).z] };
   }
-  const o = outline(S, box);
-  const seatY = L.headTop - (kind === 'ring' ? RING_SEAT : SEAT);
-  const at = headAt(body, seatY);
-  const opening = kind === 'ring' ? boxIn(S, (x, y) => y <= box.min[1] + 0.2 * box.size[1]) : o.slabs[o.open];
-  // its front: where the brim reaches furthest past the opening (a cap's peak), or where a ring stands highest
-  const ahead = kind === 'ring' ? boxIn(S, (x, y) => y >= box.max[1] - 0.12 * box.size[1]).mid : boxIn(S, (x, y) => y <= box.min[1] + (o.open + 1) * o.H).mid;
-  const off = [ahead[0] - opening.mid[0], ahead[2] - opening.mid[2]];
-  if (Math.max(Math.abs(off[0]), Math.abs(off[1])) > (kind === 'ring' ? 0.2 : 0.08) * Math.max(opening.size[0], opening.size[2])) {
-    const k = toFront(off[0], off[1]);
-    if (k) { notes.push(`turned ${k * 90 > 180 ? -90 : k * 90} degrees, its ${kind === 'ring' ? 'high side' : 'peak'} to the front`); const r = placeOnHead(turned(S, k), L, { room, shape: kind }); return { ...r, k4: k4 + k + r.k4, notes: [...notes, ...r.notes] }; }
+  const name = kind === 'ring' ? 'high side' : 'peak';
+  // its front: where a ring stands highest; where a cap's peak reaches out past its crown, on one side and not its opposite
+  let o = kind === 'hat' ? outline(S, box) : null, crown = S, front = null, peaked = false;
+  if (kind === 'ring') {
+    const c = boxIn(S, (x, y) => y <= box.min[1] + 0.2 * box.size[1]).mid, tall = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => boxIn(S, (X, Y, Z) => (X - c[0]) * x + (Z - c[2]) * z > 0.85 * hypot(X - c[0], Z - c[2]))?.max[1] ?? -Infinity);
+    const most = Math.max(...tall);
+    if (tall[0] < most - 0.04 * box.size[1]) front = [[0, 1], [1, 0], [0, -1], [-1, 0]][tall.indexOf(most)];
+  } else {
+    const m = o.slabs[o.slabs.length / 2], lower = o.slabs.slice(0, o.slabs.length / 2);
+    const past = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => { const c = x ? 0 : 2; return { x, z, by: Math.max(...lower.map((b) => (x + z > 0 ? b.max[c] - m.max[c] : m.min[c] - b.min[c]))) / m.size[c] }; });
+    const far = past.reduce((p, q) => (q.by > p.by ? q : p)), other = past.find((p) => p.x === -far.x && p.z === -far.z);
+    if (far.by > 0.2 && other.by < 0.4 * far.by) front = [far.x, far.z];
   }
-  const bottom = kind === 'ring' ? box.min[1] : box.min[1] + o.open * o.H;
-  const [wx, wz] = [0, 2].map((c) => inside(S, opening, c, bottom, kind === 'ring' ? box.min[1] + 0.35 * box.size[1] : bottom + 2 * o.H));
-  let size = Math.max((at.wide + 2 * room) / (wx * opening.size[0]), (at.deep + 2 * room) / (wz * opening.size[2]));
-  let seat = seatY;
-  if (kind === 'hat') {
-    // the crown has to clear the head all the way up: raised a little where it doesn't, then made larger
-    const clears = (s, y0) => o.slabs.every((b, k) => {
-      if (k < o.open) return true;
-      const y = y0 + s * ((k + 0.5) * o.H - o.open * o.H);
-      if (y > L.headTop + room) return true;
-      const hd = headAt(body, Math.min(y, L.headTop - 0.004)), over = Math.max(0, y - L.headTop) / room;
-      const shrink = over > 0 ? Math.sqrt(Math.max(0, 1 - over * over)) : 1;
-      return s * wx * b.size[0] >= (hd.wide + 2 * room) * shrink && s * wz * b.size[2] >= (hd.deep + 2 * room) * shrink;
-    });
-    const top = (s, y0) => y0 + s * (box.max[1] - bottom) >= L.headTop + room; // and its top to stand over the head's
-    const first = size;
-    search: for (; ; size *= 1.03) {
-      for (seat = seatY; seat < seatY + 0.0301; seat += 0.003) if (top(size, seat) && clears(size, seat)) break search;
-      if (size > 1.6 * first) { notes.push('no size of it clears the head: look at it'); size = first; seat = seatY + 0.03; break; }
+  if (front) {
+    const k = toFront(front[0], front[1]);
+    if (k) { notes.push(`turned, its ${name} to the front`); const r = placeOnHead(turned(S, k), L, { room, shape: kind }); return { ...r, k4: k4 + k + r.k4, notes: [...notes, ...r.notes] }; }
+    if (kind === 'hat') { // the crown alone, without what reaches out in front of it
+      const m = o.slabs[o.slabs.length / 2], edge = m.max[2] + 0.02 * m.size[2], p = [], a = [];
+      for (let i = 0; i < S.a.length; i++) if (S.p[i * 3 + 2] <= edge) { p.push(S.p[i * 3], S.p[i * 3 + 1], S.p[i * 3 + 2]); a.push(S.a[i]); }
+      crown = { p: Float64Array.from(p), a: Float64Array.from(a) };
+      o = outline(crown, boxIn(crown)); peaked = true;
     }
   }
+  const cbox = peaked ? boxIn(crown) : box;
+  const seatY = L.headTop - (kind === 'ring' ? RING_SEAT : peaked ? PEAK_SEAT : o.brim ? SEAT : PULLED), at = headAt(body, seatY);
+  const opening = kind === 'ring' ? boxIn(S, (x, y) => y <= box.min[1] + 0.2 * box.size[1]) : o.slabs[o.open];
+  const bottom = kind === 'ring' ? box.min[1] : cbox.min[1] + o.open * o.H;
+  const [wx, wz] = [0, 2].map((c) => inside(crown, opening, c, bottom, kind === 'ring' ? box.min[1] + 0.35 * box.size[1] : bottom + 2 * o.H));
+  const round = (y) => { const h = headAt(body, y); return Math.max((h.wide + 2 * room) / (wx * opening.size[0]), (h.deep + 2 * room) / (wz * opening.size[2])); }; // the size that goes round the head there
+  let size = round(seatY), seat = seatY;
+  if (kind === 'hat') {
+    // the hat's outer surface has to stay outside the head with its room: its sides all the way up, and its top over it.
+    // What is inside it (a lining, a crown's velvet) is out of sight and may meet the hair
+    const inHead = headWith(L, 0.75 * room), c = opening.mid, M = 28, roof = new Map(), cell = (v, k) => Math.floor(((v - cbox.min[k]) / cbox.size[k]) * M);
+    for (let i = 0; i < crown.p.length; i += 3) { const k = cell(crown.p[i], 0) * 64 + cell(crown.p[i + 2], 2); if (!(roof.get(k) >= crown.p[i + 1])) roof.set(k, crown.p[i + 1]); }
+    const tops = [...roof].map(([k, y]) => [cbox.min[0] + ((Math.floor(k / 64) + 0.5) / M) * cbox.size[0] - c[0], y - bottom, cbox.min[2] + (((k % 64) + 0.5) / M) * cbox.size[2] - c[2]]).filter((v) => v[1] > 0);
+    const clears = (s, y0) => {
+      let hit = 0;
+      for (const [x, y, z] of tops) if (inHead(L.headCentre[0] + s * x, y0 + s * y, at.z + s * z)) hit++;
+      if (hit > 0.01 * tops.length) return false;
+      return o.slabs.every((b, k) => {
+        const y = y0 + s * ((k + 0.5 - o.open) * o.H), over = (y - L.headTop) / room;
+        if (k < o.open || over >= 1) return true;
+        const h = headAt(body, Math.min(y, L.headTop - 0.004)), part = over > 0 ? Math.sqrt(1 - over * over) : 1;
+        return s * b.size[0] >= (h.wide + 2 * room) * part && s * b.size[2] >= (h.deep + 2 * room) * part;
+      });
+    };
+    const top = (s, y0) => y0 + s * (cbox.max[1] - bottom) >= L.headTop + room; // and its top to stand over the head's
+    const seats = []; for (let y = seatY; y < seatY + RAISE + 1e-4; y += 0.003) seats.push([y, round(y)]);
+    search: for (let grow = 1; ; grow *= 1.03) {
+      for (const [y, fits] of seats) if (top(grow * fits, y) && clears(grow * fits, y)) { seat = y; size = grow * fits; break search; }
+      if (grow > 1.6) { notes.push('no size of it clears the head: look at it'); [seat, size] = seats.at(-1); break; }
+    }
+  }
+  if (size * Math.max(opening.size[0], opening.size[2]) > 0.4) notes.push('far larger than a head: look at it');
   return { kind, notes, k4, size, ref: [opening.mid[0], bottom, opening.mid[2]], target: [L.headCentre[0], seat, at.z] };
 }
 
@@ -324,15 +373,16 @@ function placeOnBack(S0, L) {
     }
     const stands = (m, sign) => {
       const side = [], middle = [];
-      for (const [key, z] of m) { const x = (Math.floor(key / N) + 0.5) / N, y = ((key % N) + 0.5) / N; if (y < 0.45 || y > 0.85) continue; const off = Math.abs(x - 0.5); if (off < 0.09) middle.push(sign * z); else if (off > 0.17 && off < 0.36) side.push(sign * z); }
-      return side.length && middle.length ? (mid(side) - mid(middle)) / box.size[2] : 0;
+      for (const [key, z] of m) { const x = (Math.floor(key / N) + 0.5) / N, y = ((key % N) + 0.5) / N; if (y < 0.45 || y > 0.85) continue; const off = Math.abs(x - 0.5); if (off < 0.07) middle.push(sign * z); else if (off > 0.1 && off < 0.36) side.push(sign * z); }
+      side.sort((a, b) => a - b);
+      return side.length && middle.length ? (side[Math.floor(0.75 * side.length)] - mid(middle)) / box.size[2] : 0;
     };
     const flat = [...near].filter(([key]) => Math.abs((Math.floor(key / N) + 0.5) / N - 0.5) < 0.1 && (key % N) / N > 0.2 && (key % N) / N < 0.8).map(([, z]) => z);
     return { box, front: stands(near, 1), back: stands(far, -1), face: flat.length ? mid(flat) : box.max[2] };
   };
   // two straps stand out past the sack between them: that side goes to the back
   const ways = [0, 1, 2, 3].map((k) => { const q = read(k ? turned(S0, k) : S0); return { ...q, k, by: q.front - q.back }; });
-  const best = ways.reduce((a, b) => (b.by > a.by + 1e-9 ? b : a)), found = best.by > 0.08;
+  const best = ways.reduce((a, b) => (b.by > a.by + 1e-9 ? b : a)), next = Math.max(...ways.filter((w) => w !== best).map((w) => w.by)), found = best.by > 0.03 && best.by > next + 0.05;
   const r = found ? best : ways[0], k4 = r.k;
   if (!found) notes.push('no straps found: left facing as it came');
   else if (k4) notes.push('turned, its straps to the back');
@@ -440,8 +490,11 @@ function pairCut(prims, centre, k) {
   return best;
 }
 
-/** One shoe (its samples, placed) against the foot on its side: the share of the foot's points that come outside it. */
-function footOut(shoe, foot, upTo = Infinity) {
+/** One shoe (its samples, placed) against the foot on its side: the share of the foot's points that come outside it,
+ * sideways, or (forward of `toes`) up through its top. */
+function footOut(shoe, foot, upTo = Infinity, toes = Infinity) {
+  const CELL = 0.008, roof = new Map(), cell = (x, z) => Math.round(x / CELL) * 4096 + Math.round(z / CELL);
+  for (let i = 0; i < shoe.length; i += 3) { const k = cell(shoe[i], shoe[i + 2]); if (!(roof.get(k) >= shoe[i + 1])) roof.set(k, shoe[i + 1]); }
   const BAND = 0.006, SECT = 24, reach = new Map(), mids = new Map();
   const bandOf = (y) => Math.floor(y / BAND);
   const boxes = new Map();
@@ -453,6 +506,7 @@ function footOut(shoe, foot, upTo = Infinity) {
   let n = 0, out = 0;
   for (let i = 0; i < foot.length; i += 3) {
     if (foot[i + 1] > upTo) continue;
+    if (foot[i + 2] > toes && foot[i + 1] > 0.02) { const h = roof.get(cell(foot[i], foot[i + 2])); if (h !== undefined && h > 0.02 && foot[i + 1] > h + 0.0005) { n++; out++; continue; } }
     const b = bandOf(foot[i + 1]), c = mids.get(b);
     if (!c) { if (foot[i + 1] < 0.025 && b < lowest) { n++; out++; } continue; }
     const x = foot[i] - c[0], z = foot[i + 2] - c[1], r = reach.get(b * SECT + sector(x, z));
@@ -504,27 +558,29 @@ function placeShoes(prims, centre, S0, L) {
   if (bits) notes.push('loose bits hang under a sole: its lift is taken from the sole');
   const len = (pair.left.sole.size[2] + pair.right.sole.size[2]) / 2, thick = (insole(pair.left) + insole(pair.right)) / 2;
   const want = (feet.left.low.size[2] + feet.right.low.size[2]) / 2;
-  // a try: how large, how far its underside is under the foot (metres), and how far forward of the foot's middle
-  const put = (t, side) => { const m = pair[side], f = feet[side].low; return [f.mid[0] - t.size * m.sole.mid[0], -t.size * m.box.min[1] - t.under, f.mid[2] + t.ahead - t.size * m.sole.mid[2]]; };
+  // a try: how large, how much wider, how far its underside is under the foot (metres), and how far forward of the foot's middle
+  const put = (t, side) => { const m = pair[side], f = feet[side].low; return [f.mid[0] - t.size * t.wide * m.sole.mid[0], -t.size * m.box.min[1] - t.under, f.mid[2] + t.ahead - t.size * m.sole.mid[2]]; };
   const out = (t, upTo) => {
     let n = 0, o = 0;
-    for (const side of ['left', 'right']) { const d = put(t, side), q = pair[side].q, w = new Float64Array(q.length); for (let i = 0; i < q.length; i++) w[i] = q[i] * t.size + d[i % 3]; const r = footOut(w, feet[side].foot, upTo); n += r.n; o += r.out; }
+    for (const side of ['left', 'right']) { const d = put(t, side), q = pair[side].q, w = new Float64Array(q.length); for (let i = 0; i < q.length; i++) w[i] = q[i] * t.size * (i % 3 ? 1 : t.wide) + d[i % 3]; const r = footOut(w, feet[side].foot, upTo, feet[side].low.mid[2]); n += r.n; o += r.out; }
     return n ? o / n : 1;
   };
-  // as long as the foot and a little more, standing on its own sole; then higher, further forward or back, and longer,
-  // while the foot still comes through it. What is nearest the first try wins where they do alike
+  // as long as the foot and a little more, standing on its own sole; then higher, further forward or back, wider and
+  // longer, as far as that keeps the foot from coming through it: each costs a little, so what is least changed wins
   let best = null;
-  for (let m = 1.06; m < 1.261; m += 0.04) {
-    const size = (m * want) / len, before = best?.shows, sole = Math.max(SOLE, size * thick);
+  for (let m = 1.06; m < 1.261; m += 0.04) for (const wide of [1, 1.08, 1.16, 1.24]) {
+    const size = (m * want) / len, sole = Math.max(SOLE, size * thick);
     for (const k of [1, 0.5, 0]) for (const ahead of [0, 0.006, -0.006, 0.012, -0.012]) {
-      if (best && best.shows <= 0.01) break;
-      const t = { size, under: SOLE + k * (sole - SOLE), ahead }, shows = out(t, FOOT);
-      if (!best || shows < (size > best.size ? before - 0.01 : best.shows - 0.003)) best = { ...t, shows };
+      const cost = 0.15 * (m - 1.06) + 0.05 * (wide - 1) + 0.002 * (1 - k) + 0.1 * Math.abs(ahead);
+      if (best && cost >= best.cost) continue;
+      const t = { size, wide, under: SOLE + k * (sole - SOLE), ahead }, shows = out(t, FOOT);
+      if (!best || shows + cost < best.cost) best = { ...t, cost: shows + cost };
     }
   }
-  const shows = out(best), size = best.size;
+  const shows = out(best), { size, wide } = best;
+  if (wide > 1) notes.push(`made ${Math.round((wide - 1) * 100)} % wider, for Spec's foot`);
   if (shows > 0.02) notes.push(`${Math.round(shows * 100)} % of the foot and leg inside comes through: it is narrower than Spec's there and has to be opened`);
-  return { notes, k4, size, at, sole: bits ? -best.under : null, put: { left: put(best, 'left'), right: put(best, 'right') } };
+  return { notes, k4, size, at, wide, sole: bits ? -best.under : null, put: { left: put(best, 'left'), right: put(best, 'right') } };
 }
 
 // ---- the place ------------------------------------------------------------------------------------------
@@ -533,29 +589,30 @@ const round5 = (v) => Math.round(v * 1e5) / 1e5 || 0;
 
 /**
  * A place cleaned, with a pair of shoes' own part of it kept:
- * feet { cut, sole, left: [x, y, z], right: [x, y, z] }: where the pair comes apart (the model's own units, from its
- * centre), the sole's height from the placed centre where bits hang under it (metres), and each shoe's shift (metres).
+ * feet { cut, wide, sole, left: [x, y, z], right: [x, y, z] }: where the pair comes apart (the model's own units, from its
+ * centre), how much wider each shoe is made, the sole's height from the placed centre where bits hang under it (metres), and each shoe's shift (metres).
  */
 export function cleanWearPlace(place) {
   const out = cleanPlace(place, WIDE), f = place?.feet;
   const ok = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && Math.abs(x) <= WIDE.move);
-  if (f && Number.isFinite(f.cut) && ok(f.left) && ok(f.right)) out.feet = { cut: f.cut, ...(Number.isFinite(f.sole) ? { sole: round5(f.sole) } : {}), left: f.left.map(round5), right: f.right.map(round5) };
+  if (f && Number.isFinite(f.cut) && ok(f.left) && ok(f.right)) out.feet = { cut: f.cut, ...(f.wide >= 0.5 && f.wide <= 2 && f.wide !== 1 ? { wide: f.wide } : {}), ...(Number.isFinite(f.sole) ? { sole: round5(f.sole) } : {}), left: f.left.map(round5), right: f.right.map(round5) };
   return out;
 }
 
 /**
- * A placed pair of shoes put on its feet: each shoe moved by its own part of the place, and what joined the two left out
+ * A placed pair of shoes put on its feet: each shoe made wider and moved by its own part of the place, and what joined the two left out
  * (a model of a pair can touch). Changes prims (their vertices already placed).
  */
 export function setFeet(prims, place, centre) {
   if (!place.feet) return;
-  const { cut, left, right } = place.feet, x0 = centre[0] + place.move[0] + cut * place.size;
+  const { cut, wide = 1, left, right } = place.feet, mid = centre[0] + place.move[0], x0 = mid + cut * place.size;
   for (const p of prims) {
     const onLeft = (v) => p.pos[v * 3] > x0;
     const idx = [];
     for (let t = 0; t + 2 < p.idx.length; t += 3) { const n = onLeft(p.idx[t]) + onLeft(p.idx[t + 1]) + onLeft(p.idx[t + 2]); if (n === 0 || n === 3) idx.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]); }
     p.idx = Uint32Array.from(idx);
-    for (let i = 0; i < p.pos.length; i += 3) { const d = p.pos[i] > x0 ? left : right; for (let c = 0; c < 3; c++) p.pos[i + c] += d[c]; }
+    for (let i = 0; i < p.pos.length; i += 3) { const d = p.pos[i] > x0 ? left : right; p.pos[i] = mid + (p.pos[i] - mid) * wide; for (let c = 0; c < 3; c++) p.pos[i + c] += d[c]; }
+    if (p.nor && wide !== 1) for (let i = 0; i < p.nor.length; i += 3) { const x = p.nor[i] / wide, l = hypot(x, p.nor[i + 1], p.nor[i + 2]) || 1; p.nor[i] = x / l; p.nor[i + 1] /= l; p.nor[i + 2] /= l; }
   }
 }
 
@@ -593,7 +650,7 @@ export function autoPlace(glb, type, spec, opts = {}) {
         const turn = [0, ((((r.k4 % 4) + 4) % 4) * 90 + 180) % 360 - 180, 0], mean = r.put.left.map((v, a) => (v + r.put.right[a]) / 2);
         const place = { move: mean.map((v, a) => v - c[a]), turn, size: r.size };
         const clean = cleanPlace(place, WIDE), own = (v) => v.map((x, a) => round5(x - c[a] - clean.move[a]));
-        return { ...clean, feet: { cut: r.at, ...(r.sole !== null ? { sole: round5(r.sole - c[1] - clean.move[1]) } : {}), left: own(r.put.left), right: own(r.put.right) }, notes: r.notes };
+        return { ...clean, feet: { cut: r.at, ...(r.wide > 1 ? { wide: r.wide } : {}), ...(r.sole !== null ? { sole: round5(r.sole - c[1] - clean.move[1]) } : {}), left: own(r.put.left), right: own(r.put.right) }, notes: r.notes };
       }
       // one shoe or a pair that won't come apart: by the box, as a whole
       const s = Math.min((L.ankle * 3) / Math.max(box.size[1], 1e-6), L.feetWidth / Math.max(box.size[0], 1e-6));
