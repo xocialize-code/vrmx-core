@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { buildGlb, parseGlb } from '../src/glb.js';
 import * as ed from '../src/item/index.js';
 import { plainPrims, cleanWearPlace, bodyOf } from '../src/item/place.js';
+import { openShoes } from '../src/item/open.js';
 import { checkItem } from '../src/index.js';
 import { noSpec, specVrm } from './helpers.mjs';
 
@@ -120,6 +121,28 @@ test('shoes opened: the arch of a low heel comes down to the foot, which is flat
   const was = heel(c), now = heel(d); assert.ok(was.length > 30);
   was.forEach((v, i) => assert.ok(Math.abs(v - now[i]) < 0.004, `${v} and ${now[i]}`));
   assert.ok(arch(d) > arch(c) - 0.02, `a high heel's stays up: ${arch(c)}, ${arch(d)}`);
+});
+
+test('shoes opened: a hole in the model is no high heel, and a groove in the tread no arch', { skip: noSpec }, () => {
+  const s = ed.wearSpec(specVrm()), drop = { ...still(), move: [0, -0.008, 0] };
+  // a narrow pit in the sole, `high` deep, about a point under the left foot and the right
+  const pitted = (glb, z, by, high) => {
+    const { json, bin } = parseGlb(glb), n = json.accessors[0].count, I = new Uint32Array(bin.buffer, bin.byteOffset + json.bufferViews[1].byteOffset, json.accessors[1].count), P = new Float32Array(bin.buffer, bin.byteOffset, n * 3);
+    const parts = [{ pos: [], idx: [...I] }]; for (const v of P) parts[0].pos.push(v);
+    // the sole's triangles there go, and a square tube with a lid stands in their place
+    const keep = []; for (let t = 0; t < I.length; t += 3) { const m = [0, 1, 2].map((c) => (P[I[t] * 3 + c] + P[I[t + 1] * 3 + c] + P[I[t + 2] * 3 + c]) / 3); if (!(m[1] < high && Math.abs(Math.abs(m[0]) - 0.077) < by && Math.abs(m[2] - z) < by)) keep.push(I[t], I[t + 1], I[t + 2]); }
+    const pos = parts[0].pos; for (const x of [-0.077, 0.077]) { const f = pos.length / 3; for (const y of [0, high]) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pos.push(x + a * by, y, z + b * by); for (let k = 0; k < 4; k++) { const a = f + k, b = f + ((k + 1) % 4); keep.push(a, a + 4, b, b, a + 4, b + 4); } keep.push(f + 4, f + 5, f + 6, f + 4, f + 6, f + 7); }
+    const Q = Float32Array.from(pos), J = Uint32Array.from(keep), out = new Uint8Array(Q.byteLength + J.byteLength); out.set(new Uint8Array(Q.buffer), 0); out.set(new Uint8Array(J.buffer), Q.byteLength);
+    json.accessors[0].count = Q.length / 3; json.accessors[1].count = J.length; json.bufferViews[0].byteLength = Q.byteLength; json.bufferViews[1].byteOffset = Q.byteLength; json.bufferViews[1].byteLength = J.byteLength; json.buffers[0].byteLength = out.length;
+    return buildGlb(json, out);
+  };
+  const low = (m) => { let lo = Infinity; for (let i = 0; i < m.pos.length; i += 3) if (m.pos[i] > 0 && Math.abs(m.pos[i + 2] + 0.03) < 0.012) lo = Math.min(lo, m.pos[i + 1]); return lo; };
+  const arched = worn(pitted(heeled(0.036), 0.05, 0.004, 0.07), s, opened(drop));
+  assert.ok(low(arched) < 0.002, `the arch still comes down: ${low(arched)}`);
+  const flat = boots([0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map((f) => [0, 0.05 * f, 0.025 - 0.125 * f, 0.025 + 0.125 * f]).concat(boot({ w: 0.05 })), 0.077);
+  const groove = pitted(flat, -0.03, 0.009, 0.035), { json, bin } = parseGlb(ed.bindToSpec(groove, s, { type: 'shoes', place: drop }).glb), prims = plainPrims(json, bin);
+  const { arch } = openShoes(prims, prims.map((p) => Int8Array.from({ length: p.pos.length / 3 }, (_, v) => (p.pos[v * 3] > 0 ? 1 : -1))), s, { floor: -0.008 });
+  assert.equal(arch, 0, 'a groove draws nothing down');
 });
 
 test('shoes opened: the place says with how much room, and the item keeps it and is made the same twice', { skip: noSpec }, async () => {
