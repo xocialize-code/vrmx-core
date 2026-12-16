@@ -304,7 +304,7 @@ a new one; `ItemEditError` with a `code` when an edit is refused.
 | `addClip`, `removeClip`, `setSets` | the motions it brings (ITM-6) |
 | `setSpring` | a chain's stiffness, weight and drag |
 | `saveItem(item, { spec })`, `duplicateAsNew`, `itemChanged` | the next revision, checked; a new item (ITM-10, ITM-12) |
-| `plainModelInfo`, `autoPlace`, `bindToSpec`, `makeWearable`, `specLandmarks` | a plain model in four steps (ITM-3) |
+| `plainModelInfo`, `autoPlace`, `bindToSpec`, `makeWearable`, `specLandmarks` | a plain model in four steps (ITM-3). `autoPlace(glb, type, spec, { length, room, shape })` measures a hat, glasses, a pack, what is held and shoes, turns them to the front, and says in `notes` what it turned or doubts: 2 cm of room for hair, 35 cm for what is held unless `length` says, each shoe on its own foot (`feet`) |
 
 **Outfit recipes** (`@xocialize/vrmxa-core/outfit`, `src/outfit/`; DOM-free, no three.js). A recipe is one garment
 as data: its family (top, outer, dress, apron, skirt, legs, socks, footwear, gloves, headwear), the style inside the
