@@ -172,7 +172,8 @@ export function createLiveEdits(vrm, data) {
   // ---- the body's weights under a Spec-fitted garment (FITTING.md §5.6, SPEC-QUESTIONS #60) -------------
   // A garment mesh is bound to a skeleton holding its own bones and every skinning bone of the file (made
   // once per skeleton it had), and its skinIndex / skinWeight take the weights Spec-fit gave (the file's
-  // vertex order, `used` mapping the geometry's vertices). Taken away again when the fit is.
+  // vertex order, `used` mapping the geometry's vertices). Taken away again when the fit is. A body change reaches only
+  // the skeletons in use (applyBody), so the one a mesh is bound to takes the body's skin widths as it is bound.
   const nodeObj = new Map(); // file node → the object three.js made for it (the stage tags userData.node)
   scene.traverse((o) => { if (Number.isInteger(o.userData?.node) && !nodeObj.has(o.userData.node)) nodeObj.set(o.userData.node, o); });
   const objOf = (n) => nodeObj.get(n) || byName.get(json.nodes?.[n]?.name) || null;
@@ -219,13 +220,14 @@ export function createLiveEdits(vrm, data) {
     for (let k = 0; k < n; k++) { const t = sw[k * 4] + sw[k * 4 + 1] + sw[k * 4 + 2] + sw[k * 4 + 3]; if (t > 0 && Math.abs(t - 1) > 1e-6) for (let c = 0; c < 4; c++) sw[k * 4 + c] /= t; }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    if (o.skeleton !== w.skeleton) o.bind(w.skeleton, own.bindMatrix);
+    if (o.skeleton !== w.skeleton) { scaleSkeleton(w.skeleton); o.bind(w.skeleton, own.bindMatrix); }
   }
   function ownWeights(o) {
     const own = skinOwn.get(o);
     if (!own) return;
     o.geometry.setAttribute('skinIndex', own.skinIndex);
     o.geometry.setAttribute('skinWeight', own.skinWeight);
+    scaleSkeleton(own.skeleton);
     o.bind(own.skeleton, own.bindMatrix);
     skinOwn.delete(o);
   }
