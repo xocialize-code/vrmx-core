@@ -183,6 +183,23 @@ test('four steps: a plain model is placed on Spec by its type, bound to the body
   assert.deepEqual((await ed.saveItem(hat.item, { spec, bump: false })).problems.filter((p) => p.severity === 'error'), []);
 });
 
+test('four steps: shoes record how far they raise the wearer, measured where they were placed or as given (VRMXW §7.1)', { skip: noSpec }, async () => {
+  const spec = specVrm(), s = ed.wearSpec(spec), glb = cylinder();
+  const meta = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
+  const at = (bottom) => ({ move: [0, bottom + 0.1, 0.02], turn: [0, 0, 0], size: 0.2 }); // (the cylinder is 1 m tall about its centre)
+  const make = (o) => ed.makeWearable(glb, s, { name: 'Plain shoes', type: 'shoes', meta, ...o });
+  const raised = await make({ place: at(-0.035) });
+  assert.equal(raised.item.manifest.fit.lift, 0.035, 'a sole 35 mm under the floor');
+  const saved = await ed.saveItem(raised.item, { spec, bump: false });
+  assert.deepEqual(saved.problems.filter((p) => p.severity === 'error'), []);
+  assert.equal(saved.item.manifest.fit.lift, 0.035, 'and it is saved');
+  assert.equal((await make({ place: at(0) })).item.manifest.fit.lift, 0, 'a sole on the floor raises nobody');
+  assert.equal((await make({ place: at(0.02) })).item.manifest.fit.lift, 0, 'nor does one above it');
+  assert.equal((await make({ place: at(-0.035), lift: 0.05 })).item.manifest.fit.lift, 0.05, 'a lift given is taken');
+  assert.equal((await make({ place: at(-0.035), lift: 0 })).item.manifest.fit.lift, 0, 'so is 0');
+  assert.equal((await make({ type: 'top', place: at(-0.035), lift: 0.05 })).item.manifest.fit.lift, undefined, 'only shoes have one');
+});
+
 test('parts shown follow VRMXW §8: a part listed in no state is shown in all; hiding it in one state keeps the others as they were (ITM-5)', async () => {
   let t = await top();
   const body = ed.itemMeshes(t)[0].node;

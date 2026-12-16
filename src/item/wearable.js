@@ -253,7 +253,8 @@ const align4 = (n) => (n + 3) & ~3;
 /**
  * Steps 2 and 3 together: a plain model placed on Spec and bound, as an item's model cut by the one item writer.
  *   opts: { type, kind ('worn' | 'pin'), attach (pin), place, follow (0.7), clean (true), legBlend (0.6), name }
- * → { glb, rig, bones: [{ bone, share }] (worn: how much of the weight each bone takes), place, springs }
+ * → { glb, rig, bones: [{ bone, share }] (worn: how much of the weight each bone takes), place, springs, lowest (the
+ *   height of its lowest point on Spec, whose floor is y = 0) }
  */
 export function bindToSpec(glb, spec, opts = {}) {
   const s = spec.bind ? spec : specRig(spec);
@@ -273,6 +274,8 @@ export function bindToSpec(glb, spec, opts = {}) {
       p.nor.set(v.map((x) => x / l), i);
     }
   }
+  let lowest = Infinity; // where its lowest point stands on Spec, whose floor is y = 0 (a shoe's lift)
+  for (const p of prims) for (let i = 1; i < p.pos.length; i += 3) lowest = Math.min(lowest, p.pos[i]);
   // Spec with the model added, so the one item writer cuts the item exactly as it cuts any other
   const json = clone(s.json);
   const parts = [];
@@ -363,7 +366,7 @@ export function bindToSpec(glb, spec, opts = {}) {
   const cut = extractItemModel({ json, bin }, { prims: primsOut.map((_, i) => [meshIndex, i]), kind, attach: kind === 'pin' ? (opts.attach || ITEM_TYPES[type]?.bone || 'hips') : undefined, name: (opts.name || 'Item').replace(/[^\w-]+/g, '_') });
   const total = [...share.values()].reduce((a, b) => a + b, 0) || 1;
   return {
-    glb: cut.glb, rig: cut.rig, place, springs: cut.springs,
+    glb: cut.glb, rig: cut.rig, place, springs: cut.springs, lowest,
     bones: [...share].sort((a, b) => b[1] - a[1]).map(([bone, w]) => ({ bone, share: Math.round((w / total) * 1000) / 1000 })),
   };
 }
@@ -371,17 +374,20 @@ export function bindToSpec(glb, spec, opts = {}) {
 /**
  * The four steps' result as an item (ITM-3): the bound model with its type, slot and fit rule, the licence
  * block and origin. → the item ({ manifest, entries }), not yet written (saveItem writes and checks it).
- *   opts: as bindToSpec, plus { name, meta (required), origin, listing, tags, source (the file it came from) }
+ * Shoes record how far they raise the wearer (VRMXW §7.1): the depth of their lowest point under Spec's floor where
+ * they were placed, as outfitItem measures it, or opts.lift. Soles standing on that floor raise nobody.
+ *   opts: as bindToSpec, plus { name, meta (required), origin, listing, tags, source (the file it came from), lift }
  */
 export async function makeWearable(glb, spec, opts = {}) {
   const { createItem } = await import('../vrmxw.js');
   const b = bindToSpec(glb, spec, opts);
   const type = opts.type || 'charm';
   const t = ITEM_TYPES[type];
+  const lift = type === 'shoes' ? opts.lift ?? Math.max(0, Math.round(-b.lowest * 10000) / 10000) : undefined;
   return {
     item: await createItem({
       model: b.glb, name: opts.name || 'Item', type, kind: opts.kind || t?.kind, attach: (opts.kind || t?.kind) === 'pin' ? (opts.attach || t?.bone) : undefined,
-      rig: b.rig, meta: opts.meta, tags: opts.tags || [], listing: opts.listing || null,
+      rig: b.rig, meta: opts.meta, tags: opts.tags || [], listing: opts.listing || null, ...(lift !== undefined ? { lift } : {}),
       origin: { made: 'imported', ...(opts.source ? { source: opts.source } : {}), ...(opts.origin || {}), fit: 'four-steps', place: b.place, follow: opts.follow ?? 0.7 },
     }),
     bones: b.bones, place: b.place,
