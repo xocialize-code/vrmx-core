@@ -31,6 +31,8 @@ export function layersOf(recipes) {
 export const isOverTop = (r) => r?.family === 'top' && r.values?.overTop === 'yes';
 const isUnderTop = (r) => r?.family === 'top' && r.values?.overTop !== 'yes';
 const isOver = (r) => r.family === 'apron' || (r.family === 'outer' && r.style === 'robe');
+/** A band round an arm (a wristband, an arm warmer, an arm cover): it lies over gloves (wornOver). */
+export const isArmBand = (r) => r?.family === 'wrap' && r.style === 'arm';
 
 /**
  * How far each garment's under-garment flares: for an apron or a robe, the widest flare among the dresses and
@@ -99,6 +101,9 @@ export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
       else { add(l, f); for (const s of socks) add(l, s); }
     }
   }
+  // a band on the arm lies over gloves, whatever their order (FITTING.md §5.8 rule 11): gloves have no layer, so by
+  // layer and list neither was built over the other, and a glove came through an arm cover worn over it
+  if (!asBefore) for (const b of recipes.map((r, i) => (isArmBand(r) ? i : -1)).filter((i) => i >= 0)) for (const g of fam('gloves')) add(b, g);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     if (i === j || L[i] === null || L[j] === null) continue;
     if (L[j] < L[i] || (L[j] === L[i] && j < i)) add(i, j);
