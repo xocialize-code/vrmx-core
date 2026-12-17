@@ -200,11 +200,11 @@ test('straps run straight: over the shoulders to the top of the shoulder, or a h
   const body = outfitBody(specVrm());
   const L = SPEC_LANDMARKS;
   const pts = (g) => { const P = g.parts[0].position; return Array.from({ length: P.length / 3 }, (_, i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]); };
-  // the strap's middle at each height, from just over the cup to the top of the shoulder (3.2 cm over shoulderY),
+  // the strap's middle at each height, from just over the cup to the top of the shoulder (3.9 cm over shoulderY),
   // where it is only strap (under 5 cm across)
   const middles = (g) => {
     const out = [];
-    for (let y = 1.21; y <= L.shoulderY + 0.031; y += 0.005) {
+    for (let y = 1.21; y <= L.shoulderY + 0.036; y += 0.005) {
       const xs = pts(g).filter((p) => p[0] > 0.02 && p[2] > -0.03 && Math.abs(p[1] - y) < 0.002).map((p) => p[0]);
       if (xs.length > 2 && Math.max(...xs) - Math.min(...xs) < 0.05) out.push([y, (Math.min(...xs) + Math.max(...xs)) / 2]);
     }
@@ -213,10 +213,11 @@ test('straps run straight: over the shoulders to the top of the shoulder, or a h
   for (const [id, values] of [['bra', {}], ['bra', { strapWidth: 1 }], ['swimsuit', {}]]) {
     const m = middles(makeGarment(body, newRecipe(id, { values })));
     assert.ok(m.length >= 12 && m.at(-1)[0] > L.shoulderY + 0.025, JSON.stringify(m));
-    // one straight line, leaning out to the shoulder: every middle within 2 mm of the line through the first and the
-    // last (a line that stopped at shoulderY went straight up for the last 3 cm, 6 to 10 mm off it)
+    // one straight line, nearly upright (the operator's, 2026-12-17): from 4 to 14 mm further out at the top of the
+    // shoulder than over the cup (one that leaned 3 cm read as slanting), and every middle within 2 mm of the line
+    // through the first and the last (a line that stopped at shoulderY went straight up for the last 3 cm, off it)
     const [a, b] = [m[0], m.at(-1)];
-    assert.ok(b[1] - a[1] > 0.015, `${id} leans ${b[1] - a[1]}`);
+    assert.ok(b[1] - a[1] > 0.004 && b[1] - a[1] < 0.014, `${id} leans ${b[1] - a[1]}`);
     for (const [y, x] of m) assert.ok(Math.abs(x - (a[1] + ((y - a[0]) / (b[0] - a[0])) * (b[1] - a[1]))) < 0.002, `${id} ${JSON.stringify(values)} at ${y.toFixed(3)}: ${x.toFixed(4)}`);
   }
   const narrow = makeGarment(body, newRecipe('bra', { values: { strapWidth: 0 } })), wide = makeGarment(body, newRecipe('bra', { values: { strapWidth: 1 } }));

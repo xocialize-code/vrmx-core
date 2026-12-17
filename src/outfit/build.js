@@ -507,15 +507,15 @@ function innerFields(st, values, L) {
       // the straps run straight, as straps pulled tight do (a strap measured round, not across, would bend). Over the
       // shoulders: from the cup's peak up to the top of the shoulder, then straight down the back to the band. A
       // halter: from the cup's peak up to the side of the neck, then round the back of it; nothing on the back above
-      // the band. (The width is measured across, nearly: the straps lean under 11 degrees from the upright)
+      // the band. (The width is measured across, nearly: the straps lean under 11 degrees from the upright, a halter's most)
       const half = lerp(0.005, 0.02, v.strapWidth);
       const startX = peakX + 0.006;
       const halter = v.straps === 'halter';
-      // over the shoulders: 9 cm out on the top of the shoulder, on Spec, so the strap leans out from the cup in one
-      // straight line, as a strap pulled from the cup to the shoulder does
-      // (the top of the shoulder is 3.2 cm over shoulderY there: a line that ended at shoulderY went on straight up
-      // for those 3 cm, a bend at the top)
-      const topX = 0.09, topY = L.shoulderY + 0.032;
+      // over the shoulders: nearly upright, as a bra's strap is: 1 cm further out at the top of the shoulder than at the
+      // cup, in one straight line, then straight down the back to the band (the operator's, 2026-12-17: one that leaned
+      // 3.2 cm out to the shoulder read as slanting). The top of the shoulder is 3.9 cm over shoulderY there (a line that
+      // ended lower went on straight up, a bend at the top)
+      const topX = startX + 0.01, topY = L.shoulderY + 0.039;
       const overX = (q) => lerp(topX, lerp(startX, topX, clamp01((q.p[1] - cupY) / (topY - cupY))), front(q));
       // a halter: on Spec the neck 1.8 cm over its base is 3.4 cm across each side of the middle, its middle 2.7 cm
       // behind the front of the hips
