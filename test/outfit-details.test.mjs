@@ -140,6 +140,8 @@ test('every part says how far in each vertex is from each of its edges: a lathe\
   };
   for (const id of PRESET_IDS) {
     const g = makeGarment(body(), newRecipe(id)), cuffed = newRecipe(id).values.cuff === 'band';
+    // the lowest of a stand collar's cloth: the shell's top is under it from there up
+    const collar = newRecipe(id).values.collar === 'stand' && g.parts.find((p) => p.name === 'collar'), collarFoot = collar ? Math.min(...collar.restPosition.filter((_, i) => i % 3 === 1)) : Infinity;
     g.parts.forEach((part, pi) => {
       const names = Object.keys(part.edges);
       // (a tie and a bow have no edge a trim follows)
@@ -152,8 +154,9 @@ test('every part says how far in each vertex is from each of its edges: a lathe\
         // a shell's trim keeps the skin's distance (the first generator's meaning); its edges are the cloth's, and
         // both are nothing on the edge itself
         if (part.name !== 'shell') assert.equal(Math.fround(least), part.trim[i], `${id} ${part.name} vertex ${i}`);
-        // (where a band cuff goes on, the shell's end is under it: no edge of the garment's, though the trim is nothing there)
-        else if (part.trim[i] < 1e-6 && !(cuffed && Math.abs(part.restPosition[i * 3]) > 0.3)) assert.ok(least < 1e-5, `${id} shell vertex ${i}: ${least} on the edge`);
+        // (where a band cuff goes on, or a stand collar, the shell's end is under it: no edge of the garment's, though
+        // the trim is nothing there)
+        else if (part.trim[i] < 1e-6 && !(cuffed && Math.abs(part.restPosition[i * 3]) > 0.3) && !(part.restPosition[i * 3 + 1] >= collarFoot - 1e-4)) assert.ok(least < 1e-5, `${id} shell vertex ${i}: ${least} on the edge`);
         else assert.ok(least >= 0 && least <= 1, `${id} shell vertex ${i}`);
       }
       assert.equal(part.restCloth.length, part.count * 3);

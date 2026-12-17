@@ -44,8 +44,8 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
 
 test('all the presets make recipes that check clean, and the schema alone agrees', () => {
   // the first generator's 21, and the accessories since: a choker and four bands, a tie and two bows, two pairs of
-  // ears and three tails, a pleated skirt, a cardigan, and six of underwear and swimwear
-  assert.equal(PRESET_IDS.length, 45);
+  // ears and three tails, a pleated skirt, a cardigan, six of underwear and swimwear, and a long robe
+  assert.equal(PRESET_IDS.length, 46);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);
@@ -129,8 +129,8 @@ test('the first generator\'s 21 kinds go to recipes and back without loss, build
     assert.equal(toLegacy(newRecipe(kind)).kind, builds[kind]);
   }
   // what came after the first generator is none of its kinds
-  // (but a pleated skirt, which is a skirt to it)
-  for (const id of PRESET_IDS) if (!LEGACY_KINDS[id]) assert.equal(toLegacy(newRecipe(id)).kind, id === 'pleated' ? 'skirt' : null, id);
+  // (but a pleated skirt, which is a skirt to it, and a long robe, a robe)
+  for (const id of PRESET_IDS) if (!LEGACY_KINDS[id]) assert.equal(toLegacy(newRecipe(id)).kind, id === 'pleated' ? 'skirt' : id === 'longrobe' ? 'robe' : null, id);
   assert.throws(() => fromLegacy({ kind: 'choker' }), /no kind/);
   assert.equal(toLegacy(newRecipe('legs')).kind, 'pants');
   assert.equal(toLegacy(restyle(newRecipe('shorts'), 'leggings')).kind, 'leggings');
