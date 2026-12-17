@@ -62,6 +62,9 @@ export const FIELDS = Object.freeze({
   legTuck: { type: 'enum', values: TUCKS, default: 'out', optional: true, means: 'how a leg garment is worn with the shoes or boots its hem comes down to: in, tucked into them (the footwear built over it), or out, over them (built over the footwear). Left out it is read from how loose each is: the footwear goes over when it stands as far off the leg at its top as the leg garment does anywhere between the ankle and that top' },
   overTop: { type: 'enum', values: Object.freeze(['no', 'yes']), default: 'no', optional: true, means: 'whether a top is made to be worn over another top (a cardigan or a hooded top over a shirt): its item is written in layer 1 (VRMX-A D49), worn with a top of layer 0 and built over it. It changes nothing of its shape' },
   tuck: { type: 'enum', values: TUCKS, default: 'in', optional: true, means: 'how a top is worn with a skirt or trousers: tucked in, with the skirt built over it, or out, built over them. Left out it is tucked in, and with trousers the outfit\'s order says which of the two is over the other' },
+  cover: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how high the cloth comes over the chest, from just over the bust (0) to near the collarbone (1)' },
+  gore: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how far the cloth between the cups comes down, from level with the cups (0, one front) to the band (1, two cups)' },
+  cut: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how high the leg openings reach at the side, from across the top of the thigh (0, short legs) to the hip bone (1, cut high)' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
@@ -180,6 +183,18 @@ export const FAMILIES = Object.freeze({
       puff: style('lathe', ['length', 'flare', 'rise']),
     },
   },
+  // what is worn next to the skin, underwear and swimwear alike: one construction, and the look says which. A top on
+  // straps, a bandeau with none, a bottom, or a suit in one piece. Skin-tight, and under everything else
+  inner: {
+    label: 'Underwear and swimwear',
+    style: 'brief',
+    styles: {
+      top: style('shell', ['length', 'cover', 'gore', 'thickness']),
+      bandeau: style('shell', ['length', 'cover', 'thickness']),
+      brief: style('shell', ['rise', 'cut', 'thickness']),
+      suit: style('shell', ['cover', 'gore', 'cut', 'thickness']),
+    },
+  },
   // a band of cloth round an arm, a leg or the waist (`wrap`, since a garment's own collar and cuffs are its bands):
   // a wristband, an arm cover, a garter, a belt. Its length is its width, from 12 mm to the whole limb (15 to 90 mm
   // at the waist); its rise is where its upper edge sits
@@ -221,6 +236,8 @@ export const ITEM_TYPE_OF = Object.freeze({
   eyewear: { type: 'glasses', slot: 'accessory', kind: 'pin', bone: 'head' },
   // a tail follows the hips (VRMX-W §6)
   tail: { type: 'tail', slot: 'accessory', kind: 'pin', bone: 'hips' },
+  // underwear and swimwear: proposed, not in force, so not written as an item yet
+  inner: { type: null, slot: null, open: 'VRMX-A D51 and VRMX-W W51 propose a slot `inner` and the types innerTop, innerBottom and innerSuit, for review and not in force' },
 });
 
 // what a style is written as, where it differs from its family ('family/style'): the leggings style, at any length,
@@ -254,6 +271,8 @@ export function itemTypeOf(family, style, values = null) {
  * A top worn out is in a layer of its own (layerOfRecipe).
  */
 export const LAYER_OF = Object.freeze({
+  // underwear and swimwear lie under everything, legwear under a skirt included (./layers.js LAYER_UNDER)
+  inner: 0.25,
   socks: 1, legs: 1, top: 1, skirt: 2, dress: 2, apron: 3, outer: 4, footwear: null, gloves: null, headwear: null, eyewear: null,
   // over a top, a skirt and a dress, under an apron and a jacket
   neckwear: 2.5, wrap: 2.5,
@@ -406,6 +425,10 @@ export function edgesOf(family, style, values = {}) {
     // (a tie and a bow have no edge a trim follows)
     case 'neckwear': return style === 'choker' ? ['upper', 'lower'] : [];
     case 'wrap': return ['upper', 'lower'];
+    // underwear and swimwear: a top's or a suit's neckline runs round the cups, up inside the straps and across the
+    // back, and its armholes outside them; a bandeau's is its top edge; a bottom has its waist. The hem is a top's
+    // band, or a bottom's or a suit's leg openings
+    case 'inner': return style === 'brief' ? ['waist', 'hem'] : style === 'bandeau' ? ['neck', 'hem'] : ['neck', 'cuff', 'hem'];
     default: return [];
   }
 }

@@ -128,6 +128,8 @@ function clothOffsets(fam, st, v) {
   if (fam === 'socks') return { clear: 0.0018, ease: 0.001, thick: t * 0.5, passes: 1 };
   if (fam === 'gloves') return { clear: 0.002, ease: 0.001, thick: t * 0.6, passes: 1 };
   // a band round the neck, a limb or the waist: close, and thinner than a garment's cloth for the same value
+  // skin-tight (FITTING §5.4.1, band 1)
+  if (fam === 'inner') return { clear: 0.0015, ease: 0, thick: t * 0.5, passes: 1 };
   if (isRing(fam, st)) return { clear: 0.0016, ease: v.fit * 0.012, thick: t * 0.6, passes: 1 };
   if (fam === 'footwear' && st === 'shoe') return { clear: 0.004, ease: 0.005, thick: t + 0.002, passes: 3 };
   if (fam === 'footwear') return { clear: 0.004, ease: 0.004 + v.fit * 0.02, thick: t + 0.002, passes: 3 };
@@ -443,6 +445,8 @@ function outline(fam, st, v, L, J = null) {
         f: (q) => (q.p[2] > (q.p[1] > L.shoulderY ? L.neckZ : L.hipsZ + 0.02) ? Math.abs(q.p[0]) - frontHalf(v, L, q.p[1]) : 1),
       });
     }
+  } else if (fam === 'inner') {
+    out.push(...innerFields(st, v, L));
   } else if (isLegs(fam)) {
     const top = waistTopY(v, L);
     const hemY = legsHemY(v, L);
@@ -465,6 +469,68 @@ function outline(fam, st, v, L, J = null) {
   } else if (fam === 'gloves') {
     const cut = L.wristX - 0.02 - v.length * 0.14;
     out.push({ hem: true, edge: 'cuff', f: (q) => Math.abs(q.p[0]) * onArm(q) - cut });
+  }
+  return out;
+}
+
+// Underwear and swimwear (family `inner`), cut from the skin like every shell. A top's band runs round under the
+// bust; its upper edge comes up over each cup (`cover`), down between them (`gore`), out under the arms and round the
+// back at the band's height, with a strap from each cup over the shoulder to the band behind. A bandeau's runs round
+// with no straps. A bottom's waist sits at `rise`; its leg openings climb from the crotch to the side of the hip
+// (`cut`), less far behind, where the cloth covers the seat. A suit is a top and a bottom in one: no band's hem, no
+// waist, and its back comes up higher than a band.
+const INNER_STRAP_HALF = 0.0085;
+function innerFields(st, values, L) {
+  const out = [];
+  // the values came after recipe version 1, so a recipe may leave them out (families.js FIELDS)
+  const v = { ...values, cover: values.cover ?? FIELDS.cover.default, gore: values.gore ?? FIELDS.gore.default, cut: values.cut ?? FIELDS.cut.default };
+  // 1 on the front of the body and its sides, easing to 0 behind them (the seat, the back)
+  const front = (q) => ease(L.hipsZ - 0.045, L.hipsZ + 0.005, q.p[2]);
+  if (st !== 'brief') {
+    const suit = st === 'suit';
+    const hemY = lerp(L.underbustY - 0.012, L.waistY + 0.01, v.length); // levels.js lengthSpan
+    const cupY = lerp(L.underbustY + 0.045, L.underbustY + 0.105, v.cover);
+    const bandTop = suit ? L.underbustY + 0.03 : hemY + 0.04;
+    if (st === 'bandeau') {
+      // straight round, a little lower in the middle of the front and at the back
+      const lowMid = 0.012;
+      out.push({ hem: true, edge: 'neck', f: (q) => lerp(bandTop + 0.012, cupY - lowMid * (1 - ease(0, 0.05, Math.abs(q.p[0]))), front(q)) - q.p[1] });
+    } else {
+      const goreY = lerp(cupY - 0.012, hemY + 0.018, v.gore);
+      const peakX = 0.052, sideX = 0.115;
+      const sideY = lerp(hemY + 0.03, cupY - 0.025, v.cover);
+      const line = (q) => {
+        const dx = Math.abs(q.p[0]);
+        const fy = dx < peakX ? lerp(goreY, cupY, ease(0, peakX, dx) ** 0.7) : lerp(cupY, sideY, ease(peakX, sideX, dx));
+        return lerp(bandTop, fy, front(q)) - q.p[1];
+      };
+      // the strap leaves the cup's peak and runs over the shoulder, straight down behind to the band
+      const strapX = (q) => lerp(0.078, lerp(peakX + 0.006, 0.078, ease(cupY, L.shoulderY, q.p[1])), front(q));
+      const strap = (q) => INNER_STRAP_HALF - Math.abs(Math.abs(q.p[0]) - strapX(q));
+      // the skin is split only where the strap is: from the band to over the shoulder
+      const strapOnly = (q) => (q.p[1] < Math.min(bandTop, sideY) - 0.02 || q.p[1] > L.shoulderY + 0.06 ? 1 : strap(q));
+      // one line, cut as two edges, as a tank top's is: inside the straps the neckline (one loop, round the cups, up
+      // the straps and across the back), outside them the armholes (a pair, an armhole counting as a cuff). Over the
+      // strap itself both are positive, so the split cuts nothing
+      const edge = (q) => Math.max(line(q), strap(q));
+      const inside = (q) => Math.abs(q.p[0]) <= strapX(q);
+      out.push({ hem: true, edge: 'neck', refine: { f: strapOnly, near: 0.012, edge: 0.012 }, f: (q) => (inside(q) ? edge(q) : 1) });
+      out.push({ hem: true, edge: 'cuff', f: (q) => (inside(q) ? 1 : edge(q)) });
+    }
+    if (!suit) out.push({ hem: true, edge: 'hem', f: (q) => q.p[1] - hemY });
+  }
+  if (st === 'brief' || st === 'suit') {
+    const topY = lerp(L.crotchY + 0.075, L.waistY + 0.01, v.rise);
+    const lowY = L.crotchY - 0.016;
+    const sideMax = st === 'suit' ? L.highHipY + 0.01 : topY - 0.022;
+    const sideFront = Math.min(lerp(L.crotchY - 0.045, L.highHipY + 0.03, v.cut), sideMax);
+    const sideBack = Math.min(lerp(L.crotchY - 0.045, (L.crotchY + L.highHipY) / 2, v.cut), sideMax);
+    // it climbs all the way out to the side of the hip, a little faster near the middle: at a cut of 0.6 the opening
+    // follows the crease where the leg meets the body (on Spec about 80 cm high 4 cm out from the middle, 84.5 cm 8 cm
+    // out) and goes on up to 87 cm at the side
+    const openY = (q) => lerp(lowY, lerp(sideBack, sideFront, front(q)), clamp01((Math.abs(q.p[0]) - 0.01) / 0.13) ** 0.7);
+    if (st === 'brief') out.push({ hem: true, edge: 'waist', f: (q) => topY - q.p[1] });
+    out.push({ hem: true, edge: 'hem', f: (q) => q.p[1] - openY(q) });
   }
   return out;
 }
@@ -621,6 +687,49 @@ function cutAway(mesh, f, bit = 0, off = null) {
   return made;
 }
 
+// Split the triangles near a field's line, so a cut narrower than the skin's triangles still finds vertices inside it
+// (a strap 17 mm wide on a skin whose edges are 15 to 30 mm long loses whole triangles, and comes out notched or in
+// pieces). The field asks with `refine: { f, near, edge }`, f the narrow part's own field: each edge with an end
+// within `near` of f's line, or crossing it, and longer than `edge`, is halved, again until none is (at most 4 times).
+// A triangle is split along each of its halved edges in turn, keeping its winding, and its new vertices are made as a
+// cut's are (between). Once no edge there is longer than the narrow part is wide, no triangle can straddle it without
+// a vertex inside.
+const REFINE_PASSES = 4;
+function refineNear(mesh, f, near, edge) {
+  const val = mesh.verts.map((q) => f(q));
+  const key = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+  const mid = new Map();
+  for (const tri of mesh.tris) {
+    for (let e = 0; e < 3; e++) {
+      const a = tri.v[e], b = tri.v[(e + 1) % 3], k = key(a, b);
+      if (mid.has(k)) continue;
+      const pa = mesh.verts[a].p, pb = mesh.verts[b].p;
+      if (hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) <= edge) continue;
+      if (Math.min(Math.abs(val[a]), Math.abs(val[b])) < near || (val[a] > 0) !== (val[b] > 0)) {
+        mid.set(k, mesh.verts.length);
+        mesh.verts.push(between(mesh.verts[a], mesh.verts[b], 0.5));
+      }
+    }
+  }
+  if (!mid.size) return false;
+  const out = [];
+  const split = (v, uv) => {
+    for (let e = 0; e < 3; e++) {
+      const m = mid.get(key(v[e], v[(e + 1) % 3]));
+      if (m === undefined) continue;
+      const p = e, q = (e + 1) % 3, r = (e + 2) % 3;
+      const um = [(uv[p][0] + uv[q][0]) / 2, (uv[p][1] + uv[q][1]) / 2];
+      split([v[p], m, v[r]], [uv[p], um, uv[r]]);
+      split([m, v[q], v[r]], [um, uv[q], uv[r]]);
+      return;
+    }
+    out.push({ v, uv });
+  };
+  for (const tri of mesh.tris) split(tri.v, tri.uv);
+  mesh.tris = out;
+  return true;
+}
+
 const surfaceOf = new WeakMap();
 const skinSurface = (body) => {
   let s = surfaceOf.get(body);
@@ -656,6 +765,8 @@ function growShell(body, fam, st, v, L, target = null, bands = null) {
     const k = fields.findIndex((f) => f.hem && !f.trimOnly && f.edge === band.edge);
     if (k >= 0) past.push({ band, k, off: [] });
   }
+  // a field that cuts narrower than the skin's triangles (a strap) asks for them to be split near it first
+  for (const fld of fields) if (fld.refine) for (let n = 0; n < REFINE_PASSES && refineNear(mesh, fld.refine.f, fld.refine.near, fld.refine.edge); n++);
   fields.forEach((fld, k) => { if (!fld.trimOnly) cutAway(mesh, fld.f, 1 << k, past.find((x) => x.k === k)?.off ?? null); });
   for (const x of past) {
     const m = { verts: mesh.verts, tris: x.off };

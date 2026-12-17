@@ -35,12 +35,16 @@ test('one rule says what cannot be worn together, for the closet and for an outf
 });
 
 test('every pair of presets clashes where the closet would take one off', () => {
-  const all = recipes(PRESET_IDS);
+  // (underwear and swimwear have no item for the closet to hold yet, VRMX-A D51: while designed they clash with
+  // nothing, a second bra included)
+  const ids = PRESET_IDS.filter((id) => newRecipe(id).family !== 'inner');
+  for (const a of ['bra', 'briefs', 'swimsuit']) for (const b of ['bra', 'swimsuit', 'tank', 'dress', 'leggings']) assert.equal(cannotWearTogether(newRecipe(a), newRecipe(b)), false, `${a} with ${b}`);
+  const all = recipes(ids);
   let clashing = 0;
   all.forEach((a, i) => all.forEach((b, j) => {
     const c = closetOf([a, b], [0]);
     const taken = displacedBy(c, 'i1').length === 1;
-    assert.equal(cannotWearTogether(a, b), taken, `${PRESET_IDS[i]} then ${PRESET_IDS[j]}`);
+    assert.equal(cannotWearTogether(a, b), taken, `${ids[i]} then ${ids[j]}`);
     if (taken && i !== j) clashing++;
   }));
   assert.ok(clashing > 0);

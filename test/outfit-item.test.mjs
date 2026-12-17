@@ -56,6 +56,8 @@ function restPositions(glb) {
 test('every preset is an item that checks clean, with a model that is the garment as built', { skip: noSpec }, async () => {
   for (const [id, p] of Object.entries(PRESETS)) {
     const recipe = newRecipe(id);
+    // underwear and swimwear have no item type yet (VRMX-A D51, VRMX-W W51: proposed, not in force), and say so
+    if (p.family === 'inner') { await assert.rejects(outfitItem(spec(), recipe, { meta: META, body: body() }), /VRMX-A D51/, id); continue; }
     const { bytes, item, built } = await outfitItem(spec(), recipe, { meta: META, body: body() });
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;

@@ -21,7 +21,7 @@ const TRUTH = JSON.parse(readFileSync(new URL('./data/outfit-step2-truth.json', 
 const codes = (f) => f.map((x) => x.code).sort();
 
 test('every family has a default style, and every style uses only known values', () => {
-  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear', 'neckwear', 'eyewear', 'tail', 'wrap']);
+  assert.deepEqual(FAMILY_NAMES, ['top', 'outer', 'dress', 'apron', 'skirt', 'legs', 'socks', 'footwear', 'gloves', 'headwear', 'neckwear', 'eyewear', 'tail', 'inner', 'wrap']);
   for (const [name, f] of Object.entries(FAMILIES)) {
     assert.ok(f.styles[f.style], `${name}'s default style`);
     for (const s of Object.values(f.styles)) for (const k of s.fields) assert.ok(FIELDS[k], `${name}: ${k}`);
@@ -36,14 +36,15 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
     assert.ok(SLOTS.includes(m.slot));
   }
   // (legs were open while leggings shared `bottoms` with a skirt; they are legwear now, VRMX-A §7.2, D48)
-  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['outer']);
+  // underwear and swimwear wait on VRMX-A D51 (proposed 2026-12-17)
+  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['inner', 'outer']);
   assert.deepEqual([itemTypeOf('legs', 'leggings').type, itemTypeOf('legs', 'leggings').slot, itemTypeOf('legs', 'trousers').type, itemTypeOf('legs', 'trousers').slot], ['legwear', 'legwear', 'pants', 'bottoms']);
 });
 
 test('all the presets make recipes that check clean, and the schema alone agrees', () => {
   // the first generator's 21, and the accessories since: a choker and four bands, a tie and two bows, two pairs of
-  // ears and three tails, a pleated skirt, and a cardigan
-  assert.equal(PRESET_IDS.length, 39);
+  // ears and three tails, a pleated skirt, a cardigan, and six of underwear and swimwear
+  assert.equal(PRESET_IDS.length, 45);
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);
   for (const id of PRESET_IDS) {
     const r = newRecipe(id);

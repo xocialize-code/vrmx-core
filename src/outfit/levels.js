@@ -54,6 +54,8 @@ export function lengthSpan(family, style, L) {
     case 'dress': case 'skirt': case 'apron': return [L.crotchY - 0.03, L.ankleY + 0.02];
     case 'legs': return [L.crotchY - 0.05, L.ankleY - 0.02];
     case 'socks': return [L.ankleY + 0.05, L.crotchY - 0.07];
+    // underwear's or swimwear's top: its band's lower edge, from under the bust to the waist
+    case 'inner': return style === 'top' || style === 'bandeau' ? [L.underbustY - 0.012, L.waistY + 0.01] : null;
     case 'footwear': return style === 'boot' ? [0.2, 0.46] : [L.ankleY - 0.005, L.ankleY + 0.05];
     default: return null;
   }
