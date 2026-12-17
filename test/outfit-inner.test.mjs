@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAMILIES, newRecipe, makeGarment, outfitBody, wornOver, buildOutfit, layerOfRecipe, lengthSpan, SPEC_LANDMARKS } from '../src/outfit/index.js';
+import { FAMILIES, FIELDS, newRecipe, makeGarment, outfitBody, wornOver, buildOutfit, layerOfRecipe, lengthSpan, SPEC_LANDMARKS } from '../src/outfit/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
 import { itemsClash, innerProblem, displacedBy, slotProblems, emptyCloset, addItem, putOn, closetOf } from '../src/closet/index.js';
 import { outfitItems, cannotWearTogether } from '../src/outfit/index.js';
@@ -40,6 +40,8 @@ const INNER = ['bra', 'sporttop', 'bandeau', 'briefs', 'boyshorts', 'swimsuit'];
 test('the family: four styles, the presets name them, and it lies under every other layer', () => {
   assert.deepEqual(Object.keys(FAMILIES.inner.styles), ['top', 'bandeau', 'brief', 'suit']);
   for (const id of INNER) assert.equal(newRecipe(id).family, 'inner', id);
+  // each in the thinnest cloth (the operator's, 2026-12-17)
+  for (const id of INNER) assert.equal(newRecipe(id).values.thickness, FIELDS.thickness.min, id);
   for (const other of ['tank', 'leggings', 'socks', 'skirt', 'dress', 'jacket']) assert.ok(layerOfRecipe(newRecipe('bra')) < layerOfRecipe(newRecipe(other)), other);
   // the top's length is its band's lower edge, from under the bust to the waist; a bottom's is not a height
   const L = SPEC_LANDMARKS;

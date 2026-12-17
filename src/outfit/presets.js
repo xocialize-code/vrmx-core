@@ -49,12 +49,13 @@ export const PRESETS = Object.freeze({
   rabbittail: { label: 'Rabbit tail', family: 'tail', style: 'puff', values: { length: 0.4, flare: 0.4, rise: 0.5 }, look: look('#f4f1ea', '#444444', '#f4f1ea', { trimWidth: 0 }) },
   // underwear and swimwear: one construction, and the look says which. A swimsuit is the same recipe as a body
   // would be, in another look
-  bra: { label: 'Bra or bikini top', family: 'inner', style: 'top', values: { length: 0, cover: 0.4, gore: 0.7, thickness: 0.1 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
-  sporttop: { label: 'Sports top', family: 'inner', style: 'top', values: { length: 0.12, cover: 0.9, gore: 0, strapWidth: 0.7, thickness: 0.15 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0.008 }) },
-  bandeau: { label: 'Bandeau', family: 'inner', style: 'bandeau', values: { length: 0, cover: 0.35, thickness: 0.1 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
-  briefs: { label: 'Briefs or bikini bottoms', family: 'inner', style: 'brief', values: { rise: 0.25, cut: 0.6, thickness: 0.1 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
-  boyshorts: { label: 'Boy shorts', family: 'inner', style: 'brief', values: { rise: 0.4, cut: 0, thickness: 0.12 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0.006 }) },
-  swimsuit: { label: 'Swimsuit', family: 'inner', style: 'suit', values: { cover: 0.75, gore: 0.1, cut: 0.7, strapWidth: 0.55, thickness: 0.1 }, look: look('#1f2f55', '#ffffff', '#1f2f55', { trimWidth: 0.004 }) },
+  // (each in the thinnest cloth, thickness 0: 0.75 mm, the operator's, 2026-12-17)
+  bra: { label: 'Bra or bikini top', family: 'inner', style: 'top', values: { length: 0, cover: 0.4, gore: 0.7, thickness: 0 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
+  sporttop: { label: 'Sports top', family: 'inner', style: 'top', values: { length: 0.12, cover: 0.9, gore: 0, strapWidth: 0.7, thickness: 0 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0.008 }) },
+  bandeau: { label: 'Bandeau', family: 'inner', style: 'bandeau', values: { length: 0, cover: 0.35, thickness: 0 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
+  briefs: { label: 'Briefs or bikini bottoms', family: 'inner', style: 'brief', values: { rise: 0.25, cut: 0.6, thickness: 0 }, look: look('#f2ece6', '#ffffff', '#e2d6ca', { trimWidth: 0.004 }) },
+  boyshorts: { label: 'Boy shorts', family: 'inner', style: 'brief', values: { rise: 0.4, cut: 0, thickness: 0 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0.006 }) },
+  swimsuit: { label: 'Swimsuit', family: 'inner', style: 'suit', values: { cover: 0.75, gore: 0.1, cut: 0.7, strapWidth: 0.55, thickness: 0 }, look: look('#1f2f55', '#ffffff', '#1f2f55', { trimWidth: 0.004 }) },
 });
 
 export const PRESET_IDS = Object.freeze(Object.keys(PRESETS));
