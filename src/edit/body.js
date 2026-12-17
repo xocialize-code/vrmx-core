@@ -16,7 +16,9 @@
 import { readAccessor } from '../glb.js';
 import { hypot } from '../math.js';
 
-const S = (key, label) => ({ key, label, min: -1, max: 1 });
+// each slider runs from -1 to 1, 0 the body as it came; Bust Size goes on to 1.5, half again past its old top (EDITS.md
+// §4, at the operator's request, 2026-12-17: an older reader clamps 1.5 to 1, §1)
+const S = (key, label, max = 1) => ({ key, label, min: -1, max });
 export const BODY_PARTS = [
   {
     id: 'overall', label: 'Overall',
@@ -26,7 +28,7 @@ export const BODY_PARTS = [
   {
     id: 'upper', label: 'Upper Body',
     sliders: [S('neckLength', 'Neck Length'), S('neckWidth', 'Neck Width'), S('shoulderWidth', 'Shoulder Width'),
-      S('armLength', 'Arm Length'), S('handSize', 'Hand Size'), S('bustSize', 'Bust Size'),
+      S('armLength', 'Arm Length'), S('handSize', 'Hand Size'), S('bustSize', 'Bust Size', 1.5),
       S('bustY', 'Bust Up / Down'), S('bustOpen', 'Bust Open / Close')],
   },
   {
@@ -129,7 +131,7 @@ export function bodyShape(rig, edits) {
   const sh = { hier: Array.from({ length: n }, ONE), trans: Array.from({ length: n }, ONE),
     skin: Array.from({ length: n }, ONE), offset: Array.from({ length: n }, () => [0, 0, 0]) };
   const body = edits?.body || {};
-  const raw = (k) => Math.max(-1, Math.min(1, Number(body[k]) || 0));
+  const raw = (k) => Math.max(BODY_SLIDERS[k].min, Math.min(BODY_SLIDERS[k].max, Number(body[k]) || 0));
   const v = raw;
   const A = AMOUNTS;
   const b = (name) => rig.bones[name];

@@ -2210,7 +2210,9 @@ export default {
         "$ref": "#/$defs/signed"
        },
        "bustSize": {
-        "$ref": "#/$defs/signed"
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1.5
        },
        "bustY": {
         "$ref": "#/$defs/signed"

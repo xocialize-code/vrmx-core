@@ -27,6 +27,7 @@ import { entryNameProblem, inflateEntry, isZip, scanZip } from './zip.js';
 import { withRule } from './rules.js';
 import { legwearWithTrousers, innerProblem } from './closet/slots.js';
 import { checkDocument } from './schema/index.js';
+import { BODY_SLIDERS } from './edit/body.js';
 
 const REQUIRED_HUMAN_BONES = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
   'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand'];
@@ -1035,7 +1036,10 @@ function personaExchangeOf(row, examples = []) {
 function checkEdits(doc, R, at) {
   if (doc.items !== undefined) R.warn('edits.items', at, 'has "items": a version 5 bundle keeps each item\'s fit in closet.json (EDITS.md §5); a reader moves them');
   for (const k of ['face', 'body', 'hairDesign']) if (doc[k] !== undefined && !isPlainObject(doc[k])) R.error('edits.shape', at, `${k} must be an object`);
-  for (const [k, val] of Object.entries(obj(doc.body))) if (!num(val) || val < -1 || val > 1) R.warn('edits.range', `${at} → body.${k}`, 'is outside −1 … 1 and will be clamped');
+  for (const [k, val] of Object.entries(obj(doc.body))) {
+    const lo = BODY_SLIDERS[k]?.min ?? -1, hi = BODY_SLIDERS[k]?.max ?? 1;
+    if (!num(val) || val < lo || val > hi) R.warn('edits.range', `${at} → body.${k}`, `is outside ${lo} … ${hi} and will be clamped`);
+  }
   if (doc.madeOn !== undefined && doc.madeOn !== null && !(isPlainObject(doc.madeOn) && str(doc.madeOn.sha256))) R.warn('edits.made-on', at, 'madeOn must be { sha256 } or null');
 }
 

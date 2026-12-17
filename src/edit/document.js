@@ -95,7 +95,7 @@ export function readEdits(doc) {
   }
   for (const k of Object.keys(f)) if (!['morphs', 'colors', 'bones', 'shapes', 'headShape'].includes(k)) ignored.push(`face.${k}`);
   for (const [k, v] of Object.entries(isPlainObject(doc.body) ? doc.body : {})) {
-    if (BODY_SLIDERS[k] && finite(v)) edits.body[k] = clamp(v, -1, 1);
+    if (BODY_SLIDERS[k] && finite(v)) edits.body[k] = clamp(v, BODY_SLIDERS[k].min, BODY_SLIDERS[k].max);
     else ignored.push(`body.${k}`);
   }
   if (doc.hairDesign != null) {
@@ -159,7 +159,7 @@ export function editProblem(path, value) {
   }
   if (top === 'body') {
     if (!BODY_SLIDERS[group] || key !== undefined) return `body has no slider "${group}"; known: ${Object.keys(BODY_SLIDERS).join(', ')}`;
-    return finite(value) ? null : 'a body slider takes a number from -1 to 1';
+    return finite(value) ? null : `a body slider takes a number from ${BODY_SLIDERS[group].min} to ${BODY_SLIDERS[group].max}`;
   }
   if (top === 'hairDesign') return group === undefined && isPlainObject(value) && Array.isArray(value.groups) ? null : 'hairDesign takes { groups: [...] } (EDITS.md §6)';
   if (top !== 'face' || !PATHS.face.includes(group)) return `no edit at "${toPath(path).join('.')}"`;
@@ -198,7 +198,7 @@ export function setEdit(doc, path, value) {
   }
   if (top === 'body') {
     out.body = isPlainObject(out.body) ? out.body : {};
-    if (remove) delete out.body[group]; else out.body[group] = round(clamp(value, -1, 1));
+    if (remove) delete out.body[group]; else out.body[group] = round(clamp(value, BODY_SLIDERS[group].min, BODY_SLIDERS[group].max));
     return out;
   }
   out.face = isPlainObject(out.face) ? out.face : {};

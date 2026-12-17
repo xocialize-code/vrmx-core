@@ -116,3 +116,27 @@ test('written for a bundle: version 7, this editor, no per-item fit, keys in the
   assert.ok(changedPaths(newEdits(), out).includes('body.height'));
   assert.deepEqual(changedPaths(out, setEdit(out, 'face.shapes.noseY', 0.5)), ['face.shapes.noseY']);
 });
+
+test('Bust Size reaches 1.5, half again past its old top (EDITS.md §4, 2026-12-17); every other slider stays −1 … 1, and old values mean what they did', async () => {
+  const { specVrm, noSpec } = await import('./helpers.mjs');
+  const { parseGlb } = await import('../src/index.js');
+  const { bodyRig, bodyShape } = await import('../src/edit/body.js');
+  assert.deepEqual([BODY_SLIDERS.bustSize.min, BODY_SLIDERS.bustSize.max], [-1, 1.5]);
+  for (const [k, s] of Object.entries(BODY_SLIDERS)) if (k !== 'bustSize') assert.deepEqual([s.min, s.max], [-1, 1], k);
+  // written and read: clamped to the slider's own range
+  assert.equal(setEdit(newEdits(), 'body.bustSize', 1.5).body.bustSize, 1.5);
+  assert.equal(setEdit(newEdits(), 'body.bustSize', 2).body.bustSize, 1.5);
+  assert.equal(setEdit(newEdits(), 'body.height', 1.5).body.height, 1);
+  assert.equal(readEdits({ format: 'vrmxa-edits', version: 7, body: { bustSize: 1.4, height: 1.4 } }).edits.body.bustSize, 1.4);
+  assert.match(editProblem('body.bustSize', 'x'), /from -1 to 1\.5/);
+  if (noSpec) return;
+  // on Spec: the first bust bone ×(1 + 0.6 × the value): 1.9 at 1.5, the top; 1.6 at 1, as before; 2 is 1.5
+  const rig = bodyRig(parseGlb(specVrm()).json);
+  const bust = rig.names.findIndex((n, i) => /bust/i.test(n) && !/bust/i.test(rig.names[rig.parent[i]] || ''));
+  assert.ok(bust >= 0);
+  const scale = (v) => bodyShape(rig, { body: { bustSize: v } }).hier[bust];
+  const close = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
+  assert.ok(close(scale(1.5), [1.9, 1.9, 1.9]), JSON.stringify(scale(1.5)));
+  assert.ok(close(scale(1), [1.6, 1.6, 1.6]) && close(scale(-1), [0.4, 0.4, 0.4]));
+  assert.ok(close(scale(2), scale(1.5)));
+});
