@@ -56,14 +56,14 @@ function restPositions(glb) {
 test('every preset is an item that checks clean, with a model that is the garment as built', { skip: noSpec }, async () => {
   for (const [id, p] of Object.entries(PRESETS)) {
     const recipe = newRecipe(id);
-    // underwear and swimwear have no item type yet (VRMX-A D51, VRMX-W W51: proposed, not in force), and say so
-    if (p.family === 'inner') { await assert.rejects(outfitItem(spec(), recipe, { meta: META, body: body() }), /VRMX-A D51/, id); continue; }
     const { bytes, item, built } = await outfitItem(spec(), recipe, { meta: META, body: body() });
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
     // (its family's type, or its style's own: the leggings style is legwear, VRMX-W §6, W44)
     assert.equal(m.type, itemTypeOf(p.family, p.style).type, id);
-    assert.equal(m.type, id === 'leggings' ? 'legwear' : ITEM_TYPE_OF[p.family].type, id);
+    // (underwear's and swimwear's tops are innerTop and a suit innerSuit, W51)
+    const own = { leggings: 'legwear', bra: 'innerTop', sporttop: 'innerTop', bandeau: 'innerTop', swimsuit: 'innerSuit' };
+    assert.equal(m.type, own[id] || ITEM_TYPE_OF[p.family].type, id);
     assert.equal(m.kind, ITEM_TYPE_OF[p.family].kind === 'pin' ? 'pin' : 'worn', id);
     assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((f) => ITEM_TYPE_OF[f].kind === 'pin'), ['headwear', 'eyewear', 'tail']);
     if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');

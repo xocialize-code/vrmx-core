@@ -13,7 +13,8 @@ import { seatInPalm } from './grip.js';
 // where the types placed by their box sit on the body
 const PLACES = {
   dress: { top: 'shoulder', bottom: 'knee' }, top: { top: 'shoulder', bottom: 'hips' }, coat: { top: 'shoulder', bottom: 'knee' },
-  skirt: { top: 'waist', bottom: 'knee' }, pants: { top: 'waist', bottom: 'ground' }, legwear: { top: 'waist', bottom: 'ground' }, socks: { top: 'knee', bottom: 'ground' },
+  skirt: { top: 'waist', bottom: 'knee' }, pants: { top: 'waist', bottom: 'ground' }, legwear: { top: 'waist', bottom: 'ground' },
+  innerTop: { top: 'shoulder', bottom: 'waist' }, innerBottom: { top: 'waist', bottom: 'hips' }, innerSuit: { top: 'shoulder', bottom: 'hips' }, socks: { top: 'knee', bottom: 'ground' },
   necklace: { at: 'neck', width: 'neck', widthMul: 1.6 }, belt: { at: 'waist', width: 'waist', widthMul: 1.08 }, tail: { at: 'tailBase' },
 };
 

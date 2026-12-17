@@ -55,8 +55,8 @@ const BY_KEY = Object.fromEntries(FIT_CONTROLS.map((c) => [c.key, c]));
 export const EASES = Object.freeze(['fitted', 'relaxed']);
 export const HEM_ANCHORS = Object.freeze(['body', 'absolute']);
 export const FIT_METHODS = Object.freeze(['spec-fit', 'bones', 'head', 'pin']);
-/** The slots Spec-fit fits (VRMXW §7; FITTING.md §1): tops, bottoms, one-pieces, coats and legwear. */
-export const SPEC_FIT_SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer', 'legwear']);
+/** The slots Spec-fit fits (VRMXW §7; FITTING.md §1): tops, bottoms, one-pieces, coats, legwear, and underwear and swimwear. */
+export const SPEC_FIT_SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer', 'legwear', 'inner']);
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

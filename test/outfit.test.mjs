@@ -36,8 +36,9 @@ test('the family-to-item-type map names VRMX-W types and VRMX-A slots, and says 
     assert.ok(SLOTS.includes(m.slot));
   }
   // (legs were open while leggings shared `bottoms` with a skirt; they are legwear now, VRMX-A §7.2, D48)
-  // underwear and swimwear wait on VRMX-A D51 (proposed 2026-12-17)
-  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['inner', 'outer']);
+  assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((k) => ITEM_TYPE_OF[k].open).sort(), ['outer']);
+  // underwear and swimwear (VRMX-W §6, W51): a top and a bandeau are innerTop, a bottom innerBottom, a suit innerSuit
+  assert.deepEqual(['top', 'bandeau', 'brief', 'suit'].map((st) => itemTypeOf('inner', st).type), ['innerTop', 'innerTop', 'innerBottom', 'innerSuit']);
   assert.deepEqual([itemTypeOf('legs', 'leggings').type, itemTypeOf('legs', 'leggings').slot, itemTypeOf('legs', 'trousers').type, itemTypeOf('legs', 'trousers').slot], ['legwear', 'legwear', 'pants', 'bottoms']);
 });
 

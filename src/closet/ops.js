@@ -21,7 +21,7 @@ import { avatarOf, setDocument, setEntry } from '../vrmxa.js';
 import { closetEntryFor, itemFromBareGlb, readItem, RefusedError, writeItem } from '../vrmxw.js';
 import { isZip } from '../zip.js';
 import { cleanFitting, methodFor, stateOf } from './fit.js';
-import { slotsClash, itemsClash, legwearWithTrousers } from './slots.js';
+import { slotsClash, itemsClash, legwearWithTrousers, innerProblem } from './slots.js';
 
 export class ClosetError extends Error {
   constructor(code, message) {
@@ -89,6 +89,8 @@ export function slotProblems(closet, ids) {
     if (!e) { out.push(`${id} is not in the closet`); continue; }
     if (e.slot === 'hair') out.push(`${e.name || id} is a hair piece: hair is chosen once, not worn or put in outfits (VRMXA §6, D4)`);
     // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
+    // (inner is read whole by innerProblem below: a top and a bottom are worn together there, D51b)
+    if (e.slot === 'inner') continue;
     const key = e.slot === 'tops' ? `tops\u0000${e.layer ?? 0}` : e.slot;
     if (!slots.has(key)) slots.set(key, []);
     slots.get(key).push(id);
@@ -102,6 +104,8 @@ export function slotProblems(closet, ids) {
   const slotNames = new Set([...slots.keys()].map((k) => k.split('\u0000')[0]));
   // (a onepiece replaces the tops of layer 0 and bottoms; a top of a higher layer is worn over it, D50a)
   if (slotNames.has('onepiece') && (slots.has('tops\u00000') || slotNames.has('bottoms'))) out.push('a onepiece with tops of layer 0 or bottoms (VRMXA §7.2, D50a)');
+  const inner = innerProblem(ids.map((id) => entryOf(closet, id)));
+  if (inner) out.push(inner);
   if (legwearWithTrousers(ids.map((id) => entryOf(closet, id)))) out.push('legwear with trousers: an item in the slot "legwear" is not worn with one of type "pants" (VRMXA §7.2)');
   return out;
 }

@@ -479,11 +479,11 @@ function outline(fam, st, v, L, J = null) {
 // with no straps. A bottom's waist sits at `rise`; its leg openings climb from the crotch to the side of the hip
 // (`cut`), less far behind, where the cloth covers the seat. A suit is a top and a bottom in one: no band's hem, no
 // waist, and its back comes up higher than a band.
-const INNER_STRAP_HALF = 0.0085;
 function innerFields(st, values, L) {
   const out = [];
   // the values came after recipe version 1, so a recipe may leave them out (families.js FIELDS)
-  const v = { ...values, cover: values.cover ?? FIELDS.cover.default, gore: values.gore ?? FIELDS.gore.default, cut: values.cut ?? FIELDS.cut.default };
+  const v = { ...values };
+  for (const k of ['cover', 'gore', 'cut', 'straps', 'strapWidth']) v[k] ??= FIELDS[k].default;
   // 1 on the front of the body and its sides, easing to 0 behind them (the seat, the back)
   const front = (q) => ease(L.hipsZ - 0.045, L.hipsZ + 0.005, q.p[2]);
   if (st !== 'brief') {
@@ -504,17 +504,45 @@ function innerFields(st, values, L) {
         const fy = dx < peakX ? lerp(goreY, cupY, ease(0, peakX, dx) ** 0.7) : lerp(cupY, sideY, ease(peakX, sideX, dx));
         return lerp(bandTop, fy, front(q)) - q.p[1];
       };
-      // the strap leaves the cup's peak and runs over the shoulder, straight down behind to the band
-      const strapX = (q) => lerp(0.078, lerp(peakX + 0.006, 0.078, ease(cupY, L.shoulderY, q.p[1])), front(q));
-      const strap = (q) => INNER_STRAP_HALF - Math.abs(Math.abs(q.p[0]) - strapX(q));
-      // the skin is split only where the strap is: from the band to over the shoulder
-      const strapOnly = (q) => (q.p[1] < Math.min(bandTop, sideY) - 0.02 || q.p[1] > L.shoulderY + 0.06 ? 1 : strap(q));
-      // one line, cut as two edges, as a tank top's is: inside the straps the neckline (one loop, round the cups, up
-      // the straps and across the back), outside them the armholes (a pair, an armhole counting as a cuff). Over the
-      // strap itself both are positive, so the split cuts nothing
+      // the straps run straight, as straps pulled tight do (a strap measured round, not across, would bend). Over the
+      // shoulders: from the cup's peak up to the top of the shoulder, then straight down the back to the band. A
+      // halter: from the cup's peak up to the side of the neck, then round the back of it; nothing on the back above
+      // the band. (The width is measured across, nearly: the straps lean under 11 degrees from the upright)
+      const half = lerp(0.005, 0.02, v.strapWidth);
+      const startX = peakX + 0.006;
+      const halter = v.straps === 'halter';
+      // over the shoulders: 9 cm out on the top of the shoulder, on Spec, so the strap leans out from the cup in one
+      // straight line, as a strap pulled from the cup to the shoulder does
+      // (the top of the shoulder is 3.2 cm over shoulderY there: a line that ended at shoulderY went on straight up
+      // for those 3 cm, a bend at the top)
+      const topX = 0.09, topY = L.shoulderY + 0.032;
+      const overX = (q) => lerp(topX, lerp(startX, topX, clamp01((q.p[1] - cupY) / (topY - cupY))), front(q));
+      // a halter: on Spec the neck 1.8 cm over its base is 3.4 cm across each side of the middle, its middle 2.7 cm
+      // behind the front of the hips
+      const neckY = L.neckBaseY + 0.018, neckX = 0.036, neckZ = L.hipsZ - 0.03;
+      const halterX = (q) => lerp(startX, neckX, clamp01((q.p[1] - cupY) / (neckY - cupY)));
+      const behindNeck = (q) => q.p[2] < neckZ;
+      const strapX = halter ? halterX : overX;
+      const strap = halter
+        ? (q) => (behindNeck(q) && q.p[1] > L.shoulderY
+          // round the back of the neck, as far out as the straps
+          ? Math.min(half - Math.abs(q.p[1] - neckY), neckX + half - Math.abs(q.p[0]))
+          : behindNeck(q) ? -1 : half - Math.abs(Math.abs(q.p[0]) - halterX(q)) - Math.max(0, q.p[1] - neckY))
+        : (q) => half - Math.abs(Math.abs(q.p[0]) - overX(q));
+      // the skin is split only where the strap is: from the band to over the shoulder or round the neck
+      const strapOnly = (q) => (q.p[1] < Math.min(bandTop, sideY) - 0.02 || q.p[1] > (halter ? neckY + 0.03 : L.shoulderY + 0.06) ? 1 : strap(q));
+      // one line, cut as two edges, as a tank top's is: the neckline inside the straps (round the cups, up the
+      // straps, and across the back or along the top of the halter's band), the armholes outside them (with a halter,
+      // one line: round the back under the arms and along the band's lower edge, behind the neck). Over the strap
+      // itself both are positive, so the split cuts nothing
       const edge = (q) => Math.max(line(q), strap(q));
-      const inside = (q) => Math.abs(q.p[0]) <= strapX(q);
-      out.push({ hem: true, edge: 'neck', refine: { f: strapOnly, near: 0.012, edge: 0.012 }, f: (q) => (inside(q) ? edge(q) : 1) });
+      // (the split's own line must run only where there is strap, or bare skin on its two sides would differ and keep
+      // slivers. With a halter the neckline's side is everything above the halter, front and back: over the band's
+      // middle behind the neck, and over the straps' tops in front)
+      const inside = halter
+        ? (q) => (behindNeck(q) ? q.p[1] > neckY : Math.abs(q.p[0]) <= strapX(q) || q.p[1] > neckY + half)
+        : (q) => Math.abs(q.p[0]) <= strapX(q);
+      out.push({ hem: true, edge: 'neck', refine: { f: strapOnly, near: Math.max(0.012, half * 1.4), edge: Math.min(0.012, half * 1.4) }, f: (q) => (inside(q) ? edge(q) : 1) });
       out.push({ hem: true, edge: 'cuff', f: (q) => (inside(q) ? 1 : edge(q)) });
     }
     if (!suit) out.push({ hem: true, edge: 'hem', f: (q) => q.p[1] - hemY });

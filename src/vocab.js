@@ -30,7 +30,7 @@ export const META_BOOLEANS = Object.freeze(['allowRedistribution', 'allowExcessi
 export const META_STRINGS = Object.freeze(['version', 'copyrightInformation', 'contactInformation', 'licenseUrl', 'otherLicenseUrl', 'thirdPartyLicenses']);
 
 /** Slots (VRMXA §7.2). */
-export const SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer', 'legwear', 'socks', 'shoes', 'gloves', 'accessory', 'hair']);
+export const SLOTS = Object.freeze(['tops', 'bottoms', 'onepiece', 'outer', 'legwear', 'inner', 'socks', 'shoes', 'gloves', 'accessory', 'hair']);
 
 /**
  * Item types and what each sets (VRMXW §6): slot, kind, the bone a pinned type follows, and the
@@ -45,6 +45,11 @@ export const ITEM_TYPES = Object.freeze({
   // what is worn on the legs under a skirt or a dress (leggings, tights, shorts made to be worn under), fitted as
   // trousers are (VRMXW §6, W44; VRMXA §7.2, D48)
   legwear: { slot: 'legwear', kind: 'worn', fit: { method: 'spec-fit', class: 'bottom', ease: 'fitted', hemAnchor: 'body' } },
+  // underwear and swimwear, next to the skin under everything else: a top and a bottom worn together, a suit alone
+  // (VRMXW §6, W51; VRMXA §7.2, D51)
+  innerTop: { slot: 'inner', kind: 'worn', fit: { method: 'spec-fit', class: 'top', ease: 'fitted', hemAnchor: 'body' } },
+  innerBottom: { slot: 'inner', kind: 'worn', fit: { method: 'spec-fit', class: 'bottom', ease: 'fitted', hemAnchor: 'body' } },
+  innerSuit: { slot: 'inner', kind: 'worn', fit: { method: 'spec-fit', class: 'dress', ease: 'fitted', hemAnchor: 'body' } },
   socks: { slot: 'socks', kind: 'worn', fit: { method: 'bones' } },
   shoes: { slot: 'shoes', kind: 'worn', fit: { method: 'bones', lift: 0 } },
   gloves: { slot: 'gloves', kind: 'worn', fit: { method: 'bones' } },

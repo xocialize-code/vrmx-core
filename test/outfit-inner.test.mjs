@@ -5,6 +5,35 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAMILIES, newRecipe, makeGarment, outfitBody, wornOver, buildOutfit, layerOfRecipe, lengthSpan, SPEC_LANDMARKS } from '../src/outfit/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
+import { itemsClash, innerProblem, displacedBy, slotProblems, emptyCloset, addItem, putOn, closetOf } from '../src/closet/index.js';
+import { outfitItems, cannotWearTogether } from '../src/outfit/index.js';
+import { createBundle, writeBundle } from '../src/vrmxa.js';
+import { readItem } from '../src/vrmxw.js';
+import { checkBundle, checkItem } from '../src/checker.js';
+import { slotClashes } from '../src/import/session.js';
+import { specChecker } from '../src/node/spec-check.js';
+import { setDocument } from '../src/index.js';
+import { ITEM_TYPES } from '../src/vocab.js';
+
+const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
+const as = (slot, type) => ({ slot, type });
+const BRA = as('inner', 'innerTop'), BRIEFS = as('inner', 'innerBottom'), SUIT = as('inner', 'innerSuit'), ODD = as('inner', 'x-acme.body');
+const SHIRT = as('tops', 'top'), TROUSERS = as('bottoms', 'pants'), SKIRT = as('bottoms', 'skirt'), DRESS = as('onepiece', 'dress'), TIGHTS = as('legwear', 'legwear');
+// VRMX-A §7.2's table (D51b, D51e): [name, a, b, worn together]
+const CASES = [
+  ['a bra and briefs', BRA, BRIEFS, true],
+  ['a bra and a shirt', BRA, SHIRT, true],
+  ['briefs and trousers', BRIEFS, TROUSERS, true],
+  ['briefs and a skirt', BRIEFS, SKIRT, true],
+  ['briefs and a dress', BRIEFS, DRESS, true],
+  ['a swimsuit and tights', SUIT, TIGHTS, true],
+  ['a swimsuit and a skirt', SUIT, SKIRT, true],
+  ['two bras', BRA, BRA, false],
+  ['two pairs of briefs', BRIEFS, BRIEFS, false],
+  ['a swimsuit and a bra', SUIT, BRA, false],
+  ['a swimsuit and briefs', SUIT, BRIEFS, false],
+  ['an item of another type in inner, and briefs', ODD, BRIEFS, false],
+];
 
 const INNER = ['bra', 'sporttop', 'bandeau', 'briefs', 'boyshorts', 'swimsuit'];
 
@@ -51,6 +80,10 @@ test('every style builds in one piece on Spec, at the ends of its values too', {
     newRecipe('bandeau', { values: { cover: 0 } }), newRecipe('bandeau', { values: { length: 1, cover: 1 } }),
     newRecipe('briefs', { values: { rise: 0, cut: 1 } }), newRecipe('briefs', { values: { rise: 1, cut: 0 } }), newRecipe('briefs', { values: { rise: 0, cut: 0 } }),
     newRecipe('swimsuit', { values: { cover: 0, gore: 1, cut: 1 } }), newRecipe('swimsuit', { values: { cover: 1, gore: 0, cut: 0 } }),
+    // the straps: straight over the shoulders at 10 and 40 mm, and a halter round the neck, on a top and a suit
+    newRecipe('bra', { values: { strapWidth: 0 } }), newRecipe('bra', { values: { strapWidth: 1 } }),
+    newRecipe('bra', { values: { straps: 'halter' } }), newRecipe('bra', { values: { straps: 'halter', cover: 0.2, gore: 1, strapWidth: 0 } }),
+    newRecipe('swimsuit', { values: { straps: 'halter', strapWidth: 1 } }),
   ];
   for (const r of tries) {
     const g = makeGarment(body, r);
@@ -102,4 +135,95 @@ test('built over it, a tank top and a crop top hide the top under them', { skip:
     assert.ok(t.met > 30, `${under} under ${over}: ${t.met} points met`);
     assert.equal(t.out, 0, `${under} under ${over}: ${t.out} of ${t.met} through`);
   }
+});
+
+test('the rule (VRMX-A §7.2, D51b, D51e): a top and a bottom, or one alone, and nothing else takes them off', () => {
+  for (const [name, a, b, together] of CASES) {
+    assert.equal(itemsClash(a, b), !together, name);
+    assert.equal(itemsClash(b, a), !together, `${name}, the other way round`);
+    const c = emptyCloset();
+    c.items = [{ id: 'a', name: 'A', ...a }, { id: 'b', name: 'B', ...b }];
+    c.worn.items = ['a'];
+    assert.deepEqual(displacedBy(c, 'b'), together ? [] : ['a'], `${name}: b put on over a`);
+    c.worn.items = ['b'];
+    assert.deepEqual(displacedBy(c, 'a'), together ? [] : ['b'], `${name}: a put on over b`);
+    assert.equal(slotProblems(c, ['a', 'b']).length > 0, !together, `${name}: a list of both`);
+  }
+  assert.equal(innerProblem([BRA, BRIEFS, SHIRT, TROUSERS]), null);
+  assert.match(innerProblem([BRA, BRIEFS, SUIT]), /worn alone there/);
+  assert.match(innerProblem([BRA, BRA]), /one top and one bottom/);
+  // the outfit's garments say the same
+  const pair = (x, y) => cannotWearTogether(newRecipe(x), newRecipe(y));
+  assert.ok(!pair('bra', 'briefs') && !pair('swimsuit', 'skirt') && pair('bra', 'bandeau') && pair('swimsuit', 'briefs'));
+  // the import: a top and a bottom come in together; two tops would leave one a spare
+  const g = (id, name, type) => ({ id, name, slot: 'inner', type, status: 'waiting' });
+  assert.deepEqual(slotClashes({ groups: [g('a', 'Bra', 'innerTop'), g('b', 'Briefs', 'innerBottom')] }), []);
+  assert.deepEqual(slotClashes({ groups: [g('a', 'Bra', 'innerTop'), g('b', 'Top', 'innerTop')] }).map((c) => c.slot), ['inner']);
+});
+
+test('items: each style written as its type in inner, checking clean, put on under clothes', { skip: noSpec, timeout: 300000 }, async () => {
+  const SPEC = specVrm();
+  const made = await outfitItems(SPEC, ['bra', 'briefs', 'swimsuit', 'tshirt', 'pants', 'skirt'].map((id) => newRecipe(id)), { meta: META });
+  const [bra, briefs, suit, tee, trousers, skirt] = made.map((m) => m.bytes);
+  for (const [bytes, type] of [[bra, 'innerTop'], [briefs, 'innerBottom'], [suit, 'innerSuit']]) {
+    const m = (await readItem(bytes)).manifest;
+    assert.deepEqual([m.slot, m.type, m.kind, m.fit], ['inner', type, 'worn', ITEM_TYPES[type].fit]);
+    assert.deepEqual((await checkItem(bytes)).filter((f) => f.severity !== 'info'), [], type);
+    assert.deepEqual(specChecker().checkFile(bytes, { name: 'it.vrmxw' }).filter((f) => f.severity !== 'info'), [], type);
+  }
+  const wearing = async (list) => {
+    const b = createBundle({ avatar: SPEC }), ids = [];
+    for (const bytes of list) { const { id } = await addItem(b, bytes); ids.push(id); await putOn(b, id); }
+    return { b, worn: closetOf(b).worn.items.map((x) => ids.indexOf(x)) };
+  };
+  // under a shirt and trousers, or a skirt, in any order: nothing is taken off
+  for (const list of [[bra, briefs, tee, trousers], [tee, trousers, briefs, bra], [skirt, suit, tee]]) {
+    const w = await wearing(list);
+    assert.deepEqual(w.worn, list.map((_, i) => i));
+    assert.deepEqual((await checkBundle(await writeBundle(w.b))).filter((f) => f.severity === 'error'), []);
+  }
+  // a suit takes the bra and the briefs off, and either of them the suit
+  assert.deepEqual((await wearing([bra, briefs, tee, suit])).worn, [2, 3]);
+  assert.deepEqual((await wearing([suit, tee, bra])).worn, [1, 2]);
+  // both checkers refuse a character saved wearing a suit with a bra
+  const b = createBundle({ avatar: SPEC });
+  const x = await addItem(b, suit), y = await addItem(b, bra);
+  const c = closetOf(b);
+  c.worn.items = [x.id, y.id];
+  setDocument(b, 'closet', c);
+  const bytes = await writeBundle(b);
+  assert.deepEqual([...new Set((await checkBundle(bytes)).filter((f) => f.severity === 'error').map((f) => f.code))], ['closet.c4']);
+  assert.deepEqual([...new Set(specChecker().checkFile(bytes, { name: 'case.vrmxa' }).filter((f) => f.severity === 'error').map((f) => f.code))], ['closet.c4']);
+});
+
+test('straps run straight: over the shoulders to the top of the shoulder, or a halter to the side of the neck and round it', { skip: noSpec, timeout: 600000 }, () => {
+  const body = outfitBody(specVrm());
+  const L = SPEC_LANDMARKS;
+  const pts = (g) => { const P = g.parts[0].position; return Array.from({ length: P.length / 3 }, (_, i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]); };
+  // the strap's middle at each height, from just over the cup to the top of the shoulder (3.2 cm over shoulderY),
+  // where it is only strap (under 5 cm across)
+  const middles = (g) => {
+    const out = [];
+    for (let y = 1.21; y <= L.shoulderY + 0.031; y += 0.005) {
+      const xs = pts(g).filter((p) => p[0] > 0.02 && p[2] > -0.03 && Math.abs(p[1] - y) < 0.002).map((p) => p[0]);
+      if (xs.length > 2 && Math.max(...xs) - Math.min(...xs) < 0.05) out.push([y, (Math.min(...xs) + Math.max(...xs)) / 2]);
+    }
+    return out;
+  };
+  for (const [id, values] of [['bra', {}], ['bra', { strapWidth: 1 }], ['swimsuit', {}]]) {
+    const m = middles(makeGarment(body, newRecipe(id, { values })));
+    assert.ok(m.length >= 12 && m.at(-1)[0] > L.shoulderY + 0.025, JSON.stringify(m));
+    // one straight line, leaning out to the shoulder: every middle within 2 mm of the line through the first and the
+    // last (a line that stopped at shoulderY went straight up for the last 3 cm, 6 to 10 mm off it)
+    const [a, b] = [m[0], m.at(-1)];
+    assert.ok(b[1] - a[1] > 0.015, `${id} leans ${b[1] - a[1]}`);
+    for (const [y, x] of m) assert.ok(Math.abs(x - (a[1] + ((y - a[0]) / (b[0] - a[0])) * (b[1] - a[1]))) < 0.002, `${id} ${JSON.stringify(values)} at ${y.toFixed(3)}: ${x.toFixed(4)}`);
+  }
+  const narrow = makeGarment(body, newRecipe('bra', { values: { strapWidth: 0 } })), wide = makeGarment(body, newRecipe('bra', { values: { strapWidth: 1 } }));
+  const across = (g) => { const xs = pts(g).filter((p) => p[0] > 0.02 && p[2] > 0.01 && Math.abs(p[1] - 1.235) < 0.002).map((p) => p[0]); return Math.max(...xs) - Math.min(...xs); };
+  assert.ok(across(narrow) < 0.016 && across(wide) > 0.035, `${across(narrow)} ${across(wide)}`);
+  // a halter: nothing on the back between the band and the neck, and a band behind the neck
+  const halter = pts(makeGarment(body, newRecipe('bra', { values: { straps: 'halter' } })));
+  assert.equal(halter.filter((p) => p[2] < L.hipsZ - 0.03 && p[1] > L.underbustY + 0.08 && p[1] < L.shoulderY).length, 0);
+  assert.ok(halter.filter((p) => p[2] < L.hipsZ - 0.045 && Math.abs(p[0]) < 0.01 && Math.abs(p[1] - L.neckBaseY - 0.018) < 0.012).length > 0);
 });

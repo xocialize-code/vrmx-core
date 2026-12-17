@@ -13,6 +13,8 @@ export const HOODS = Object.freeze(['none', 'down']);
 /** Which arms or legs a band goes round. */
 export const SIDES = Object.freeze(['both', 'left', 'right']);
 export const LENSES = Object.freeze(['none', 'solid']);
+/** How an underwear or swimwear top is held up: straps over the shoulders, or a halter round the back of the neck. */
+export const STRAPS = Object.freeze(['over', 'halter']);
 /** Where a skirt can be slit up from its hem (./build.js sweepSkirt cuts it): behind, at the wearer's left or right, or at both sides. */
 export const SLITS = Object.freeze(['none', 'back', 'left', 'right', 'sides']);
 // a pleat's shape: soft, a rounded fold (what a recipe without the value builds); knife, cloth that stands out across
@@ -65,6 +67,8 @@ export const FIELDS = Object.freeze({
   cover: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how high the cloth comes over the chest, from just over the bust (0) to near the collarbone (1)' },
   gore: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how far the cloth between the cups comes down, from level with the cups (0, one front) to the band (1, two cups)' },
   cut: { type: 'number', min: 0, max: 1, default: 0.5, optional: true, means: 'underwear and swimwear: how high the leg openings reach at the side, from across the top of the thigh (0, short legs) to the hip bone (1, cut high)' },
+  straps: { type: 'enum', values: STRAPS, default: 'over', optional: true, means: 'underwear and swimwear: how a top is held up: straps running straight from the cups over the shoulders and down the back to the band, or a halter, running straight from the cups to the sides of the neck and round the back of it, with nothing on the back above the band' },
+  strapWidth: { type: 'number', min: 0, max: 1, default: 0.25, optional: true, means: 'underwear and swimwear: how wide the straps are, from 10 mm (0) to 40 mm (1)' },
   sway: { type: 'number', min: -1, max: 1, default: 0, optional: true, means: 'how far a tail drifts to one side as it goes, in a slow S: above 0 to the wearer\'s left, below 0 to the right; 0 keeps it in the body\'s middle' },
 });
 
@@ -189,10 +193,10 @@ export const FAMILIES = Object.freeze({
     label: 'Underwear and swimwear',
     style: 'brief',
     styles: {
-      top: style('shell', ['length', 'cover', 'gore', 'thickness']),
+      top: style('shell', ['length', 'cover', 'gore', 'straps', 'strapWidth', 'thickness']),
       bandeau: style('shell', ['length', 'cover', 'thickness']),
       brief: style('shell', ['rise', 'cut', 'thickness']),
-      suit: style('shell', ['cover', 'gore', 'cut', 'thickness']),
+      suit: style('shell', ['cover', 'gore', 'cut', 'straps', 'strapWidth', 'thickness']),
     },
   },
   // a band of cloth round an arm, a leg or the waist (`wrap`, since a garment's own collar and cuffs are its bands):
@@ -236,13 +240,19 @@ export const ITEM_TYPE_OF = Object.freeze({
   eyewear: { type: 'glasses', slot: 'accessory', kind: 'pin', bone: 'head' },
   // a tail follows the hips (VRMX-W §6)
   tail: { type: 'tail', slot: 'accessory', kind: 'pin', bone: 'hips' },
-  // underwear and swimwear: proposed, not in force, so not written as an item yet
-  inner: { type: null, slot: null, open: 'VRMX-A D51 and VRMX-W W51 propose a slot `inner` and the types innerTop, innerBottom and innerSuit, for review and not in force' },
+  // underwear and swimwear, a bottom here and the others by style (ITEM_TYPE_OF_STYLE; VRMX-W §6, W51)
+  inner: { type: 'innerBottom', slot: 'inner' },
 });
 
 // what a style is written as, where it differs from its family ('family/style'): the leggings style, at any length,
 // is legwear (VRMX-W §6, W44). Items of it made before were `pants` in `bottoms`, and stay so (D48e).
-const ITEM_TYPE_OF_STYLE = Object.freeze({ 'legs/leggings': Object.freeze({ type: 'legwear', slot: 'legwear' }) });
+// Underwear's and swimwear's top and bandeau are innerTop, a suit innerSuit (W51).
+const ITEM_TYPE_OF_STYLE = Object.freeze({
+  'legs/leggings': Object.freeze({ type: 'legwear', slot: 'legwear' }),
+  'inner/top': Object.freeze({ type: 'innerTop', slot: 'inner' }),
+  'inner/bandeau': Object.freeze({ type: 'innerTop', slot: 'inner' }),
+  'inner/suit': Object.freeze({ type: 'innerSuit', slot: 'inner' }),
+});
 
 // a tail that swings bends with its own chain, which a mesh pinned under one bone cannot: it is an accessory that
 // bends, skinned like any worn item (VRMX-W §6 `bodyAccessory`)

@@ -35,10 +35,7 @@ test('one rule says what cannot be worn together, for the closet and for an outf
 });
 
 test('every pair of presets clashes where the closet would take one off', () => {
-  // (underwear and swimwear have no item for the closet to hold yet, VRMX-A D51: while designed they clash with
-  // nothing, a second bra included)
-  const ids = PRESET_IDS.filter((id) => newRecipe(id).family !== 'inner');
-  for (const a of ['bra', 'briefs', 'swimsuit']) for (const b of ['bra', 'swimsuit', 'tank', 'dress', 'leggings']) assert.equal(cannotWearTogether(newRecipe(a), newRecipe(b)), false, `${a} with ${b}`);
+  const ids = PRESET_IDS;
   const all = recipes(ids);
   let clashing = 0;
   all.forEach((a, i) => all.forEach((b, j) => {
@@ -55,6 +52,9 @@ test('every pair of presets clashes where the closet would take one off', () => 
   // legwear (VRMX-A §7.2, D48): under a skirt and under a dress, not with trousers or shorts, one at a time
   assert.ok(!pair('dress', 'leggings') && !pair('skirt', 'leggings') && !pair('leggings', 'socks'));
   assert.ok(pair('pants', 'leggings') && pair('leggings', 'shorts') && pair('leggings', 'leggings'));
+  // underwear and swimwear (VRMX-A §7.2, D51b): a top and a bottom, or a suit alone, under anything else
+  assert.ok(!pair('bra', 'briefs') && !pair('bandeau', 'boyshorts') && !pair('bra', 'tshirt') && !pair('briefs', 'pants') && !pair('swimsuit', 'dress') && !pair('swimsuit', 'leggings') && !pair('briefs', 'skirt'));
+  assert.ok(pair('bra', 'sporttop') && pair('bra', 'bandeau') && pair('briefs', 'boyshorts') && pair('swimsuit', 'bra') && pair('swimsuit', 'briefs') && pair('swimsuit', 'swimsuit'));
 });
 
 test('putting garments on in order leaves on what the closet would', () => {

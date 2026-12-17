@@ -531,18 +531,21 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
           if (!it) { F.error('closet.c4', w, `lists ${id}, which is not in the closet`); continue; }
           if (it.slot === 'hair') F.error('closet.c4', w, 'lists a hair piece: hair is chosen once (D4)');
           // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
-          const key = it.slot === 'tops' ? `tops\u0000${Number.isInteger(it.layer) ? it.layer : 0}` : it.slot;
+          // (in inner a top and a bottom are worn together, any other item alone: VRMXA D51b)
+          const key = it.slot === 'tops' ? `tops\u0000${Number.isInteger(it.layer) ? it.layer : 0}` : it.slot === 'inner' ? `inner\u0000${it.type === 'innerTop' ? 'top' : it.type === 'innerBottom' ? 'bottom' : 'one'}` : it.slot;
           if (it.slot !== 'accessory') slots.set(key, (slots.get(key) || 0) + 1);
           // (the type is the entry's own, D48a: an entry that records none is not trousers)
           if (it.type === 'pants') trousers = true;
         }
         for (const [key, n] of slots) {
           const [slot, layer] = key.split('\u0000');
-          if (n > 1 && slot !== 'hair') F.error('closet.c4', w, layer && layer !== '0' ? `has ${n} items in the slot "${slot}" of layer ${layer}; one top per layer (VRMXA D49a)` : `has ${n} items in the slot "${slot}"; one per slot except accessory`);
+          if (n > 1 && slot !== 'hair') F.error('closet.c4', w, slot === 'inner' ? `has ${n} items of one part in the slot "inner"; an innerTop with an innerBottom, or one item alone (VRMXA D51b)` : layer && layer !== '0' ? `has ${n} items in the slot "${slot}" of layer ${layer}; one top per layer (VRMXA D49a)` : `has ${n} items in the slot "${slot}"; one per slot except accessory`);
         }
         // (a onepiece replaces the tops of layer 0 and bottoms; a top of a higher layer is worn over it, VRMXA D50a)
         if (slots.has('onepiece') && (slots.has('tops\u00000') || slots.has('bottoms'))) F.error('closet.c4', w, 'has a onepiece with tops of layer 0 or bottoms');
         if (slots.has('legwear') && trousers) F.error('closet.c4', w, 'has legwear with trousers: an item in the slot "legwear" with one of type "pants" (VRMXA §7.2)');
+        const inner = [...slots].filter(([k]) => k.startsWith('inner\u0000')).reduce((n, [, c]) => n + c, 0);
+        if (slots.has('inner\u0000one') && inner > 1) F.error('closet.c4', w, `has ${inner} items in the slot "inner": an innerTop with an innerBottom, or one item alone (VRMXA D51b)`);
         for (const [id, st] of Object.entries(obj(states))) {
           if (!arr(ids).includes(id)) { F.error('closet.c5', w, `records a state for ${id}, which it doesn't list`); continue; }
           if (byId.has(id) && !byId.get(id).states.includes(st)) F.error('closet.c5', w, `records the state "${st}" for ${id}, which the item does not have`);

@@ -25,7 +25,7 @@ import {
 } from './vocab.js';
 import { entryNameProblem, inflateEntry, isZip, scanZip } from './zip.js';
 import { withRule } from './rules.js';
-import { legwearWithTrousers } from './closet/slots.js';
+import { legwearWithTrousers, innerProblem } from './closet/slots.js';
 import { checkDocument } from './schema/index.js';
 
 const REQUIRED_HUMAN_BONES = ['hips', 'spine', 'head', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
@@ -1128,8 +1128,11 @@ async function checkCloset(doc, E, R, where, path, { base, opts, editsSha, anima
       // (tops are counted per layer: two tops of different layers are worn together, VRMXA D49a)
       const layer = byId.get(id).__layer ?? byId.get(id).layer;
       const key = s === 'tops' ? `tops\u0000${Number.isInteger(layer) ? layer : 0}` : s;
-      if (s !== 'accessory') slots.set(key, [...(slots.get(key) || []), id]);
+      // (inner is read whole by innerProblem: a top and a bottom are worn together there, VRMXA D51b)
+      if (s !== 'accessory' && s !== 'inner') slots.set(key, [...(slots.get(key) || []), id]);
     }
+    const inner = innerProblem(list.map((id) => (byId.has(id) ? { slot: slotOf(id), type: byId.get(id).type } : null)));
+    if (inner) R.error('closet.c4', sat, `has ${inner}`);
     if (new Set(list).size !== list.length) R.error('closet.c4', sat, 'lists an item twice');
     for (const [key, ids2] of slots) {
       const [s, layer] = key.split('\u0000');

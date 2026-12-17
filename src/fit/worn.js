@@ -37,8 +37,8 @@ import { layerOf, layerOfRecipe } from '../outfit/families.js';
 
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
-// (legwear first, FITTING.md §5.5, D48d: what is worn over it is fitted after it)
-const SLOT_RANK = { legwear: -1, socks: 0, gloves: 0, bottoms: 1, onepiece: 1, shoes: 1, tops: 2, outer: 3, accessory: 4, hair: 5 };
+// (underwear and swimwear first, then legwear, FITTING.md §5.5, D51c, D48d: what is worn over them is fitted after)
+const SLOT_RANK = { inner: -2, legwear: -1, socks: 0, gloves: 0, bottoms: 1, onepiece: 1, shoes: 1, tops: 2, outer: 3, accessory: 4, hair: 5 };
 
 /**
  * Does Spec-fit fit this item here? Its manifest asks for `spec-fit`, its slot is one Spec-fit covers,
@@ -600,7 +600,7 @@ const liesOver = (it) => {
 // garment nothing is known but its model, so what could lie over it is not built over the others either (it would
 // be built as though that garment were not there, which is worse than as it was made). Hair, shoes, gloves and
 // accessories are under nothing here.
-const SLOT_LAYER = Object.freeze({ legwear: 1, socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
+const SLOT_LAYER = Object.freeze({ inner: 0.25, legwear: 1, socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
 /** Why an item that lies over other clothes is left as it was made while a garment with no recipe is worn. */
 export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which could lie under it';
 

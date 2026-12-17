@@ -17,7 +17,7 @@ import { T_POSE_TOLERANCE } from '../measure/bodyMeasure.js';
 import { hypot } from '../math.js';
 
 /** The types that are garments: what Spec-fit brings onto Spec (VRMXW §6, §7). */
-export const GARMENT_TYPES = new Set(['top', 'pants', 'skirt', 'dress', 'coat', 'legwear']);
+export const GARMENT_TYPES = new Set(['top', 'pants', 'skirt', 'dress', 'coat', 'legwear', 'innerTop', 'innerBottom', 'innerSuit']);
 const STATION_WORDS = { neck: 'neck', chest: 'chest', bust: 'bust', underbust: 'underbust', waist: 'waist', hip: 'hips', thighL: 'left thigh', thighR: 'right thigh', kneeL: 'left knee', kneeR: 'right knee', calfL: 'left calf', calfR: 'right calf', ankleL: 'left ankle', ankleR: 'right ankle', upperArmL: 'left upper arm', upperArmR: 'right upper arm', elbowL: 'left elbow', elbowR: 'right elbow', wristL: 'left wrist', wristR: 'right wrist' };
 const place = (id) => STATION_WORDS[id] || id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 const list = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);

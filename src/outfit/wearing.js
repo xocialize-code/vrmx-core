@@ -3,12 +3,9 @@
 // These say so before anything is worn: which pairs clash, what putting the garments on in order leaves on, and the
 // set to keep when a list has to be one that can be worn.
 
-import { itemsClash as slotsClash } from '../closet/slots.js';
+import { itemsClash } from '../closet/slots.js';
 import { itemTypeOf, itemLayerOf } from './families.js';
 import { buildValues } from './build.js';
-
-// a garment there is no item of yet (no slot: families.js ITEM_TYPE_OF, `open`) clashes with nothing
-const itemsClash = (a, b) => a.slot !== null && b.slot !== null && slotsClash(a, b);
 
 /**
  * How a recipe's item is worn: its slot and its type (families.js itemTypeOf), which is what the wearing rules read

@@ -102,9 +102,9 @@ test('the vocabulary: collars and cuffs, the styles that take them, and that the
   // nothing else is optional but a hood (./outfit-hood.test.mjs), what hangs from a hem
   // (./outfit-frills.test.mjs), a band's side (./outfit-accessories.test.mjs), a skirt's slit
   // (./outfit-slit.test.mjs), how a top is worn (./outfit-tuck.test.mjs; over a top, ./outfit-overtop.test.mjs) and how a leg garment is worn with footwear
-  // (./outfit-shod.test.mjs), and underwear's and swimwear's cover, gore and cut (./outfit-inner.test.mjs): every
+  // (./outfit-shod.test.mjs), and underwear's and swimwear's cover, gore, cut, straps and strap width (./outfit-inner.test.mjs): every
   // value a recipe had before is still held by every recipe
-  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), ['pleatShape', 'waistband', ...four, 'hood', 'hoodSize', 'frill', 'petticoat', 'side', 'tails', 'lens', 'swing', 'slit', 'slitSize', 'legTuck', 'overTop', 'tuck', 'cover', 'gore', 'cut', 'sway']);
+  assert.deepEqual(Object.keys(FIELDS).filter((k) => FIELDS[k].optional), ['pleatShape', 'waistband', ...four, 'hood', 'hoodSize', 'frill', 'petticoat', 'side', 'tails', 'lens', 'swing', 'slit', 'slitSize', 'legTuck', 'overTop', 'tuck', 'cover', 'gore', 'cut', 'straps', 'strapWidth', 'sway']);
   const has = (family, style) => four.filter((k) => fieldsOf(family, style).includes(k));
   assert.deepEqual(has('top', 'regular'), four);
   assert.deepEqual(has('top', 'loose'), four);
