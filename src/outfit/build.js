@@ -21,6 +21,7 @@ import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, clearHung, layerGap } from './clear.js';
+import { clearMesh } from './clearmesh.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
@@ -2695,8 +2696,13 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   }
   // a band round the neck, a limb or the waist is pushed out square to what it goes round, so its edges stay where
   // they were cut: along its own normals a belt's lower edge over a loose shirt went up and down by 28 mm round the waist
+  // cloth known only as a mesh (VRMX-W W53, `mesh`) is cleared on its own, after the rest (./clearmesh.js); a belt goes
+  // round everything under it at once. A tie, a bow and a band on the neck or a limb take it as any other cloth
+  const belted = fam === 'wrap' && st === 'waist', all = inner;
+  const overMesh = ['tail', 'neckwear'].includes(fam) || (fam === 'wrap' && !belted) ? [] : inner.filter((g) => g?.mesh);
+  if (overMesh.length) inner = belted ? [] : inner.filter((g) => !g?.mesh);
   const ring = isRing(fam, st);
-  const squared = inner.length && shell && ring ? squareToLimb(body, shell, fam, st) : null;
+  const squared = all.length && shell && ring ? squareToLimb(body, shell, fam, st) : null;
   // and only by the cloth it is over; a choker is on the neck inside a collar, not out over it
   if (fam === 'neckwear') inner = inner.map((g) => (g?.parts?.some((p) => p.name === 'collar') ? { ...g, parts: g.parts.filter((p) => p.name !== 'collar') } : g));
   // a turned band is not cleared on its own: it lies on the shell, wherever that ends up
@@ -2730,6 +2736,10 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const hungOut = skirts.length ? clearHung([...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], skirts, v.thickness, body.skinJoints.length) : null;
   if (hungOut) inner = inner.map((g) => (['skirt', 'dress'].includes(g?.family) ? { ...g, parts: g.parts.filter((p) => p.name !== 'skirt') } : g));
   const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown, already: hungOut?.went }) : { moved: 0, most: 0 };
+  if (overMesh.length) {
+    const m = clearMesh(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], belted ? all : overMesh, v.thickness, { belt: belted });
+    cleared.moved += m.moved; cleared.most = Math.max(cleared.most, m.most);
+  }
   if (hungOut) { cleared.moved += hungOut.moved; cleared.most = Math.max(cleared.most, hungOut.most); }
   if (soleWas) {
     let low = Infinity;
@@ -2796,7 +2806,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     parts.push(hood.part);
   }
   if (hung.length) {
-    if (inner.length) {
+    if (all.length) {
       // what hangs from the hem goes where the hem went, then clears what is worn under it on its own account: a
       // petticoat first, then a frill over the petticoat too if that was moved
       const { part, sw, hem } = swept, u = sw.under, S = part.position;
@@ -2808,11 +2818,12 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
           for (let c = 0; c < 3; c++) P[i * 3 + c] += (S[k + c] - hem[a * 3 + c]) * (1 - s) + (S[k + 3 + c] - hem[a * 3 + 3 + c]) * s;
         }
       }
+      const beneath = overMesh.length ? all : inner;
       for (const name of [...HANG_NAMES].reverse()) {
         const h = hung.find((x) => x.part.name === name);
         if (!h) continue;
         const P = h.part.position, kept = P.slice(0, h.strip.fixed * h.strip.row * 3);
-        const c = clearInner(body, [h.part], lower ? [...inner, lower] : inner, v.thickness, skinSurface(body));
+        const c = clearInner(body, [h.part], lower ? [...beneath, lower] : beneath, v.thickness, skinSurface(body));
         // its first rows stay with the hem
         P.set(kept);
         h.part.normal.set(smoothNormals(P, h.part.index, h.part.joined));

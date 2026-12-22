@@ -20,6 +20,7 @@ export {
 export { SPEC_FIT_SLOTS, specFits, shapedSkinning, pinMove, shapeBody, specContext, itemGeometry, fitWorn, recipeRig, wornPlan, wornApart, skinThroughWorn, skinCoverWorn, RELAXED_POSE, posedSkinning, skinPositions } from './worn.js';
 export { NEAR as WEIGHTS_NEAR, FAR as WEIGHTS_FAR, bodyWeights, weightsDiffer } from './weights.js';
 export { vertexNormals, nearest, rayHit, weldGroups } from './geom.js';
+export { seenFromOutside } from './outside.js';
 export { garmentOntoSpec, donorContext } from './donor.js';
 export { VERDICT, FITS, WARNS, FAILS, fitVerdict, estimatedShare } from './verdict.js';
 
@@ -128,10 +129,10 @@ export function writeBodyWeights(json, bin, result) {
 /**
  * Fit and write in one step, for the bake: → { bin, result }. items: [{ id, manifest, fitting, recipe? }];
  * edits: { body, bones, lift }; opts: { spec (context), cache, adjusts, weights (false: keep the items' own),
- * specModel (Spec's glTF: items with a recipe are built again from it, fitWorn) }.
+ * specModel (Spec's glTF: items with a recipe are built again from it, fitWorn), overMesh (fitWorn) }.
  */
-export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true, specModel = null } = {}) {
-  const result = fitWorn(json, bin, items, edits, { spec, cache, weights, specModel });
+export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true, specModel = null, overMesh = false } = {}) {
+  const result = fitWorn(json, bin, items, edits, { spec, cache, weights, specModel, overMesh });
   if (!result.accessors.size) return { bin, result };
   return { bin: applyFitResult(json, bin, result, adjusts), result };
 }

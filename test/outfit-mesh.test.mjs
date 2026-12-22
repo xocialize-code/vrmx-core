@@ -1,0 +1,169 @@
+// What lies over a garment that keeps no recipe, built over that garment's mesh (VRMX-W W53, proposed, not in force; FITTING.md
+// §5.8 rule 7): asked for with `overMesh`, and nothing changes without it. The garment under is one of the builder's own with
+// its recipe taken out, so what should come of it is known. Looked at from outside (fit/outside.js), which knows nothing of how
+// either was built.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newRecipe, outfitItems, recipeOfItem, OUTFIT_EXTENSION, OUTFIT_BUILDER_VERSION } from '../src/outfit/index.js';
+import { clearMesh } from '../src/outfit/clearmesh.js';
+import { parseGlb, readAccessor } from '../src/index.js';
+import { addItem, putOn, drawAvatar } from '../src/closet/index.js';
+import { createBundle } from '../src/vrmxa.js';
+import { newEdits, setEdits } from '../src/edit/index.js';
+import { readItem, writeItem } from '../src/vrmxw.js';
+import { makeSurface, seenFromOutside, wornPlan } from '../src/fit/index.js';
+import { worldMatrix, parents, multiply } from '../src/math.js';
+import { specVrm, noSpec } from './helpers.mjs';
+
+const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
+const THIN = { 'body.slender': 1, 'body.waistSize': -1 }, TALL = { 'body.height': 1, 'body.legLength': 1 };
+let SPEC; const spec = () => (SPEC ??= specVrm());
+const rec = (r) => (typeof r === 'string' ? newRecipe(r) : newRecipe(r[0], { values: r[1] }));
+const outfit = async (ids) => (await outfitItems(spec(), ids.map(rec), { meta: META })).map((m) => m.bytes);
+const one = async (id) => (await outfit([id]))[0];
+const isRecipe = (k) => k.startsWith(`extensions/${OUTFIT_EXTENSION}/`);
+async function bare(bytes) {
+  const item = await readItem(bytes);
+  delete item.manifest.extensions[OUTFIT_EXTENSION];
+  if (!Object.keys(item.manifest.extensions).length) delete item.manifest.extensions;
+  for (const k of [...item.entries.keys()]) if (isRecipe(k)) item.entries.delete(k);
+  return writeItem(item);
+}
+async function wearing(items, edits = null) {
+  const b = createBundle({ avatar: spec() }), ids = [];
+  for (const x of items) { const { id } = await addItem(b, x); await putOn(b, id); ids.push(id); }
+  if (edits) b.docs.edits = setEdits(newEdits(), Object.entries(edits));
+  return { b, ids };
+}
+const draw = (b, overMesh = true, fitCache) => drawAvatar(b, { spec: spec(), hideSkin: false, overMesh, fitCache });
+const names = async (bytes) => parseGlb((await readItem(bytes)).entries.get('model.glb')).json.meshes.map((m) => (m.name || '').replace(/\s+/g, '_'));
+const report = (r, id) => r.fit.items.find((x) => x.id === id);
+
+// the drawn figure at rest: each garment's surface by its item's mesh names, and the skin
+async function surfaces(bytes, items) {
+  const { json, bin } = parseGlb(bytes), par = parents(json.nodes), W = json.nodes.map((_, i) => worldMatrix(json.nodes, i, par));
+  const lists = await Promise.all(items.map(names)), sets = [...items, null].map(() => ({ pos: [], tris: [] }));
+  json.nodes.forEach((node) => {
+    if (node.mesh == null || node.skin == null) return;
+    const name = (json.meshes[node.mesh].name || '').replace(/\s+/g, '_'), at = lists.findIndex((l) => l.some((k) => name.startsWith(k))), S = sets[at < 0 ? items.length : at];
+    for (const p of json.meshes[node.mesh].primitives) {
+      const s = readAccessor(json, bin, p.attributes.POSITION), jn = readAccessor(json, bin, p.attributes.JOINTS_0), wt = readAccessor(json, bin, p.attributes.WEIGHTS_0), a = json.accessors[p.attributes.WEIGHTS_0], full = a.normalized ? (a.componentType === 5121 ? 255 : 65535) : 1;
+      const skin = json.skins[node.skin], ibm = readAccessor(json, bin, skin.inverseBindMatrices), K = skin.joints.map((j, k) => multiply(W[j], Array.from(ibm.subarray(k * 16, k * 16 + 16)))), from = S.pos.length / 3;
+      for (let i = 0; i < s.length / 3; i++) { const q = [0, 0, 0]; for (let c = 0; c < 4; c++) { const w = wt[i * 4 + c] / full, k = K[jn[i * 4 + c]]; if (w) for (let r = 0; r < 3; r++) q[r] += w * (k[r] * s[i * 3] + k[4 + r] * s[i * 3 + 1] + k[8 + r] * s[i * 3 + 2] + k[12 + r]); } S.pos.push(...q); }
+      for (const i of readAccessor(json, bin, p.indices)) S.tris.push(i + from);
+    }
+  });
+  const made = sets.map((s) => makeSurface(Float32Array.from(s.pos), Int32Array.from(s.tris), { cell: 0.02 }));
+  return { cloth: made.slice(0, -1), skin: made.at(-1) };
+}
+const through = (S, under, over) => seenFromOutside(S.skin, S.cloth[under], S.cloth[over], { points: 2000 }).share;
+
+// a tube round the y axis
+function tube(r, { y0 = 0, y1 = 0.5, flip = false, bulge = 0 } = {}) {
+  const N = 48, H = 20, pos = [], normal = [], index = [];
+  for (let h = 0; h <= H; h++) for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI, R = r + (Math.cos(a) > 0.8 && h > 7 && h < 13 ? bulge : 0); pos.push(Math.sin(a) * R, y0 + ((y1 - y0) * h) / H, Math.cos(a) * R); const s = flip ? -1 : 1; normal.push(Math.sin(a) * s, 0, Math.cos(a) * s); }
+  for (let h = 0; h < H; h++) for (let k = 0; k < N; k++) { const a = h * N + k, b = h * N + ((k + 1) % N), c = a + N, d = b + N, q = [a, b, d, a, d, c]; if (flip) q.reverse(); index.push(...q); }
+  return { count: pos.length / 3, position: Float32Array.from(pos), normal: Float32Array.from(normal), index: Uint32Array.from(index) };
+}
+const surf = (p) => makeSurface(p.position, Int32Array.from(p.index), { cell: 0.03 });
+
+test('two layers seen from outside: covered, showing through in a patch, the wrong way round', () => {
+  const skin = surf(tube(0.1)), see = (u, o) => seenFromOutside(skin, surf(u), surf(o));
+  const right = see(tube(0.12), tube(0.14)), wrong = see(tube(0.14), tube(0.12)), patch = see(tube(0.12, { bulge: 0.04 }), tube(0.14));
+  assert.ok(right.rays > 5000 && right.share === 0, `covered: ${right.share} of ${right.rays}`);
+  assert.ok(wrong.share > 0.95 && Math.abs(wrong.depth - 0.02) < 0.005, `the wrong way round: ${wrong.share}, ${wrong.depth}`);
+  assert.ok(patch.share > 0.02 && patch.share < 0.2, `a patch: ${patch.share}`);
+  // whichever way either cloth is wound
+  assert.ok(Math.abs(see(tube(0.14, { flip: true }), tube(0.12, { flip: true })).share - wrong.share) < 0.02);
+  // cloth with nothing over it is not counted
+  assert.equal(see(tube(0.12, { y0: 0, y1: 0.2 }), tube(0.14, { y0: 0.3, y1: 0.5 })).through, 0);
+});
+
+test('the push over a mesh: out from the body, the same for a mesh wound the other way, nothing where nothing is under it', () => {
+  const pos = tube(0.1).position, body = { count: pos.length / 3, pos, joints: { hips: [0, 0.1, 0], leftUpperArm: [0.3, 0.45, 0], leftLowerArm: [0.5, 0.45, 0], leftHand: [0.7, 0.45, 0], rightUpperArm: [-0.3, 0.45, 0], rightLowerArm: [-0.5, 0.45, 0], rightHand: [-0.7, 0.45, 0] } };
+  const run = (under) => { const p = tube(0.12); const r = clearMesh(body, [p], [{ parts: [under], cloth: 0.5 }], 0.3); return { p, r }; };
+  const a = run(tube(0.12, { bulge: 0.03 })), b = run(tube(0.12, { bulge: 0.03, flip: true })), none = run(tube(0.105));
+  assert.equal(seenFromOutside(surf(tube(0.1)), surf(tube(0.12, { bulge: 0.03 })), surf(a.p)).through, 0);
+  assert.ok(a.r.most > 0.03 && a.r.most < 0.05, `${a.r.most}`);
+  let off = 0; a.p.position.forEach((v, i) => { off = Math.max(off, Math.abs(v - b.p.position[i])); });
+  assert.ok(off < 2e-4, `${off}`); // (a ray through an edge may take either triangle)
+  assert.equal(none.r.moved, 0);
+  // a belt goes taut round a bulge: where it leaves the cloth beside it, it stands off it (it does not follow it in)
+  const belt = tube(0.12, { y0: 0.22, y1: 0.28 }), bump = tube(0.12, { bulge: 0.03 });
+  clearMesh(body, [belt], [{ parts: [bump], cloth: 0.5 }], 0.3, { belt: true });
+  const at = (deg) => { const i = Math.round((deg / 360) * 48); return Math.hypot(belt.position[i * 3], belt.position[i * 3 + 2]); };
+  assert.ok(at(0) > 0.15 && at(45) > 0.13 && at(180) < 0.13, `${at(0)} ${at(45)} ${at(180)}`);
+});
+
+test('the plan: built over the mesh when asked, held as made when not; a tail and a top over trousers are held', () => {
+  const item = (id, r, slot, kind = 'worn') => ({ id, manifest: { slot, kind, fit: { method: 'spec-fit' } }, fitting: null, recipe: r && { format: 'vrmx-outfit-recipe', builder: OUTFIT_BUILDER_VERSION, recipe: rec(r), build: {} } });
+  const top = item('top', null, 'tops'), pants = item('pants', null, 'bottoms');
+  const row = (items, id, o) => wornPlan(items, o).byId.get(id);
+  const jacket = item('jacket', 'jacket', 'outer'), skirt = item('skirt', 'skirt', 'bottoms'), tail = item('tail', 'cattail', 'accessory', 'pin'), over = item('over', ['cardigan', { overTop: 'yes' }], 'tops');
+  assert.deepEqual([row([top, jacket], 'jacket').lies, row([top, jacket], 'jacket').apart, row([top, jacket], 'jacket').meshes], [false, false, []]);
+  for (const r of [jacket, skirt, over]) { const w = row([top, r], r.id, { overMesh: true }); assert.deepEqual([w.meshes, w.apart, !!w.held], [['top'], true, false], r.id); }
+  assert.deepEqual(row([top, pants, jacket], 'jacket', { overMesh: true }).meshes, ['top', 'pants']);
+  assert.deepEqual(row([jacket, tail], 'tail', { overMesh: true }).meshes, [], 'nothing without a recipe under it');
+  assert.equal(row([top, tail], 'tail', { overMesh: true }).lies, false);
+  assert.deepEqual([row([pants, top, over], 'over', { overMesh: true }).lies, row([pants, top, over], 'over', { overMesh: true }).meshes], [false, []]);
+  // a recipe that does not build its model counts as none
+  const shirt = item('shirt', 'shirt', 'tops');
+  assert.deepEqual(row([shirt, jacket], 'jacket', { overMesh: true }).meshes, []);
+  assert.deepEqual(row([shirt, jacket], 'jacket', { overMesh: true, refused: new Set(['shirt']) }).meshes, ['shirt']);
+});
+
+for (const [over, under] of [['jacket', 'shirt'], ['skirt', 'shirt'], ['belt', 'shirt'], ['robe', 'dress'], ['apron', 'dress'], [['cardigan', { overTop: 'yes' }], 'shirt']]) {
+  const name = typeof over === 'string' ? over : over[0];
+  test(`${name} over a ${under} that keeps no recipe: outside it, with its own triangles, on three bodies`, { skip: noSpec }, async () => {
+    const items = [await bare(await one(under)), await one(over)];
+    for (const [label, e] of [['spec', null], ['thin', THIN], ['tall', TALL]]) {
+      const { b, ids } = await wearing(items, e), off = await draw(b, false), on = await draw(b);
+      const [A, B] = [await surfaces(off.bytes, items), await surfaces(on.bytes, items)], was = through(A, 0, 1), is = through(B, 0, 1), q = report(on, ids[1]);
+      assert.equal(report(off, ids[1]).over, undefined, 'without the option, nothing is built over the mesh');
+      assert.deepEqual([on.methods[ids[1]], q.asMade, q.over], ['recipe', undefined, [ids[0]]], label);
+      assert.ok(is <= 0.01 && is <= was + 0.002, `${label}: ${(is * 100).toFixed(2)} % shows through, ${(was * 100).toFixed(2)} % before`);
+      assert.deepEqual(B.cloth[1].tris, A.cloth[1].tris, `${label}: its own triangles`);
+      assert.deepEqual(B.cloth[0].verts, A.cloth[0].verts, `${label}: the garment under is where it was`);
+    }
+  });
+}
+
+test('a recipe that does not build its model is not believed: the mesh is built over (W53a)', { skip: noSpec }, async () => {
+  const shirt = await readItem(await one('shirt')), k = [...shirt.entries.keys()].find((x) => isRecipe(x) && x.endsWith('.json'));
+  const doc = JSON.parse(new TextDecoder().decode(shirt.entries.get(k)));
+  doc.recipe.values.thickness = (doc.recipe.values.thickness ?? 0.3) + 0.4;
+  shirt.entries.set(k, new TextEncoder().encode(JSON.stringify(doc)));
+  const wrong = await writeItem(shirt), jacket = await one('jacket');
+  assert.ok(await recipeOfItem(await readItem(wrong)), 'it still has a recipe to read');
+  const { b, ids } = await wearing([wrong, jacket], THIN), r = await draw(b), c = await wearing([await bare(wrong), jacket], THIN), s = await draw(c.b);
+  assert.deepEqual(report(r, ids[1]).over, [ids[0]]);
+  const [A, B] = [await surfaces(r.bytes, [wrong, jacket]), await surfaces(s.bytes, [wrong, jacket])];
+  assert.deepEqual(A.cloth[1].verts, B.cloth[1].verts, 'the jacket is the one over the same mesh with no recipe');
+});
+
+test('an apron worn with the dress it was made over, now without its recipe, is no worse than as it was made (W40)', { skip: noSpec }, async () => {
+  const [dress, apron] = await outfit(['dress', 'apron']), items = [await bare(dress), apron];
+  for (const [label, e] of [['spec', null], ['thin', THIN], ['tall', TALL]]) {
+    const { b } = await wearing(items, e), A = await surfaces((await draw(b, false)).bytes, items), B = await surfaces((await draw(b)).bytes, items);
+    let most = 0; for (let i = 0; i < A.cloth[1].verts.length; i += 3) most = Math.max(most, Math.hypot(...[0, 1, 2].map((c) => A.cloth[1].verts[i + c] - B.cloth[1].verts[i + c])));
+    assert.ok(through(B, 0, 1) <= through(A, 0, 1) + 0.002, `${label}: ${through(B, 0, 1)} after ${through(A, 0, 1)}`);
+    assert.ok(most < 0.02, `${label}: moved ${(most * 1000).toFixed(1)} mm from where it was made`);
+  }
+});
+
+test('over a mesh and over a garment that keeps its recipe at once, and over two meshes', { skip: noSpec }, async () => {
+  const shirt = await one('shirt'), skirt = await one('skirt'), jacket = await one('jacket');
+  for (const items of [[await bare(shirt), skirt, jacket], [await bare(shirt), await bare(skirt), jacket]]) {
+    const { b, ids } = await wearing(items, TALL), r = await draw(b), S = await surfaces(r.bytes, items);
+    assert.deepEqual([...report(r, ids[2]).over].sort(), [ids[0], ids[1]].sort());
+    for (const under of [0, 1]) assert.ok(through(S, under, 2) <= 0.015, `garment ${under}: ${through(S, under, 2)}`);
+  }
+});
+
+test('a cache kept between draws gives what a fresh one does, when the garment under changes and when the body does', { skip: noSpec }, async () => {
+  const jacket = await one('jacket'), a = await bare(await one('shirt')), c = await bare(await one(['shirt', { thickness: 0.8 }])), cache = new Map();
+  for (const [under, e] of [[a, THIN], [c, THIN], [a, TALL], [a, THIN]]) {
+    const { b } = await wearing([under, jacket], e);
+    assert.deepEqual(Buffer.compare(Buffer.from((await draw(b, true, cache)).bytes), Buffer.from((await draw(b)).bytes)), 0);
+  }
+});
