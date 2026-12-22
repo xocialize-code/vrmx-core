@@ -7,11 +7,11 @@ import assert from 'node:assert/strict';
 import { newRecipe, outfitItems, recipeOfItem, OUTFIT_EXTENSION, OUTFIT_BUILDER_VERSION } from '../src/outfit/index.js';
 import { clearMesh } from '../src/outfit/clearmesh.js';
 import { parseGlb, readAccessor } from '../src/index.js';
-import { addItem, putOn, drawAvatar } from '../src/closet/index.js';
+import { addItem, putOn, drawAvatar, wornPieces, mergeWorn } from '../src/closet/index.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { readItem, writeItem } from '../src/vrmxw.js';
-import { makeSurface, seenFromOutside, wornPlan } from '../src/fit/index.js';
+import { makeSurface, seenFromOutside, wornPlan, fitWorn, wornApart, specContextFor, specModelFor } from '../src/fit/index.js';
 import { worldMatrix, parents, multiply } from '../src/math.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
@@ -170,5 +170,21 @@ test('a cache kept between draws gives what a fresh one does, when the garment u
   for (const [under, e] of [[a, THIN], [c, THIN], [a, TALL], [a, THIN]]) {
     const { b } = await wearing([under, jacket], e);
     assert.deepEqual(Buffer.compare(Buffer.from((await draw(b, true, cache)).bytes), Buffer.from((await draw(b)).bytes)), 0);
+  }
+});
+
+test('the live view (fitWorn, `moved`) draws what the bake draws, on a body left as Spec\'s', { skip: noSpec }, async () => {
+  const [shirt, jacket] = [await one('shirt'), await one('jacket')], item = await readItem(shirt), k = [...item.entries.keys()].find((x) => isRecipe(x) && x.endsWith('.json'));
+  const doc = JSON.parse(new TextDecoder().decode(item.entries.get(k))); doc.recipe.values.thickness = (doc.recipe.values.thickness ?? 0.3) + 0.4;
+  item.entries.set(k, new TextEncoder().encode(JSON.stringify(doc)));
+  for (const [label, under] of [['no recipe', await bare(shirt)], ['a recipe that does not build it', await writeItem(item)]]) {
+    const { b, ids } = await wearing([under, jacket]), w = await wornPieces(b, { spec: spec() }), m = parseGlb(mergeWorn(spec(), w));
+    const items = await Promise.all(w.items.map(async (x) => ({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) })));
+    assert.deepEqual(wornApart(items), [ids[1]], label);
+    const fit = (o) => fitWorn(m.json, m.bin, items, {}, { spec: specContextFor(spec()), specModel: specModelFor(spec()), cache: new Map(), ...o });
+    const live = fit({ moved: true }), bake = fit({});
+    assert.deepEqual([...new Set([...live.accessors.values()].map((e) => e.item))], [ids[1]], label);
+    assert.deepEqual(live.items.find((x) => x.id === ids[1]).recipe.over, [ids[0]], label);
+    for (const [acc, e] of live.accessors) assert.deepEqual(e.pos, bake.accessors.get(acc).pos, label);
   }
 });
