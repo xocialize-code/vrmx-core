@@ -120,12 +120,12 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
  * its recipe's (wornPieces with Spec given; FITTING.md §5.8 rule 8). On by the operator's decision of 2026-12-10,
  * which set aside one bar of its measure, a cost (vrmx-studio Docs/plans/CLOTHING-NEXT.md, "An item's own
  * bones"). false: such an item is worn as it was made.
- * opts.overMesh (default false): what lies over a garment that keeps no recipe is built over its mesh (VRMX-W W53,
- * proposed, not in force; fitWorn).
+ * opts.overMesh (default true): what lies over a garment that keeps no recipe is built over its mesh (VRMX-W W53;
+ * fitWorn). false: it stays as it was made, for comparison.
  * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null),
  *     bones ({ id: why }: the worn items drawn with their recipe's bones, their own set aside; wornPieces) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true, overMesh = false } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true, overMesh = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   // (one cache for the pieces and the fit: a garment is built on Spec once for both)
   fitCache ||= new Map();

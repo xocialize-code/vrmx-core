@@ -41,7 +41,7 @@ async function wearing(items, edits = null) {
   if (edits) b.docs.edits = setEdits(newEdits(), Object.entries(edits));
   return { b, ids };
 }
-const draw = (b) => drawAvatar(b, { spec: spec() });
+const draw = (b, opts) => drawAvatar(b, { spec: spec(), ...opts });
 
 // every mesh of a model at rest, in the world: [{ name, skinned, pos, tris, n }], one per primitive
 function worldMeshes(bytes) {
@@ -217,7 +217,7 @@ test('the plan: an outer garment lies over what is worn; a hand adjustment does 
   assert.deepEqual(wornApart([other, { ...alone, fitting: { auto: false } }]), []);
 });
 
-test('the plan: while a garment that keeps no recipe could lie under it, an item stays as it was made', () => {
+test('the plan: while a garment that keeps no recipe could lie under it, an item is built over its mesh, a tail stays as made; asked not to, all stay (W53, W40)', () => {
   const [top, skirt, tie, garter, jacket, tail] = ['longsleeve', 'skirt', 'necktie', 'garter', 'jacket', 'cattail'].map(rec);
   const made = wornOutfit([['top', top], ['skirt', skirt]]);
   const tieAlone = wornItem('tie', tie), tailAlone = wornItem('tail', tail), jacketAlone = wornItem('jacket', jacket), garterAlone = wornItem('garter', garter);
@@ -225,15 +225,17 @@ test('the plan: while a garment that keeps no recipe could lie under it, an item
   // (the skirt too: made over its top, it now lies over the band on the leg as well)
   assert.deepEqual(wornApart(mixed).sort(), ['garter', 'jacket', 'skirt', 'tail', 'tie']);
   const bare = (it, slot = it.manifest.slot) => ({ ...it, manifest: { ...it.manifest, slot }, recipe: null });
-  const heldOf = (items) => wornPlan(items).rows.filter((r) => r.held).map((r) => r.id).sort();
+  const off = { overMesh: false }, heldOf = (items, o = off) => wornPlan(items, o).rows.filter((r) => r.held).map((r) => r.id).sort();
   // a top with no recipe, or another builder's: everything that lies over clothes is held, and says so
   for (const unread of [bare(made[0]), { ...made[0], recipe: { ...made[0].recipe, builder: OUTFIT_BUILDER_VERSION + 1 } }]) {
     const items = [unread, ...mixed.slice(1)];
-    assert.deepEqual(wornApart(items), []);
+    assert.deepEqual(wornApart(items, off), []);
     // (the band on the leg has nothing it can read under it: as made, and not held from anything)
     assert.deepEqual(heldOf(items), ['jacket', 'skirt', 'tail', 'tie']);
-    assert.deepEqual(wornPlan(items).rows.map((r) => r.id), ['skirt', 'garter', 'tie', 'jacket', 'tail'], 'the unread one is not a row');
-    for (const r of wornPlan(items).rows) assert.equal(r.key, r.made, r.id);
+    assert.deepEqual(wornPlan(items, off).rows.map((r) => r.id), ['skirt', 'garter', 'tie', 'jacket', 'tail'], 'the unread one is not a row');
+    assert.deepEqual(heldOf(items, {}), ['tail']);
+    for (const id of ['jacket', 'skirt', 'tie']) assert.deepEqual(wornPlan(items).byId.get(id).meshes, ['top'], id);
+    for (const r of wornPlan(items, off).rows) assert.equal(r.key, r.made, r.id);
   }
   // held only where it would have been built otherwise: a whole outfit beside an unread sock is not
   const whole = wornOutfit([['top', top], ['skirt', skirt], ['tie', tie]]);
@@ -241,9 +243,9 @@ test('the plan: while a garment that keeps no recipe could lie under it, an item
   // by its slot: a one-piece is under what lies over a dress, not under a band on the leg; an outer garment is under
   // another and under a tail, not under a tie
   const leggings = wornItem('leggings', rec('leggings'));
-  assert.deepEqual(wornApart([leggings, bare(made[0], 'onepiece'), garterAlone, tieAlone]), ['garter']);
+  assert.deepEqual(wornApart([leggings, bare(made[0], 'onepiece'), garterAlone, tieAlone], off), ['garter']);
   assert.deepEqual(heldOf([leggings, bare(made[0], 'onepiece'), garterAlone, tieAlone]), ['tie']);
-  assert.deepEqual(wornApart([made[0], bare(made[0], 'outer'), tieAlone, jacketAlone, tailAlone]), ['tie']);
+  assert.deepEqual(wornApart([made[0], bare(made[0], 'outer'), tieAlone, jacketAlone, tailAlone], off), ['tie']);
   assert.deepEqual(heldOf([made[0], bare(made[0], 'outer'), tieAlone, jacketAlone, tailAlone]), ['jacket', 'tail']);
   // hair, shoes, gloves, an accessory and a pinned item with no recipe are under nothing
   for (const slot of ['hair', 'shoes', 'gloves', 'accessory']) assert.deepEqual(wornApart([bare(made[0], slot), ...mixed]).sort(), ['garter', 'jacket', 'skirt', 'tail', 'tie'], slot);
@@ -252,6 +254,8 @@ test('the plan: while a garment that keeps no recipe could lie under it, an item
   const HELD = { inner: ['jacket', 'skirt', 'tail', 'tie'], tops: ['jacket', 'skirt', 'tail', 'tie'], bottoms: ['jacket', 'skirt', 'tail', 'tie'], socks: ['jacket', 'skirt', 'tail', 'tie'], legwear: ['jacket', 'skirt', 'tail', 'tie'], onepiece: ['jacket', 'skirt', 'tail', 'tie'], outer: ['jacket', 'tail'], shoes: [], gloves: [], accessory: [], hair: [] };
   assert.deepEqual(Object.keys(HELD).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) assert.deepEqual(heldOf([bare(made[0], slot), ...mixed.slice(1)]), HELD[slot], slot);
+  // built over its mesh, only the tail is held, whatever the slot
+  for (const slot of SLOTS) assert.deepEqual(heldOf([bare(made[0], slot), ...mixed.slice(1)], {}), HELD[slot].filter((id) => id === 'tail'), slot);
 });
 
 test('each kind that lies over other clothes is the same mesh whatever it is built over', { skip: noSpec }, (t) => {
@@ -435,12 +439,12 @@ test('a jacket adjusted by hand is still built over what is worn, the adjustment
   }
 });
 
-test('while a worn garment keeps no recipe, what could lie over it stays as it was made and says so', { skip: noSpec }, async () => {
+test('while a worn garment keeps no recipe, what could lie over it stays as it was made and says so, asked not to build over its mesh', { skip: noSpec }, async () => {
   const whole = await outfit(['shirt', 'skirt', 'necktie', 'jacket', 'cattail']);
   const unread = [await bare(whole[0]), ...whole.slice(1)];
   assert.equal(await recipeOfItem(unread[0]), null);
   for (const edits of [null, SHAPES.heavy]) {
-    const a = await draw((await wearing(whole, edits)).b), w = await wearing(unread, edits), r = await draw(w.b);
+    const a = await draw((await wearing(whole, edits)).b), w = await wearing(unread, edits), r = await draw(w.b, { overMesh: false });
     for (const name of ['Tie', 'Jacket', 'Cat_tail', 'Skirt']) sameWritten(written(r.bytes, name), written(a.bytes, name), name, 0);
     const of = (k) => r.fit.items.find((q) => q.id === w.ids[k]);
     assert.deepEqual([2, 3, 4].map((k) => of(k).asMade), [HELD_BY_UNREAD, HELD_BY_UNREAD, HELD_BY_UNREAD]);
@@ -450,7 +454,7 @@ test('while a worn garment keeps no recipe, what could lie over it stays as it w
   // an accessory made alone and worn with it: as it was made too (it was built over nothing it can read, and still
   // is: nothing held it from anything)
   const [tie] = await outfit(['necktie']), alone = written((await draw((await wearing([tie])).b)).bytes, 'Tie');
-  const { b, ids } = await wearing([unread[0], tie]), r = await draw(b);
+  const { b, ids } = await wearing([unread[0], tie]), r = await draw(b, { overMesh: false });
   sameWritten(written(r.bytes, 'Tie'), alone, 'the tie', 0);
   assert.equal(r.fit.items.find((q) => q.id === ids[1]).asMade, undefined);
 });

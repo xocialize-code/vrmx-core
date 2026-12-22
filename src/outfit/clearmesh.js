@@ -1,4 +1,4 @@
-// A garment cleared over cloth known only as a mesh (VRMX-W W53, proposed, not in force; FITTING.md §5.8 rule 7): one
+// A garment cleared over cloth known only as a mesh (VRMX-W W53; FITTING.md §5.8 rule 7): one
 // sewn elsewhere, or that keeps no recipe, stands off the skin as it likes, and the push along the cloth's own normals
 // (./clear.js) bunches over it where the body curves in: a ridge at the small of the back, peaks at a waistband.
 //

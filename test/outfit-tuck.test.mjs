@@ -41,7 +41,7 @@ async function wearing(items, edits = null) {
   if (edits) b.docs.edits = setEdits(newEdits(), Object.entries(edits));
   return { b, ids };
 }
-const draw = (b) => drawAvatar(b, { spec: spec() });
+const draw = (b, opts) => drawAvatar(b, { spec: spec(), ...opts });
 const same = (a, b, tol = 0) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol);
 // the meshes whose name starts so, as the file holds them: each primitive's positions and normals
 function written(bytes, name) {
@@ -261,11 +261,11 @@ test('the top taken off from under a skirt, and put back: the skirt is the skirt
   }
 });
 
-test('while a worn top keeps no recipe, a skirt stays as it was made and says so; so does a top worn out over a skirt that keeps none', { skip: noSpec }, async () => {
+test('while a worn top keeps no recipe, a skirt asked not to be built over its mesh stays as it was made and says so; so does a top worn out over a skirt that keeps none', { skip: noSpec }, async () => {
   const whole = await outfit(['shirt', 'skirt']), [skirtAlone] = await outfit(['skirt']), worn = await outfit([out('tshirt'), 'skirt']), [teeAlone] = await outfit([out('tshirt')]);
   for (const edits of [null, SHAPES.heavy]) {
     // the outfit's own top, unread: the skirt as the whole outfit has it
-    const a = await draw((await wearing(whole, edits)).b), w = await wearing([await bare(whole[0]), whole[1]], edits), r = await draw(w.b);
+    const a = await draw((await wearing(whole, edits)).b), w = await wearing([await bare(whole[0]), whole[1]], edits), r = await draw(w.b, { overMesh: false });
     sameWritten(written(r.bytes, 'Skirt'), written(a.bytes, 'Skirt'), 'the skirt', 0);
     assert.equal(r.fit.items.find((q) => q.id === w.ids[1]).asMade, HELD_BY_UNREAD);
     assert.equal(r.fit.items.find((q) => q.id === w.ids[1]).over, undefined);

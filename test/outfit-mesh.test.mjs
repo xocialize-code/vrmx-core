@@ -1,5 +1,5 @@
-// What lies over a garment that keeps no recipe, built over that garment's mesh (VRMX-W W53, proposed, not in force; FITTING.md
-// §5.8 rule 7): asked for with `overMesh`, and nothing changes without it. The garment under is one of the builder's own with
+// What lies over a garment that keeps no recipe, built over that garment's mesh (VRMX-W W53; FITTING.md
+// §5.8 rule 7): the default; `overMesh: false` leaves it as it was made. The garment under is one of the builder's own with
 // its recipe taken out, so what should come of it is known. Looked at from outside (fit/outside.js), which knows nothing of how
 // either was built.
 import { test } from 'node:test';
@@ -95,21 +95,26 @@ test('the push over a mesh: out from the body, the same for a mesh wound the oth
   assert.ok(at(0) > 0.15 && at(45) > 0.13 && at(180) < 0.13, `${at(0)} ${at(45)} ${at(180)}`);
 });
 
-test('the plan: built over the mesh when asked, held as made when not; a tail and a top over trousers are held', () => {
+test('the plan: built over the mesh, held as made when asked not to; a tail and a top over trousers are held', () => {
   const item = (id, r, slot, kind = 'worn') => ({ id, manifest: { slot, kind, fit: { method: 'spec-fit' } }, fitting: null, recipe: r && { format: 'vrmx-outfit-recipe', builder: OUTFIT_BUILDER_VERSION, recipe: rec(r), build: {} } });
   const top = item('top', null, 'tops'), pants = item('pants', null, 'bottoms');
   const row = (items, id, o) => wornPlan(items, o).byId.get(id);
   const jacket = item('jacket', 'jacket', 'outer'), skirt = item('skirt', 'skirt', 'bottoms'), tail = item('tail', 'cattail', 'accessory', 'pin'), over = item('over', ['cardigan', { overTop: 'yes' }], 'tops');
-  assert.deepEqual([row([top, jacket], 'jacket').lies, row([top, jacket], 'jacket').apart, row([top, jacket], 'jacket').meshes], [false, false, []]);
-  for (const r of [jacket, skirt, over]) { const w = row([top, r], r.id, { overMesh: true }); assert.deepEqual([w.meshes, w.apart, !!w.held], [['top'], true, false], r.id); }
-  assert.deepEqual(row([top, pants, jacket], 'jacket', { overMesh: true }).meshes, ['top', 'pants']);
-  assert.deepEqual(row([jacket, tail], 'tail', { overMesh: true }).meshes, [], 'nothing without a recipe under it');
-  assert.equal(row([top, tail], 'tail', { overMesh: true }).lies, false);
-  assert.deepEqual([row([pants, top, over], 'over', { overMesh: true }).lies, row([pants, top, over], 'over', { overMesh: true }).meshes], [false, []]);
+  const no = row([top, jacket], 'jacket', { overMesh: false }); assert.deepEqual([no.lies, no.apart, no.meshes], [false, false, []]);
+  for (const r of [jacket, skirt, over]) { const w = row([top, r], r.id); assert.deepEqual([w.meshes, w.apart, !!w.held], [['top'], true, false], r.id); }
+  assert.deepEqual(row([top, pants, jacket], 'jacket').meshes, ['top', 'pants']);
+  assert.deepEqual(row([jacket, tail], 'tail').meshes, [], 'nothing without a recipe under it');
+  assert.equal(row([top, tail], 'tail').lies, false);
+  assert.deepEqual([row([pants, top, over], 'over').lies, row([pants, top, over], 'over').meshes], [false, []]);
   // a recipe that does not build its model counts as none
   const shirt = item('shirt', 'shirt', 'tops');
-  assert.deepEqual(row([shirt, jacket], 'jacket', { overMesh: true }).meshes, []);
-  assert.deepEqual(row([shirt, jacket], 'jacket', { overMesh: true, refused: new Set(['shirt']) }).meshes, ['shirt']);
+  assert.deepEqual(row([shirt, jacket], 'jacket').meshes, []);
+  assert.deepEqual(row([shirt, jacket], 'jacket', { refused: new Set(['shirt']) }).meshes, ['shirt']);
+  // but among footwear, socks and leg garments its recipe still says the order (§5.8 rule 9)
+  const legs = item('legs', 'pants', 'bottoms'), boots = item('boots', 'boots', 'shoes'), no9 = { refused: new Set(['legs']) };
+  assert.deepEqual(row([legs, boots, jacket], 'legs', no9).over, row([legs, boots, jacket], 'legs').over);
+  assert.ok(row([legs, boots, jacket], 'legs', no9).over.length + row([legs, boots, jacket], 'boots', no9).over.length > 0);
+  assert.deepEqual([row([legs, jacket], 'jacket', no9).over, row([legs, jacket], 'jacket', no9).meshes], [[], ['legs']]);
 });
 
 for (const [over, under] of [['jacket', 'shirt'], ['skirt', 'shirt'], ['belt', 'shirt'], ['robe', 'dress'], ['apron', 'dress'], [['cardigan', { overTop: 'yes' }], 'shirt']]) {

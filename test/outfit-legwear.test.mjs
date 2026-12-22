@@ -185,12 +185,13 @@ test('worn, legwear is fitted first, and what is worn over it is built over it',
   b2.docs.edits = setEdits(newEdits(), Object.entries({ 'body.height': 1, 'body.physique': 1 }));
   const r2 = await drawAvatar(b2, { spec: SPEC });
   assert.deepEqual(r2.fit.items.map((x) => [ids2.indexOf(x.id), x.method]), [[2, 'bones'], [3, 'recipe'], [0, 'recipe'], [1, 'recipe']]);
-  // legwear that keeps no recipe could lie under a skirt, so the skirt is held as it was made; the guard reads the
-  // slot, and a slot it does not know holds nothing
+  // legwear that keeps no recipe could lie under a skirt, so the skirt is built over its mesh; the plan reads the
+  // slot, and a slot it does not know counts for nothing. Asked not to, the skirt is held as it was made
   const read = async (bytes) => { const item = await readItem(bytes); return { manifest: item.manifest, fitting: null, recipe: await recipeOfItem(item) }; };
   const T = await read(tee), L = await read(tights), S = await read(skirt);
-  const held = (slot) => wornPlan([{ id: 'tee', ...T }, { id: 'plain', manifest: { ...L.manifest, slot }, fitting: null, recipe: null }, { id: 'skirt', ...S }]).byId.get('skirt').held;
+  const row = (slot, o) => wornPlan([{ id: 'tee', ...T }, { id: 'plain', manifest: { ...L.manifest, slot }, fitting: null, recipe: null }, { id: 'skirt', ...S }], o).byId.get('skirt'), held = (slot) => row(slot, { overMesh: false }).held;
   assert.deepEqual([held('legwear'), held('bottoms'), held('shoes')], [true, true, false]);
+  assert.deepEqual(['legwear', 'bottoms', 'shoes'].map((s) => row(s).meshes), [['plain'], ['plain'], []]);
 });
 
 test('items made before stay what they were (D48e): leggings written as pants in bottoms', { skip: noSpec, timeout: 120000 }, async () => {
