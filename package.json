@@ -42,7 +42,7 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "peerDependenciesMeta": {
     "three": {
@@ -50,6 +50,6 @@
     }
   },
   "devDependencies": {
-    "three": "0.187.0"
+    "three": "0.188.0"
   }
 }
