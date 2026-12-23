@@ -139,6 +139,22 @@ export function createLiveEdits(vrm, data) {
     });
   }
 
+  // The springs (hair, skirts, bust) round a change to their bones: springsAtRest() before it, what it returns after.
+  // three-vrm's setInitState() takes each joint's rest pose from its bone as it is at that moment, so a joint that is
+  // swinging would keep its swing as its rest, and more of it with every step of a slider. So the joints go back to rest
+  // first. Where the spring manager can hand on its state (the engine's three-vrm), what was swinging swings on;
+  // pixiv's own can't, and there the swing starts again from rest.
+  function springsAtRest() {
+    const springs = vrm.springBoneManager;
+    const swing = springs?.getState?.();
+    springs?.reset?.();
+    return () => {
+      scene.updateMatrixWorld(true);
+      springs?.setInitState?.();
+      if (swing) springs.setState(swing);
+    };
+  }
+
   function applyBody(body, bones, extraLift = 0) {
     const key = JSON.stringify([body, bones.iris ?? 1, extraLift]);
     if (keys.body === key) return;
@@ -146,6 +162,7 @@ export function createLiveEdits(vrm, data) {
     const sh = bodyShape(rig, { body, bones });
     skinScale = sh.skin;
     const lift = groundLift(json, bin, rig, sh, soles) + extraLift; // + worn shoes (VRMXW §7.1)
+    const springsOn = springsAtRest();
     rig.names.forEach((_, i) => {
       const o = nodes[i];
       if (!o) return;
@@ -165,8 +182,7 @@ export function createLiveEdits(vrm, data) {
       seen.add(o.skeleton);
       scaleSkeleton(o.skeleton);
     });
-    scene.updateMatrixWorld(true);
-    try { vrm.springBoneManager?.setInitState?.(); } catch { /* no springs */ }
+    springsOn();
   }
 
   // ---- the body's weights under a Spec-fitted garment (FITTING.md §5.6, SPEC-QUESTIONS #60) -------------
@@ -339,6 +355,7 @@ export function createLiveEdits(vrm, data) {
     if (!field && !followed) return false;
     const plan = field ? headFollowPlan(json, bin, field, parts) : null;
     followed = !!plan;
+    const springsOn = springsAtRest();
     // joints: their rest position (the body's rest record when it has one, so the body puts them back on it)
     for (const j of parts.joints) {
       const n = json.nodes[j];
@@ -397,8 +414,7 @@ export function createLiveEdits(vrm, data) {
       if (sh.tail && obj.shape.tail) obj.shape.tail.fromArray(sh.tail);
       obj.shape.radius = sh.radius;
     }
-    scene.updateMatrixWorld(true);
-    try { vrm.springBoneManager?.setInitState?.(); } catch { /* no springs */ }
+    springsOn();
     return true;
   }
 

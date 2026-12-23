@@ -14,6 +14,7 @@ import { mergeItemModel } from '../src/edit/merge.js';
 import { createLiveEdits } from '../src/edit/three/live.js';
 import { newEdits, setEdits, readEdits, bakeAvatar } from '../src/edit/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
+import { springBones, turnBetween } from './spring-bones.mjs';
 
 const GAP = 0.004;
 const EDITS = [['face.headShape', 'round'], ['face.shapes.headWidth', 1], ['face.shapes.headDepth', 1], ['face.shapes.forehead', 1]];
@@ -291,9 +292,55 @@ function liveScene(json, bin) {
   scene.add(mesh);
   mesh.bind(new THREE.Skeleton(skinJ.joints.map((j) => objs[j]), skinJ.joints.map((_, k) => new THREE.Matrix4().fromArray(ibm, k * 16))), new THREE.Matrix4());
   const bones = json.extensions.VRMC_vrm.humanoid.humanBones;
-  const vrm = { scene, humanoid: { getRawBoneNode: (b) => objs[bones[b]?.node] ?? null }, springBoneManager: { colliders: new Set(), setInitState: () => {} } };
-  return { mesh, g, scene, live: createLiveEdits(vrm, { json, bin }) };
+  const vrm = { scene, humanoid: { getRawBoneNode: (b) => objs[bones[b]?.node] ?? null }, springBoneManager: springBones(json, objs) };
+  return { mesh, g, scene, objs, springs: vrm.springBoneManager, live: createLiveEdits(vrm, { json, bin }) };
 }
+
+test('the hair keeps its rest pose, and its moved collider, however often the head changes while it swings', { skip: noSpec }, () => {
+  const spec = specVrm();
+  const hair = makeHair(spec);
+  const S = parseGlb(spec);
+  const json = JSON.parse(JSON.stringify(S.json));
+  const item = parseGlb(hair.model);
+  const bin = mergeItemModel(json, S.bin, { json: item.json, bin: item.bin }, { humanBones: hair.humanBones, mark: 'piece' }).bin;
+  const { scene, objs, springs, live } = liveScene(json, bin);
+  const joints = [...springs.joints], loaded = joints.map((j) => j.restRotation.clone());
+  const lock = joints.find((j) => j.bone.name === 'HairChain_1'), [ball] = lock.colliderGroups[0].colliders;
+  const head = objs[json.extensions.VRMC_vrm.humanoid.humanBones.head.node];
+  const off = (now) => Math.max(...joints.map((j, i) => turnBetween(now(j), loaded[i])));
+  const frames = (n, turn = () => 0) => { for (let i = 0; i < n; i++) { head.rotation.x = turn(i); scene.updateMatrixWorld(true); springs.update(1 / 60); } };
+  const round = readEdits(setEdits(newEdits(), EDITS)).edits, plain = readEdits(newEdits()).edits;
+  // how far the lock's end is outside the ball it must not sink into
+  const clear = () => lock.tail.distanceTo(ball.localToWorld(ball.shape.offset.clone())) - ball.shape.radius - lock.settings.hitRadius;
+  lock.settings.stiffness = 0.3; // a loose lock, which swings far
+  live.apply(plain);
+  frames(200);
+  const hung = lock.bone.quaternion.clone(), radius = ball.shape.radius;
+  let swung = 0;
+  for (let k = 0; k < 30; k++) {
+    frames(4, (i) => 0.8 * Math.sin((k * 4 + i) / 5));
+    swung = Math.max(swung, off((j) => j.bone.quaternion));
+    live.apply(k % 2 ? plain : round);
+  }
+  assert.ok(swung > 10, `it swung while the head changed (${swung.toFixed(1)} degrees)`);
+  const drift = off((j) => j.restRotation);
+  assert.ok(drift < 0.01, `the rest pose is the one as loaded (worst ${drift.toFixed(2)} degrees off)`);
+  // on the reshaped head: the chain's rest is where the head's shape moved it, the ball is the larger one, and the lock
+  // leaning back onto it stops at its surface
+  live.apply(round);
+  assert.ok(lock.bone.position.distanceTo(new THREE.Vector3().fromArray(json.nodes[objs.indexOf(lock.bone)].translation)) > 0.001, 'the chain moved with the head');
+  assert.ok(new THREE.Vector3().setFromMatrixPosition(lock.restMatrix).distanceTo(lock.bone.position) < 1e-9, 'and its rest with it');
+  assert.ok(ball.shape.radius > radius, 'the ball grew');
+  let nearest = Infinity;
+  lock.settings.gravityPower = 1; lock.settings.gravityDir.set(0, 0, 1); // pulled forward, into the head
+  for (let i = 0; i < 200; i++) { frames(1); nearest = Math.min(nearest, clear()); }
+  assert.ok(nearest > -0.0005 && clear() < 0.002, `it rests on the ball (${(clear() * 1000).toFixed(2)} mm out, at worst ${(nearest * 1000).toFixed(2)})`);
+  // back to Spec's head: hanging as it hung
+  lock.settings.gravityPower = 0;
+  live.apply(plain);
+  frames(400);
+  assert.ok(turnBetween(lock.bone.quaternion, hung) < 0.1, `hanging as before (${turnBetween(lock.bone.quaternion, hung).toFixed(2)} degrees off)`);
+});
 
 test('the fine-tuning with a turn: the live view puts the hair where avatar.vrm has it, on a reshaped head (VRMXA §7.5)', { skip: noSpec }, async () => {
   const { prepareItemModel } = await import('../src/closet/fit.js');

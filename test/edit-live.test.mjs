@@ -9,6 +9,7 @@ import { worldMatrix, parents } from '../src/math.js';
 import { createLiveEdits } from '../src/edit/three/live.js';
 import { newEdits, setEdits, readEdits, bakeAvatar, FIGURES } from '../src/edit/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
+import { springBones, turnBetween } from './spring-bones.mjs';
 
 // Spec's nodes as three.js objects, as a loader would make them (no meshes: bones only)
 function skeletonOf(json) {
@@ -114,4 +115,50 @@ test('a garment going on and off the body\'s weights is drawn as on a fresh load
   assert.ok(far(neutral, through([[MALE, fitted], [NEUTRAL, null]])) < 1e-6, 'back on its own weights');
   assert.ok(far(female, through([[MALE, fitted], [NEUTRAL, null], [FEMALE, fitted]])) < 1e-6, 'on the body\'s weights again');
   assert.ok(far(male, through([[FEMALE, fitted], [MALE, fitted]])) < 1e-6, 'from one body to another');
+});
+
+// three-vrm's setInitState() takes a joint's rest pose from its bone as it is, swing included. Called on every body
+// change, it bent the hair, the skirt and the bust for good while a slider was dragged and they swung.
+test('the springs keep their rest pose however often the body changes while they swing', { skip: noSpec }, async () => {
+  const { newRecipe, outfitItem } = await import('../src/outfit/index.js');
+  const { prepareItemModel } = await import('../src/closet/fit.js');
+  const { mergeWorn } = await import('../src/closet/avatar.js');
+  const spec = specVrm();
+  // Spec in a skirt that swings: chains of its own with colliders on the legs, beside Spec's own two bust chains
+  const { item } = await outfitItem(spec, newRecipe('skirt', { values: { swing: 1 } }), { meta: { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' } });
+  const g = parseGlb(mergeWorn(spec, { items: [{ prepared: prepareItemModel(item.entries.get('model.glb'), item.manifest) }] }));
+  const edits = (list) => readEdits(setEdits(newEdits(), list)).edits;
+  for (const state of [true, false]) { // the engine's three-vrm, and pixiv's own
+    const vrm = skeletonOf(g.json);
+    const springs = vrm.springBoneManager = springBones(g.json, vrm.objs, { state });
+    const joints = [...springs.joints], loaded = joints.map((j) => j.restRotation.clone());
+    const off = (now) => Math.max(...joints.map((j, i) => turnBetween(now(j), loaded[i])));
+    assert.ok(joints.length > 30 && springs.colliders.length > 0, `${joints.length} joints`);
+    const live = createLiveEdits(vrm, g), hips = vrm.humanoid.getRawBoneNode('hips');
+    const frames = (n, turn = () => 0) => { for (let i = 0; i < n; i++) { hips.rotation.y = turn(i); vrm.scene.updateMatrixWorld(true); springs.update(1 / 60); } };
+    live.apply(edits([]));
+    frames(200);
+    const hung = joints.map((j) => j.bone.quaternion.clone());
+    let swung = 0, swingsOn = true;
+    for (let k = 0; k < 40; k++) {
+      frames(3, (i) => 0.7 * Math.sin((k * 3 + i) / 6));
+      swung = Math.max(swung, off((j) => j.bone.quaternion));
+      const tails = springs.getState?.();
+      live.apply(edits([['body.height', k % 2 ? -0.5 : 0.5], ['body.bustOpen', k % 2 ? 1 : 0]]));
+      if (tails) swingsOn &&= springs.getState().every((x, i) => x === tails[i]);
+    }
+    assert.ok(swung > 10, `they swung while the body changed (${swung.toFixed(1)} degrees)`);
+    const drift = off((j) => j.restRotation);
+    assert.ok(drift < 0.01, `the rest pose is the one as loaded (worst ${drift.toFixed(2)} degrees off)`);
+    assert.ok(swingsOn, 'what swings swings on through a change');
+    // a change still reaches the springs: Bust Open moves the first bone of each bust chain, and its rest with it
+    const bust = joints.find((j) => /Bust1$/.test(j.bone.name));
+    assert.ok(Math.abs(bust.bone.position.x - g.json.nodes[vrm.objs.indexOf(bust.bone)].translation[0]) > 0.005, 'the bust moved');
+    assert.ok(new THREE.Vector3().setFromMatrixPosition(bust.restMatrix).distanceTo(bust.bone.position) < 1e-9, 'its rest is where it is now');
+    // and with the body as it was, everything hangs as it hung
+    live.apply(edits([]));
+    frames(300);
+    const left = Math.max(...joints.map((j, i) => turnBetween(j.bone.quaternion, hung[i])));
+    assert.ok(left < 0.1, `hanging as before (worst ${left.toFixed(2)} degrees off)`);
+  }
 });
