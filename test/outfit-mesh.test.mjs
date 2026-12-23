@@ -163,6 +163,23 @@ test('a robe and an apron keep their room off a skirt known only by its mesh, an
   assert.equal(hangsAsSkirt(body, { parts: [leg(0.07), leg(-0.07)] }), false);
 });
 
+test('a robe made to swing is still over a dress that does not, whichever way that is known, and swings over anything else', { skip: noSpec }, async () => {
+  // how many of the robe's vertices hang from its own bones
+  const hung = async (items) => {
+    const { b, ids } = await wearing(items), r = await draw(b), { json, bin } = parseGlb(r.bytes), of = await names(items.at(-1)); let n = 0;
+    assert.equal(r.methods[ids.at(-1)], 'recipe');
+    for (const nd of json.nodes) if (nd.mesh != null && nd.skin != null && of.some((k) => (json.meshes[nd.mesh].name || '').replace(/\s+/g, '_').startsWith(k))) for (const p of json.meshes[nd.mesh].primitives) {
+      const J = readAccessor(json, bin, p.attributes.JOINTS_0), W = readAccessor(json, bin, p.attributes.WEIGHTS_0);
+      for (let i = 0; i < J.length; i++) if (W[i] > 0 && /swing/.test(json.nodes[json.skins[nd.skin].joints[J[i]]].name)) n++;
+    }
+    return { n, said: report(r, ids.at(-1))?.swings };
+  };
+  const robe = await one(['robe', { swing: 0.6 }]), dress = await one('dress'), moving = await one(['skirt', { swing: 1 }]);
+  assert.ok((await hung([robe])).n > 1000, 'alone, it swings');
+  for (const [label, under] of [['with its recipe', dress], ['by its mesh', await bare(dress)]]) assert.deepEqual(await hung([under, robe]), { n: 0, said: undefined }, `over a still dress known ${label}`);
+  for (const [label, under] of [['a shirt', await one('shirt')], ['a shirt by its mesh', await bare(await one('shirt'))], ['trousers by their mesh', await bare(await one('pants'))], ['a skirt that swings', moving], ['one by its mesh', await bare(moving)]]) assert.ok((await hung([under, robe])).n > 1000, `over ${label}`);
+});
+
 test('a recipe that does not build its model is not believed: the mesh is built over (W53a)', { skip: noSpec }, async () => {
   const shirt = await readItem(await one('shirt')), k = [...shirt.entries.keys()].find((x) => isRecipe(x) && x.endsWith('.json'));
   const doc = JSON.parse(new TextDecoder().decode(shirt.entries.get(k)));

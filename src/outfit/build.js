@@ -21,7 +21,7 @@ import { FAMILIES, FIELDS, opensFront } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, clearHung, layerGap } from './clear.js';
-import { clearMesh } from './clearmesh.js';
+import { clearMesh, hangsAsSkirt } from './clearmesh.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
 import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
@@ -2581,7 +2581,12 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   // what hangs from its hem (a frill, a petticoat), built with the skirt and put on after it is cleared
   const hangs = hangsOf(spec.fields, v), hung = [];
   // how far its swept cloth swings (./swing.js): 0, or a recipe that leaves it out, is the cloth carried by the legs
-  const swing = spec.fields.includes('swing') ? swingAs ?? v.swing ?? 0 : 0;
+  let swing = spec.fields.includes('swing') ? swingAs ?? v.swing ?? 0 : 0;
+  // (an apron or a robe over a skirt known only by its mesh, whose cloth hangs from no bones: still, as that is)
+  if (swing > 0 && (fam === 'apron' || (fam === 'outer' && st === 'robe')) && !inner.some((g) => !g?.mesh && ['dress', 'skirt'].includes(g?.family))) {
+    const skirts = inner.filter((g) => g?.mesh && hangsAsSkirt(body, g));
+    if (skirts.length && !skirts.some((g) => g.swings)) swing = 0;
+  }
   let swept = null, robed = null, tailed = null;
   if (fam === 'skirt' || fam === 'dress') {
     const topY = fam === 'dress' ? L.waistY - 0.005 : waistTopY(v, L);
