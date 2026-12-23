@@ -10,7 +10,8 @@ export {
 } from './document.js';
 export { bakeAvatar, bakeHairDesign, headFrame } from './bake.js';
 export { mergeItemModel, rigByName, HAIR_MARK } from './merge.js';
-export { measureEdits } from './measure.js';
+export { measureEdits, measureFigure } from './measure.js';
+export { FIGURES, figureById, figureOf } from './figures.js';
 export { bodyRig, bodyShape, groundLift, soleSamples, bakeBody, bodyEdited, AMOUNTS as BODY_AMOUNTS } from './body.js';
 export { faceInfo, faceLandmarks, deformPositions, morphKey, blushOn, shapesEdited, irisDiffers, SHAPES } from './face.js';
 export { HEAD_TUNES, HEAD_DEFAULT, headShapeOf, headEdited, scanHead, headField, targetMap, gapToBase } from './headShape.js';

@@ -37,6 +37,7 @@ export const SCHEMA_FILES = Object.freeze({
   pieces: 'vrmxa-pieces.schema.json',
   hidden: 'vrmxa-hidden.schema.json',
   bases: 'vrmxa-bases.schema.json',
+  figures: 'vrmxa-figures.schema.json',
 });
 
 /** The schema for a document's `format`, and the newest version each schema describes. */
@@ -58,6 +59,7 @@ export const FORMAT_SCHEMAS = Object.freeze({
   'vrmxa-persona': { file: SCHEMA_FILES.persona, version: 1 },
   'vrmxa-motion-edit': { file: SCHEMA_FILES.motionEdit, version: 1 },
   'vrmxa-bases': { file: SCHEMA_FILES.bases, version: 1 },
+  'vrmxa-figures': { file: SCHEMA_FILES.figures, version: 1 },
 });
 
 const CODE = {
@@ -65,7 +67,7 @@ const CODE = {
   'vrm-body-measurements.schema.json': 'schema.measurements', 'vrmxa-eyes.schema.json': 'schema.eyes', 'vrmxa-mouth.schema.json': 'schema.mouth',
   'vrmxa-closet.schema.json': 'schema.closet', 'vrmxa-animations.schema.json': 'schema.animations', 'vrmxa-voices.schema.json': 'schema.voices',
   'vrmxa-persona.schema.json': 'schema.persona', 'vrmxa-motion-edit.schema.json': 'schema.motion-edit', 'vrmxa-pieces.schema.json': 'schema.pieces',
-  'vrmxa-bases.schema.json': 'schema.bases', 'vrmxa-skin.schema.json': 'schema.skin', 'vrmxa-textures.schema.json': 'schema.textures', 'vrmxa-hidden.schema.json': 'schema.hidden',
+  'vrmxa-bases.schema.json': 'schema.bases', 'vrmxa-figures.schema.json': 'schema.figures', 'vrmxa-skin.schema.json': 'schema.skin', 'vrmxa-textures.schema.json': 'schema.textures', 'vrmxa-hidden.schema.json': 'schema.hidden',
   'vrmxa-word-timings.schema.json': 'schema.word-timings', 'vrmxa-state.schema.json': 'schema.state',
   'vrmxa-state-aliases.schema.json': 'schema.state-aliases',
 };

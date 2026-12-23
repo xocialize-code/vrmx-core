@@ -7,7 +7,7 @@ import { parseGlb } from '../src/index.js';
 import { readAccessor } from '../src/glb.js';
 import { worldMatrix, parents } from '../src/math.js';
 import { createLiveEdits } from '../src/edit/three/live.js';
-import { newEdits, setEdits, readEdits, bakeAvatar } from '../src/edit/index.js';
+import { newEdits, setEdits, readEdits, bakeAvatar, FIGURES } from '../src/edit/index.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
 // Spec's nodes as three.js objects, as a loader would make them (no meshes: bones only)
@@ -29,11 +29,17 @@ function skeletonOf(json) {
 }
 
 test('the live body edits put every humanoid bone where the bake writes it', { skip: noSpec }, () => {
+  sameBones(setEdits(newEdits(), [['body.height', 0.6], ['body.legLength', -0.5], ['body.shoulderWidth', 0.8], ['body.neckLength', 0.4], ['face.bones.iris', 1.2]]));
+});
+
+// VRMX-A §5.1, D52
+for (const f of FIGURES.slice(1)) test(`${f.name}: the live view puts every humanoid bone where the bake writes it`, { skip: noSpec }, () => sameBones({ ...newEdits(), body: { ...f.body } }));
+
+function sameBones(doc) {
   const spec = specVrm();
   const g = parseGlb(spec);
   const vrm = skeletonOf(g.json);
   const live = createLiveEdits(vrm, g);
-  const doc = setEdits(newEdits(), [['body.height', 0.6], ['body.legLength', -0.5], ['body.shoulderWidth', 0.8], ['body.neckLength', 0.4], ['face.bones.iris', 1.2]]);
   live.apply(readEdits(doc).edits);
   vrm.scene.updateMatrixWorld(true);
   const baked = parseGlb(bakeAvatar(spec, doc).bytes).json;
@@ -54,7 +60,7 @@ test('the live body edits put every humanoid bone where the bake writes it', { s
   const rest = worldMatrix(g.json.nodes, hips);
   const now = new THREE.Vector3().setFromMatrixPosition(vrm.objs[hips].matrixWorld);
   assert.ok(Math.hypot(now.x - rest[12], now.y - rest[13], now.z - rest[14]) < 1e-6);
-});
+}
 
 test('the live view offers the face shapes no expression drives, and finds the head frame', { skip: noSpec }, () => {
   const g = parseGlb(specVrm());

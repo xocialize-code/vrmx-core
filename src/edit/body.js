@@ -1,5 +1,5 @@
-// Body page: body controls (Height, Physique, Slender, Head, Neck, Shoulders, Arms, Hands, Bust,
-// Waist, Legs, Feet) on a VRM, through its humanoid bones. DOM-free.
+// Body page: body controls (Height, Physique, Slender, Head, Neck, Chest, Shoulders, Arms, Hands, Bust,
+// Waist, Hips, Legs, Feet) on a VRM, through its humanoid bones. DOM-free.
 //
 // A VRM has its body shape baked into the mesh, so these reshape it through its bones. Per node:
 //   hier   extra scale on the node; everything under it follows (whole body, head, hands, feet, bust)
@@ -17,7 +17,8 @@ import { readAccessor } from '../glb.js';
 import { hypot } from '../math.js';
 
 // each slider runs from -1 to 1, 0 the body as it came; Bust Size goes on to 1.5, half again past its old top (EDITS.md
-// §4, at the operator's request, 2026-12-17: an older reader clamps 1.5 to 1, §1)
+// §4, at the operator's request, 2026-12-17: an older reader clamps 1.5 to 1, §1), and Waist Size to 2, since her waist
+// is narrow and its old top reached 2 cm (VRMX-A D52, 2026-12-23)
 const S = (key, label, max = 1) => ({ key, label, min: -1, max });
 export const BODY_PARTS = [
   {
@@ -27,13 +28,14 @@ export const BODY_PARTS = [
   },
   {
     id: 'upper', label: 'Upper Body',
-    sliders: [S('neckLength', 'Neck Length'), S('neckWidth', 'Neck Width'), S('shoulderWidth', 'Shoulder Width'),
+    sliders: [S('chestLength', 'Upper Body Length'), S('chestSize', 'Chest Size'), S('neckLength', 'Neck Length'),
+      S('neckWidth', 'Neck Width'), S('shoulderWidth', 'Shoulder Width'),
       S('armLength', 'Arm Length'), S('handSize', 'Hand Size'), S('bustSize', 'Bust Size', 1.5),
       S('bustY', 'Bust Up / Down'), S('bustOpen', 'Bust Open / Close')],
   },
   {
     id: 'lower', label: 'Lower Body',
-    sliders: [S('waistLength', 'Waist Length'), S('waistSize', 'Waist Size'), S('legLength', 'Leg Length'),
+    sliders: [S('waistLength', 'Waist Length'), S('waistSize', 'Waist Size', 2), S('hipSize', 'Hip Size'), S('legLength', 'Leg Length'),
       S('footSize', 'Foot Size')],
   },
   { id: 'skin', label: 'Skin', sliders: [] },
@@ -46,6 +48,7 @@ export const AMOUNTS = {
   slender: 0.14, headSize: 0.15, headWidth: 0.12, neckLength: 0.4, neckWidth: 0.25, shoulderWidth: 0.15,
   armLength: 0.12, handSize: 0.2, bustSize: 0.6, bustMin: 0.2, bustY: 0.012, bustOpen: 0.01,
   waistLength: 0.25, waistSize: 0.18, legLength: 0.12, footSize: 0.18,
+  chestLength: 0.4, chestSize: 0.25, hipSize: 0.15, hipThigh: 0.075,
 };
 
 
@@ -169,6 +172,19 @@ export function bodyShape(rig, edits) {
     const ws = 1 + v('waistSize') * A.waistSize;
     mul3(sh.skin[b('spine')], [ws, 1 + v('waistLength') * A.waistLength, ws]);
   }
+  // Upper Body Length: the chest and the upper chest longer or shorter, and whatever hangs on them (shoulders, neck,
+  // bust) carried along; the parts themselves keep their size
+  const cl = 1 + v('chestLength') * A.chestLength;
+  const cs = 1 + v('chestSize') * A.chestSize;
+  for (const i of [b('chest'), b('upperChest')]) {
+    if (i == null) continue;
+    mul3(sh.skin[i], [cs, cl, cs]);
+    if (cl !== 1) rig.parent.forEach((p2, c) => { if (p2 === i) mul3(sh.trans[c], [1, cl, 1]); });
+  }
+  // Hip Size: the pelvis round about, the thighs half as much, so that they don't end in a step. The legs stay where they stand
+  const hs = v('hipSize');
+  if (hips != null) mul3(sh.skin[hips], [1 + hs * A.hipSize, 1, 1 + hs * A.hipSize]);
+  for (const i of both('UpperLeg')) mul3(sh.skin[i], [1 + hs * A.hipThigh, 1, 1 + hs * A.hipThigh]);
   const ll = 1 + v('legLength') * A.legLength;
   for (const name of ['LowerLeg', 'Foot']) for (const i of both(name)) mul3(sh.trans[i], [1, ll, 1]);
   for (const name of ['UpperLeg', 'LowerLeg']) for (const i of both(name)) mul3(sh.skin[i], [1, ll, 1]);

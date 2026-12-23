@@ -64,6 +64,7 @@ The edit library (phase 2):
 |---|---|
 | The edit document keeps what it doesn't apply: unknown keys stay, values are clamped only when applied, a newer version is refused whole | `test/edit-document.test.mjs` |
 | The edited body measures as FITTING.md §4.3 says: Height +1 gives a stature of 176.7 cm, Waist Size +1 a waist of 53.2 cm, no edits Spec's published measurements | `test/edit-bake.test.mjs` (measureEdits) |
+| The published figures, Spec-F and Spec-M (VRMX-A §5.1, D52; `FIGURES`, `figureById`, `figureOf`, `measureFigure`): their measurements in `assets/spec/` come out of Spec again to the last rounded value, no corner of the head moves against the head bone, and the three sliders they brought (Upper Body Length, Chest Size, Hip Size) change nothing at 0 | `test/figures.test.mjs`; the files are written by `node scripts/measure-figures.mjs` |
 | The body bake moves the head 12 % higher at Height +1, keeps every bone at scale 1 and the feet on the ground | `test/edit-bake.test.mjs` |
 | The live view puts every humanoid bone where the bake writes it (within 0.1 mm) | `test/edit-live.test.mjs`, on Spec's skeleton as three.js objects |
 | Face shapes move the face mesh; different iris colours split the iris per eye; the blush is a primitive of the face mesh (its own blended material, the skin left unpainted), and a state's blush a colour bind on its expression; colours multiply the materials | `test/edit-bake.test.mjs` |
@@ -516,7 +517,7 @@ every one), `conformance.test.mjs` (the reference passes its own kit; broken out
 | `src/item-writer.js` | VRMXW §2, §5 (worn and pinned models, springs), §16 item 2 |
 | `src/checker.js` | VRMXA §3.5, §4, §5.1 (bases, species), §6.1, §6.2, §6.4, §7.4, §7.5, §8.4, §9.2, §9.3; VRMXW §13; CLOSET.md §2 (C1 to C5, C7, C8) |
 | `src/measure/` | FITTING.md §4 (the measurer, brought in unchanged) |
-| `src/edit/document.js` | EDITS.md §1 (reading rules, versions), §2, §3 (keys and ranges), §4 (the 17 sliders), §5 (`items` not written), §6 (limits) |
+| `src/edit/document.js` | EDITS.md §1 (reading rules, versions), §2, §3 (keys and ranges), §4 (the 20 sliders), §5 (`items` not written), §6 (limits) |
 | `src/edit/body.js`, `face.js`, `headShape.js` | EDITS.md §3.3–3.6 and §4: landmarks, `deformPositions`, head shapes, `bakeBody` |
 | `src/edit/pixels.js`, `png.js` | EDITS.md §3.2 (Overlay hair colour), §3.7 (the blush), §6 (the strand texture); PRD REF-10 |
 | `src/edit/bake.js`, `merge.js`, `hairItem.js` | VRMXA §5.2 (`avatar.vrm`), §6 (hair pieces), §6.4 (the states' faces as VRM expressions); EDITS.md §6 (drawn hair in the file) |

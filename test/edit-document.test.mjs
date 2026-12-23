@@ -7,10 +7,10 @@ import {
 } from '../src/edit/index.js';
 import { jsonBytes, sha256 } from '../src/index.js';
 
-test('the vocabulary matches EDITS.md: 17 body sliders, 21 shape keys, the colour roles and five stored head shapes', () => {
-  assert.equal(Object.keys(BODY_SLIDERS).length, 17);
-  assert.deepEqual(Object.keys(BODY_SLIDERS).sort(), ['armLength', 'bustOpen', 'bustSize', 'bustY', 'footSize', 'handSize', 'headSize', 'headWidth', 'height',
-    'legLength', 'neckLength', 'neckWidth', 'physique', 'shoulderWidth', 'slender', 'waistLength', 'waistSize']);
+test('the vocabulary matches EDITS.md: 20 body sliders, 21 shape keys, the colour roles and five stored head shapes', () => {
+  assert.equal(Object.keys(BODY_SLIDERS).length, 20);
+  assert.deepEqual(Object.keys(BODY_SLIDERS).sort(), ['armLength', 'bustOpen', 'bustSize', 'bustY', 'chestLength', 'chestSize', 'footSize', 'handSize', 'headSize', 'headWidth', 'height',
+    'hipSize', 'legLength', 'neckLength', 'neckWidth', 'physique', 'shoulderWidth', 'slender', 'waistLength', 'waistSize']);
   // §3.4 lists 21 keys: 6 nose, 2 cheek, blush, canvas and 11 head controls (headFemale and headMale count as two)
   assert.equal(Object.keys(FACE_SHAPES).length, 21);
   assert.deepEqual([FACE_SHAPES.blush.min, FACE_SHAPES.blush.max, FACE_SHAPES.blush.def], [0, 1, 0.6]);
@@ -117,13 +117,15 @@ test('written for a bundle: version 7, this editor, no per-item fit, keys in the
   assert.deepEqual(changedPaths(out, setEdit(out, 'face.shapes.noseY', 0.5)), ['face.shapes.noseY']);
 });
 
-test('Bust Size reaches 1.5, half again past its old top (EDITS.md §4, 2026-12-17); every other slider stays −1 … 1, and old values mean what they did', async () => {
+test('Bust Size reaches 1.5, half again past its old top (EDITS.md §4, 2026-12-17); Waist Size reaches 2 (2026-12-23); every other slider stays −1 … 1, and old values mean what they did', async () => {
   const { specVrm, noSpec } = await import('./helpers.mjs');
   const { parseGlb } = await import('../src/index.js');
   const { bodyRig, bodyShape } = await import('../src/edit/body.js');
   assert.deepEqual([BODY_SLIDERS.bustSize.min, BODY_SLIDERS.bustSize.max], [-1, 1.5]);
-  for (const [k, s] of Object.entries(BODY_SLIDERS)) if (k !== 'bustSize') assert.deepEqual([s.min, s.max], [-1, 1], k);
+  for (const [k, s] of Object.entries(BODY_SLIDERS)) if (k !== 'bustSize' && k !== 'waistSize') assert.deepEqual([s.min, s.max], [-1, 1], k);
+  assert.deepEqual([BODY_SLIDERS.waistSize.min, BODY_SLIDERS.waistSize.max], [-1, 2]);
   // written and read: clamped to the slider's own range
+  assert.equal(setEdit(newEdits(), 'body.waistSize', 3).body.waistSize, 2);
   assert.equal(setEdit(newEdits(), 'body.bustSize', 1.5).body.bustSize, 1.5);
   assert.equal(setEdit(newEdits(), 'body.bustSize', 2).body.bustSize, 1.5);
   assert.equal(setEdit(newEdits(), 'body.height', 1.5).body.height, 1);
