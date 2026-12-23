@@ -122,10 +122,12 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
  * bones"). false: such an item is worn as it was made.
  * opts.overMesh (default true): what lies over a garment that keeps no recipe is built over its mesh (VRMX-W W53;
  * fitWorn). false: it stays as it was made, for comparison.
+ * opts.mend (default true): cloth between the legs is mended where the body's weights tear it (VRMX-W W55; fit/cloth.js).
+ * false: left torn, for comparison.
  * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null),
  *     bones ({ id: why }: the worn items drawn with their recipe's bones, their own set aside; wornPieces) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true, overMesh = true } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true, overMesh = true, mend = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   // (one cache for the pieces and the fit: a garment is built on Spec once for both)
   fitCache ||= new Map();
@@ -150,7 +152,7 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
     metaMode: 'replace',
     // Spec-fit (FITTING.md §5): the worn tops, bottoms, one-pieces and coats on this body
     fit: w.items.some((x) => x.specFit) || fitItems.some((it) => it.recipe) ? (json, bin, edits) => {
-      const f = fitMerged(json, bin, fitItems, edits, { spec: specContextFor(spec), specModel: specModelFor(spec), cache: fitCache, adjusts, weights: fitWeights, overMesh });
+      const f = fitMerged(json, bin, fitItems, edits, { spec: specContextFor(spec), specModel: specModelFor(spec), cache: fitCache, adjusts, weights: fitWeights, overMesh, mend });
       return { bin: f.bin, report: f.result };
     } : null,
   });

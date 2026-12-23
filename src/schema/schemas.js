@@ -6201,6 +6201,14 @@ export default {
       "type": "boolean",
       "x-section": "VRMXW §7, W29",
       "x-rule": "hideSkin: false forbids hiding the skin under the item; absent or true, the app decides"
+     },
+     "madeOn": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "number"
+      },
+      "x-section": "VRMXW §7, W55",
+      "x-rule": "fit.madeOn is the figure the item was made on: Spec's body values, by name, as numbers (empty for Spec herself)"
      }
     },
     "allOf": [

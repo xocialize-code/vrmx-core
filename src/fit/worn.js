@@ -25,13 +25,14 @@ import { worldMatrix } from '../math.js';
 import { fitCoordinates, moveGarment, fitRule, makeSurface, skinThrough, skinCover, easeKept, hemsKept, easeOf } from './specFit.js';
 import { fitVerdict, estimatedShare } from './verdict.js';
 import { bodyWeights } from './weights.js';
+import { mendTorn, followBeneath } from './cloth.js';
 import { vertexNormals } from './geom.js';
 
 import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
 import { outfitLandmarks } from '../outfit/levels.js';
-import { garmentModel, garmentNameOf } from '../outfit/item.js';
+import { garmentModel, garmentNameOf, OUTFIT_EXTENSION } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf, isTights, isOverTop } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
 import { layerOf, layerOfRecipe } from '../outfit/families.js';
@@ -47,6 +48,18 @@ const SLOT_RANK = { inner: -2, legwear: -1, socks: 0, gloves: 0, bottoms: 1, one
  */
 export function specFits(manifest, fitting = null) {
   return closetMethod(manifest, fitting) === 'spec-fit';
+}
+
+/**
+ * Is this the body the item was made on (fit.madeOn, VRMX-W §7, W55)? body: the character's body values (edits.body).
+ * Such an item is worn as it was made there: on its own weights, by which it was carried back to Spec, so nothing is moved.
+ * Not one whose fit the character set by hand (fitting.rule), and not one that is built again from a recipe.
+ */
+export function madeOnThis(it, body = {}) {
+  const on = it.manifest?.fit?.madeOn;
+  if (!on || typeof on !== 'object' || it.recipe || (it.fitting?.rule && Object.keys(it.fitting.rule).length)) return false;
+  for (const k of new Set([...Object.keys(on), ...Object.keys(body || {})])) if (!(Math.abs((on[k] ?? 0) - (body?.[k] ?? 0)) < 1e-6)) return false;
+  return true;
 }
 
 // ---- the shaped skinning ---------------------------------------------------------------------------
@@ -315,11 +328,20 @@ function hashFloats(a) {
  *     (all in Spec's bind space, ready for the bake or the live view), items: [{ id, method, rule,
  *     stats, refused?, checks?, springs: [{ spring, node, name, ratio }] }], target (the body's context), ms }
  */
-export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true, specModel = null, moved = false, overMesh = true } = {}) {
+export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(), checks = false, verdict = false, shape = null, weights = true, specModel = null, moved = false, overMesh = true, mend = true } = {}) {
   const t0 = now();
   if (!spec) spec = specContext({ json, bin });
   const sk = shapedSkinning(json, bin, edits);
   sk.humanBones = humanBones(json);
+  // which leg a bone belongs to (1 the left, -1 the right, 0 neither), helper bones with the bone they hang from; and
+  // the joints of the body's own skin (any other is a garment's own bone)
+  const boneAt = new Map(Object.entries(sk.humanBones).map(([b, n]) => [n, b])), upTo = parents(json.nodes || []), sides = new Map();
+  const sideOf = (node) => {
+    let s = sides.get(node);
+    if (s === undefined) { let n = node; while (n != null && !boneAt.has(n)) n = upTo.get(n); const z = n == null ? null : zoneOfBone(boneAt.get(n)); s = z === 'legL' ? 1 : z === 'legR' ? -1 : 0; sides.set(node, s); }
+    return s;
+  };
+  const skinJoints = new Set(spec.body.skin.node);
   const out = { identity: sk.identity, accessors: new Map(), items: [], target: null, ms: 0, msMeasure: 0, lift: sk.lift };
   Object.defineProperty(out, 'skinning', { value: sk, enumerable: false }); // for the posed check (checks.js)
   // how the worn items that keep a recipe lie over each other (§5.8 rule 7)
@@ -449,9 +471,11 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     // the skin this garment covers on Spec, vertex for vertex the edited body's (for clearance by triangle, #57)
     if (!coords.covered) coords.covered = skinCover(spec, [makeSurface(g.pos, g.tris, { cell: 0.02 })]);
     const sameSkin = target.skin.verts.length === spec.skin.verts.length;
-    const r = moveGarment(coords, spec, target, tgtGarment, { bones, inner, identity: sk.identity, covered: sameSkin ? coords.covered : null, shape: shape ? (seg, s, th) => shape(it.id, seg, s, th) : null });
+    const here = madeOnThis(it, edits.body);
+    if (here) rec.madeOn = true;
+    const r = here ? { pos: bones, normals: null, targets: null, pushed: new Uint8Array(n), stats: { groups: 0, pushed: 0, ms: 0, ratios: {} } } : moveGarment(coords, spec, target, tgtGarment, { bones, inner, identity: sk.identity, covered: sameSkin ? coords.covered : null, shape: shape ? (seg, s, th) => shape(it.id, seg, s, th) : null });
     rec.stats = r.stats;
-    if (checks && !sk.identity) {
+    if (checks && !sk.identity && !here) {
       const surf = makeSurface(r.pos, g.tris, { cell: 0.02 });
       rec.checks = {
         ease: easeKept(coords, spec, target, r.pos, r.pushed),
@@ -460,11 +484,23 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
       rec.surface = surf;
       rec.bones = bones;
     }
-    done.push({ rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(r.pos, g.tris, { cell: 0.02 }) });
+    const lies = { rank, src: makeSurface(g.pos, g.tris, { cell: 0.02 }), tgt: makeSurface(r.pos, g.tris, { cell: 0.02 }), hangs: here ? { nodes: g.nodes, weights: g.weights } : null };
+    done.push(lies);
     // the body's weights under the garment where it now lies (FITTING.md §5.6, #60): the edited body is Spec's skin
     // moved, so Spec's skin weights read on it; a foreign body (not Spec's mesh) is read where the garment sat on Spec
-    const bw = !weights ? null : sameSkin ? bodyWeights(target.skin, spec.body.skin, r.pos, g) : (coords.bodyW ||= bodyWeights(spec.skin, spec.body.skin, g.pos, g));
+    let bw = !weights || here ? null : sameSkin ? bodyWeights(target.skin, spec.body.skin, r.pos, g) : (coords.bodyW ||= bodyWeights(spec.skin, spec.body.skin, g.pos, g));
     if (bw) rec.weights = { taken: bw.taken, blended: bw.blended, kept: bw.kept, ms: Math.round(bw.ms * 10) / 10 };
+    // cloth that hangs across the gap between the legs, mended where those weights tear it (§5.6, VRMX-W W55; ./cloth.js).
+    // Not the outfit builder's own garments: their weights are made for hanging (AB-D-0317)
+    if (bw && mend && !it.recipe && !it.manifest?.extensions?.[OUTFIT_EXTENSION]) {
+      const t1 = now(), m = mendTorn(bw, g.pos, r.pos, g.tris, target.skin, sideOf, (node) => !skinJoints.has(node));
+      if (m.mended) { bw = { ...bw, nodes: m.nodes, weights: m.weights }; Object.assign(rec.weights, { torn: m.torn, mended: m.mended, msMend: Math.round((now() - t1) * 10) / 10 }); }
+      // and what lies over such cloth moves with it
+      const beneath = done.filter((d) => d !== lies && d.hangs && (d.rank[0] < rank[0] || (d.rank[0] === rank[0] && d.rank[1] < rank[1]))).map((d) => ({ surface: d.tgt, ...d.hangs }));
+      const f = beneath.length ? followBeneath(bw, r.pos, beneath, (node) => !skinJoints.has(node)) : null;
+      if (f?.followed) { bw = { ...bw, nodes: f.nodes, weights: f.weights }; rec.weights.followed = f.followed; }
+      if (m.mended || f?.followed) lies.hangs = { nodes: bw.nodes, weights: bw.weights };
+    }
     const skinBlends = bw ? Array.from({ length: n }, (_, i) => blendK(sk.Kof, bw.nodes, bw.weights, i * 4)) : blends;
     // back into Spec's bind space through each vertex's blended skinning (v' = M⁻¹ (p' − t))
     const pre = new Float32Array(n * 3);
@@ -487,7 +523,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
         preT[k][i * 3] = q[0]; preT[k][i * 3 + 1] = q[1]; preT[k][i * 3 + 2] = q[2];
       });
     }
-    if (sk.identity) { pre.set(g.pos); if (preN && g.normals) preN.set(g.normals); }
+    if (sk.identity || here) { pre.set(g.pos); if (preN && g.normals) preN.set(g.normals); }
     if (checks) {
       // for the posed check (checks.js posedWorn): the same fit under the item's own weights
       const own = new Float32Array(n * 3);
@@ -513,10 +549,10 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     if (verdict) {
       // the verdict on this body (verdict.js): skin through what it covered on Spec, the pushes, ease kept, ratios
       const th = sk.identity ? { share: 0 } : skinThrough(target, [makeSurface(r.pos, g.tris, { cell: 0.02 })], { covered: sameSkin ? coords.covered : null });
-      const hem = sk.identity ? { max: 0, maxM: 0 } : hemsKept(coords, target, g, r.pos);
+      const hem = sk.identity || here ? { max: 0, maxM: 0 } : hemsKept(coords, target, g, r.pos);
       rec.verdict = fitVerdict({
         through: th.share, girthRatios: r.stats.ratios || {}, pushedShare: r.stats.groups ? r.stats.pushed / r.stats.groups : 0,
-        easeRms: sk.identity ? 0 : easeKept(coords, spec, target, r.pos, r.pushed).rms, estimatedShare: estimatedShare(coords), estimated: target.estimated,
+        easeRms: sk.identity || here ? 0 : easeKept(coords, spec, target, r.pos, r.pushed).rms, estimatedShare: estimatedShare(coords), estimated: target.estimated,
         hemsDs: hem.max, hemsMm: Math.round(hem.maxM * 1e5) / 100, ms: Math.round(r.stats.ms * 10) / 10,
       });
     }

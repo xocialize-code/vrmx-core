@@ -396,3 +396,12 @@ Raised by the web studio's Avatar Editor (phase 1 plan, step 6: a fit gizmo with
 |---|---|---|---|---|
 | 115 | VRMXA §7.5 `adjust` | The fine-tuning can move and size an item but not turn it. How is a turn written, and in what order with the rest? | Three controls in degrees, `tilt`, `turn`, `lean` (±10°), right-handed about X, Y, Z: R = Ry · Rx · Rz about the fine-tuning's centre, after `size` and before the moves; R turns normals and morph deltas too; joints and colliders don't move (D41) | `fitPositions`, `turnMatrix`, `turnVectors`; `writeFineTuning` writes positions, normals and deltas; the checker and `cleanFitting` take the three controls |
 | 116 | VRMXA §7.5 "applied after the automatic fit" | The bake wrote the hair's fine-tuning before its head follow and the live view after it, so on a reshaped head they disagreed (Size 1.1: 7.5 mm; Up 20 mm: 2.4 mm). Which is right? | After all of the automatic fit, the head follow included | `bakeAvatar` takes `hair.id` and `hair.adjust` and writes them after the head follow; `wornPieces` no longer bakes the hair's fine-tuning into its model. The bake and the live view now agree exactly |
+
+## Garments sewn from patterns (2026-12-23, decided)
+
+Raised by Garment Studio's export: cloth sewn on Spec, Spec-F or any other shape of her, written as an ordinary `.vrmxw`.
+
+| # | Where | The question | Proposed wording | What the library does |
+|---|---|---|---|---|
+| 117 | VRMXW §7, FITTING §5.6 | A garment sewn on Spec-F and carried back to Spec was fitted again from Spec when Spec-F wore it, and came out up to 34 mm from where it was sewn. How does an item say which figure it was made on? | An optional `fit.madeOn`, Spec's body values by name; a body with just those values wears the item as made, on its own weights (W55, W55a) | `madeOnThis` in `fit/worn.js`; the fit report's row has `madeOn: true`; the checker reads the key; `setWear` keeps it with the model |
+| 118 | FITTING §5.6 "the weights of the body skin under their fitted place" | Read point by point, the weights of a skirt went from the left leg's to the right leg's between two neighbours, and the cloth tore with every step. What should happen between the legs? | Where neighbouring points follow opposite legs the weights are blended along the cloth, and cloth that lies on such cloth follows it; not on a garment from an outfit recipe (W55b to W55d) | `fit/cloth.js`: `mendTorn`, `followBeneath`, and `clothWeights` for who makes garments; `fitWorn` and `drawAvatar` take `mend: false` for the weights as they were |

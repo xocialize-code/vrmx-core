@@ -129,10 +129,10 @@ export function writeBodyWeights(json, bin, result) {
 /**
  * Fit and write in one step, for the bake: → { bin, result }. items: [{ id, manifest, fitting, recipe? }];
  * edits: { body, bones, lift }; opts: { spec (context), cache, adjusts, weights (false: keep the items' own),
- * specModel (Spec's glTF: items with a recipe are built again from it, fitWorn), overMesh (fitWorn) }.
+ * specModel (Spec's glTF: items with a recipe are built again from it, fitWorn), overMesh, mend (fitWorn) }.
  */
-export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true, specModel = null, overMesh = true } = {}) {
-  const result = fitWorn(json, bin, items, edits, { spec, cache, weights, specModel, overMesh });
+export function fitMerged(json, bin, items, edits, { spec, cache, adjusts = {}, weights = true, specModel = null, overMesh = true, mend = true } = {}) {
+  const result = fitWorn(json, bin, items, edits, { spec, cache, weights, specModel, overMesh, mend });
   if (!result.accessors.size) return { bin, result };
   return { bin: applyFitResult(json, bin, result, adjusts), result };
 }

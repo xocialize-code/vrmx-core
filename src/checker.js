@@ -445,6 +445,10 @@ async function checkItemInto(input, opts, R, where) {
     }
     if (m.kind === 'pin' && fit.method && fit.method !== 'pin') R.warn('item.fit', at('fit.method'), 'a pinned item is fitted by "pin"');
     if (fit.hideSkin !== undefined && typeof fit.hideSkin !== 'boolean') R.error('item.fit', at('fit.hideSkin'), 'is true or false: false forbids hiding the skin under the item (VRMXW §7, W29)');
+    if (fit.madeOn !== undefined) {
+      if (!isPlainObject(fit.madeOn) || !Object.values(fit.madeOn).every(num)) R.error('item.fit', at('fit.madeOn'), 'is the figure the item was made on: body values, by name, as numbers (VRMXW §7, W55)');
+      else if (fit.method && fit.method !== 'spec-fit') R.warn('item.fit', at('fit.madeOn'), 'has no effect on an item that is not fitted by spec-fit');
+    }
   }
   // rig, attach, states
   const rig = obj(m.rig?.humanBones);

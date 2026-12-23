@@ -83,13 +83,15 @@ export function setWear(item, { type, slot, layer, fit, attach } = {}) {
     if (!t.vendor && t.kind !== m.kind) fail('item.kind', `a ${type} is ${t.kind === 'pin' ? 'pinned to a bone' : 'worn on the body'}, and this item is ${m.kind === 'pin' ? 'pinned' : 'worn'}: make it again from its model to change that`);
     m.type = type;
     m.slot = slot ?? t.slot;
+    const on = m.fit?.madeOn; // the model stays, and so does the figure it was made on
     if (!t.vendor) m.fit = clone(t.fit);
+    if (on && m.fit?.method === 'spec-fit') m.fit.madeOn = on;
     if (type !== 'shoes') delete m.fit.lift;
   } else if (slot !== undefined) m.slot = slot;
   if (layer !== undefined) { if (!Number.isInteger(layer) || layer < 0 || layer > 9) fail('item.layer', 'the layer is a whole number from 0 to 9'); m.layer = layer; }
   if (fit !== undefined) {
     const f = { ...m.fit, ...fit };
-    if (f.method !== 'spec-fit') { delete f.class; delete f.ease; delete f.hemAnchor; }
+    if (f.method !== 'spec-fit') { delete f.class; delete f.ease; delete f.hemAnchor; delete f.madeOn; }
     if (m.slot !== 'shoes') delete f.lift;
     else if (f.lift !== undefined && !(Number.isFinite(f.lift) && f.lift >= 0 && f.lift < 0.3)) fail('item.lift', 'the lift is metres, from 0 to 0.3');
     m.fit = f;
