@@ -6,6 +6,11 @@
 // of the shoulders), and is spread evenly over the cloth. It is checked both ways: from outside in, each place of the
 // outer cloth against the mesh; and each of the mesh's points against the outer cloth between its places. A belt goes
 // round the outside of what it is over, taut (the hull seen from above). Only what is built over a mesh takes it.
+//
+// A robe's skirt and an apron's panel are swept as wide as the skirt under them and a margin more (./build.js), so that
+// the two have room to move apart in a walk. Over a mesh nothing says how wide to sweep, and the clearance alone left a
+// robe 3 mm off a wide dress: made to swing, it let 14 to 22 % of the dress through in a walk. So they keep that margin
+// off a mesh that hangs as a skirt does (`room`).
 import { makeSurface, nearest, rayTriangle } from '../fit/geom.js';
 import { hypot } from '../math.js';
 import { layerGap } from './clear.js';
@@ -14,6 +19,14 @@ import { layerGap } from './clear.js';
 const REACH = 0.14, REACH_LOW = 0.6, ROUNDS = 8, EVEN = 60, KEEP = 0.985, CALM = 12, SLACK = 0.015;
 const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const unit = (v) => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+/** Whether a mesh hangs between the legs, before and behind, part way down the thigh: a skirt, whoever made it, and not trousers. */
+export function hangsAsSkirt(body, g) {
+  const a = body.joints.leftUpperLeg, b = body.joints.leftLowerLeg;
+  if (!a || !b) return false;
+  const p = [0, a[1] + (b[1] - a[1]) * 0.45, a[2]];
+  const met = (z) => g.parts.some((q) => !!rayTriangle(makeSurface(q.position, Int32Array.from(q.index), { cell: 0.03 }), p, [0, 0, z], 0.8));
+  return met(1) && met(-1);
+}
 function wayOut(body) {
   const J = body.joints, arm = Math.abs(J.leftUpperArm[0]), hipY = J.hips[1], chestY = J.leftUpperArm[1], mid = new Map();
   const B = 0.02, lo = new Map(), hi = new Map();
@@ -39,9 +52,10 @@ function wayOut(body) {
 /**
  * body: the outfit body the garment is on; parts: the garment's vertex lists (positions and normals are changed);
  * inner: [{ parts: [{ count, position, normal, index }], cloth }], the meshes under it; thickness: the garment's.
- * opts.belt: a band round the waist. → { moved (places), most (metres) }
+ * opts.belt: a band round the waist. opts.room: (part) → metres it keeps, over the clearance, off a mesh that hangs as a
+ * skirt, from the hips down. → { moved (places), most (metres) }
  */
-export function clearMesh(body, parts, inner, thickness, { belt = false } = {}) {
+export function clearMesh(body, parts, inner, thickness, { belt = false, room = null } = {}) {
   const dirAt = wayOut(body), N = parts.reduce((s, p) => s + p.count, 0), start = [], tris = [];
   let o = 0; for (const p of parts) { start.push(o); for (const i of p.index) tris.push(i + o); o += p.count; }
   const pos = new Float32Array(N * 3); parts.forEach((p, k) => pos.set(p.position, start[k] * 3));
@@ -84,18 +98,21 @@ export function clearMesh(body, parts, inner, thickness, { belt = false } = {}) 
     for (const p of g.parts) { v.set(p.position, nv * 3); n.set(p.normal, nv * 3); for (const i of p.index) I[nt++] = i + nv; nv += p.count; }
     // (a lining, or a mesh wound the other way, faces in: its points are asked from the same side as the cloth's)
     for (let i = 0; i < nv; i++) { const r = dirAt([v[i * 3], v[i * 3 + 1], v[i * 3 + 2]], null); if (n[i * 3] * r[0] + n[i * 3 + 1] * (r[1] + 0.3) + n[i * 3 + 2] * r[2] < 0) for (let c = 0; c < 3; c++) n[i * 3 + c] *= -1; }
-    return { v, n, count: nv, S: makeSurface(v, I, { cell: 0.03 }), gap: layerGap(thickness, g.cloth ?? 0.5) };
+    return { v, n, count: nv, S: makeSurface(v, I, { cell: 0.03 }), gap: layerGap(thickness, g.cloth ?? 0.5), hangs: !!room && hangsAsSkirt(body, g) };
   });
   const need = new Float32Array(N), P0 = Float32Array.from(pos), hit = [0, 0, 0];
   const faceOf = (V, I, t) => { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, u = [0, 1, 2].map((k) => V[b + k] - V[a + k]), w = [0, 1, 2].map((k) => V[c + k] - V[a + k]); return unit([u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]); };
   // places: the mesh's cloth outside a place, the way it goes out: the furthest within REACH
-  const hipY = body.joints.hips[1];
+  const hipY = body.joints.hips[1], rooms = new Float32Array(N);
+  let most0 = 0;
+  if (under.some((u) => u.hangs)) for (const i of all) { rooms[i] = (room(parts[partOf[i]]) || 0) * step(hipY, hipY - 0.1, pos[i * 3 + 1]); most0 = Math.max(most0, rooms[i]); }
+  const gapOf = (u, i) => u.gap + (u.hangs ? rooms[i] : 0);
   for (const u of under) for (const i of all) {
     const far = REACH + (REACH_LOW - REACH) * step(hipY, hipY - 0.1, pos[i * 3 + 1]);
     const d = [D[i * 3], D[i * 3 + 1], D[i * 3 + 2]], p = Q(i); let from = 0;
     // from outside in: the first cloth met that faces out
-    const h = rayTriangle(u.S, [0, 1, 2].map((c) => p[c] + d[c] * far), d.map((x) => -x), far + u.gap);
-    if (h) { const f = faceOf(u.S.verts, u.S.tris, h.tri * 3); if (Math.abs(f[0] * d[0] + f[1] * d[1] + f[2] * d[2]) > 0.25) from = far - h.t + u.gap; }
+    const h = rayTriangle(u.S, [0, 1, 2].map((c) => p[c] + d[c] * far), d.map((x) => -x), far + gapOf(u, i));
+    if (h) { const f = faceOf(u.S.verts, u.S.tris, h.tri * 3); if (Math.abs(f[0] * d[0] + f[1] * d[1] + f[2] * d[2]) > 0.25) from = far - h.t + gapOf(u, i); }
     if (from > need[i]) need[i] = from;
   }
   if (belt) { // taut: the hull, seen from above, of what it goes round
@@ -119,9 +136,10 @@ export function clearMesh(body, parts, inner, thickness, { belt = false } = {}) 
     const O = makeSurface(pos, T, { cell: 0.03 }), short = new Map();
     for (const u of under) for (let i = 0; i < u.count; i++) {
       const p = [u.v[i * 3], u.v[i * 3 + 1], u.v[i * 3 + 2]], d = dirAt(p, [u.n[i * 3], u.n[i * 3 + 1], u.n[i * 3 + 2]]);
-      const h = rayTriangle(O, p, d.map((x) => -x), 0.06), g = h ? null : rayTriangle(O, p, d, u.gap * 0.8); if (!h && !g) continue;
+      const h = rayTriangle(O, p, d.map((x) => -x), 0.06), g = h ? null : rayTriangle(O, p, d, (u.gap + (u.hangs ? most0 : 0)) * 0.8); if (!h && !g) continue;
       const t = (h || g).tri * 3, f = faceOf(pos, T, t); if (Math.abs(f[0] * d[0] + f[1] * d[1] + f[2] * d[2]) < 0.25) continue;
-      const by = h ? h.t + u.gap : u.gap - g.t; for (let c = 0; c < 3; c++) short.set(T[t + c], Math.max(short.get(T[t + c]) || 0, by));
+      const gap = Math.max(gapOf(u, T[t]), gapOf(u, T[t + 1]), gapOf(u, T[t + 2])); if (g && g.t >= gap * 0.8) continue;
+      const by = h ? h.t + gap : gap - g.t; for (let c = 0; c < 3; c++) short.set(T[t + c], Math.max(short.get(T[t + c]) || 0, by));
     }
     if (!short.size) break;
     for (const [v, by] of short) need[v] = Math.max(need[v], Math.min(push[v] + by, Math.max(push[v], cap[v] + SLACK)));

@@ -49,6 +49,9 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const ease = (e0, e1, x) => { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
 const TAU = Math.PI * 2;
+// how far a robe's skirt and an apron's panel are swept outside the skirt under them, metres; and what they keep off one
+// known only as a mesh (./clearmesh.js)
+const ROBE_OFF = 0.024, APRON_OFF = 0.012;
 
 // ---- what a recipe asks the builders for ------------------------------------------------------------------------
 
@@ -2593,12 +2596,12 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   } else if (fam === 'apron') {
     // the front panel, a little outside whatever skirt is under it
     const flare = Math.max(0.5, under);
-    swept = { sw: sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare, pleats: 0, from: 0.12, to: 0.38, margin: 0.012, ruffle: v.ruffle, hang: hangs.frill, swing, name: 'panel', cut: cutOf(L0.waistY - 0.005) }), flare, arc: 0.26 };
+    swept = { sw: sweepSkirt(body, v, L, { topY: L.waistY - 0.005, length: v.length, flare, pleats: 0, from: 0.12, to: 0.38, margin: APRON_OFF, ruffle: v.ruffle, hang: hangs.frill, swing, name: 'panel', cut: cutOf(L0.waistY - 0.005) }), flare, arc: 0.26 };
     parts.push(swept.part = lathePart(body, swept.sw, 'panel'));
   } else if (fam === 'outer' && st === 'robe') {
     // the robe's skirt, open at the front
     const gap = 0.025 + v.open * 0.05;
-    robed = sweepSkirt(body, v, L, { topY: robeTopY(v, L), length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: 0.024, room: DROP_ROOM * clamp01(v.drop ?? 0) ** 2, ruffle: 0, sides: 'front', swing, name: 'robe', cut: cutOf(robeTopY(v, L0)), vee: (v.vee || 0) * VEE_MOST, back: v.backFlare || 0, keep: under });
+    robed = sweepSkirt(body, v, L, { topY: robeTopY(v, L), length: v.length, flare: Math.max(v.flare, under), pleats: 0, from: 0.25 + gap, to: 1.25 - gap, margin: ROBE_OFF, room: DROP_ROOM * clamp01(v.drop ?? 0) ** 2, ruffle: 0, sides: 'front', swing, name: 'robe', cut: cutOf(robeTopY(v, L0)), vee: (v.vee || 0) * VEE_MOST, back: v.backFlare || 0, keep: under });
     parts.push(lathePart(body, robed, 'skirt'));
   } else if (fam === 'headwear') {
     const ears = st === 'catEars' ? 'cat' : st === 'rabbitEars' ? 'rabbit' : null;
@@ -2737,7 +2740,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   if (hungOut) inner = inner.map((g) => (['skirt', 'dress'].includes(g?.family) ? { ...g, parts: g.parts.filter((p) => p.name !== 'skirt') } : g));
   const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown, already: hungOut?.went }) : { moved: 0, most: 0 };
   if (overMesh.length) {
-    const m = clearMesh(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], belted ? all : overMesh, v.thickness, { belt: belted });
+    const m = clearMesh(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], belted ? all : overMesh, v.thickness, { belt: belted, room: robed ? (p) => (p.name === 'skirt' ? ROBE_OFF : 0) : fam === 'apron' ? (p) => (p.name === 'panel' ? APRON_OFF : 0) : null });
     cleared.moved += m.moved; cleared.most = Math.max(cleared.most, m.most);
   }
   if (hungOut) { cleared.moved += hungOut.moved; cleared.most = Math.max(cleared.most, hungOut.most); }

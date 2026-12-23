@@ -5,13 +5,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newRecipe, outfitItems, recipeOfItem, OUTFIT_EXTENSION, OUTFIT_BUILDER_VERSION } from '../src/outfit/index.js';
-import { clearMesh } from '../src/outfit/clearmesh.js';
+import { clearMesh, hangsAsSkirt } from '../src/outfit/clearmesh.js';
 import { parseGlb, readAccessor } from '../src/index.js';
 import { addItem, putOn, drawAvatar, wornPieces, mergeWorn } from '../src/closet/index.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { readItem, writeItem } from '../src/vrmxw.js';
-import { makeSurface, seenFromOutside, wornPlan, fitWorn, wornApart, specContextFor, specModelFor } from '../src/fit/index.js';
+import { makeSurface, seenFromOutside, waysOut, wornPlan, fitWorn, wornApart, specContextFor, specModelFor } from '../src/fit/index.js';
+import { rayTriangle } from '../src/fit/geom.js';
 import { worldMatrix, parents, multiply } from '../src/math.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
@@ -79,6 +80,16 @@ test('two layers seen from outside: covered, showing through in a patch, the wro
   assert.equal(see(tube(0.12, { y0: 0, y1: 0.2 }), tube(0.14, { y0: 0.3, y1: 0.5 })).through, 0);
 });
 
+test('seen from outside in a pose: a hand beside a wide skirt does not turn its way out round (waysOut)', () => {
+  const join = (...ps) => { const pos = [], tris = []; for (const p of ps) { const o = pos.length / 3; pos.push(...p.position); for (const i of p.index) tris.push(i + o); } return makeSurface(Float32Array.from(pos), Int32Array.from(tris), { cell: 0.03 }); };
+  const hand = tube(0.03, { y0: 0.15, y1: 0.35 }); for (let i = 0; i < hand.position.length; i += 3) hand.position[i] += 0.36;
+  const under = surf(tube(0.28)), over = surf(tube(0.3)), rest = surf(tube(0.1)), posed = join(tube(0.1), hand);
+  assert.ok(seenFromOutside(posed, under, over).share > 0.01, 'by the nearest skin alone, the cloth beside the hand is read inside out');
+  const ways = waysOut(rest, under);
+  assert.equal(seenFromOutside(posed, under, over, { ways }).share, 0);
+  assert.ok(seenFromOutside(posed, over, under, { ways: waysOut(rest, over) }).share > 0.95, 'and the wrong way round is still seen');
+});
+
 test('the push over a mesh: out from the body, the same for a mesh wound the other way, nothing where nothing is under it', () => {
   const pos = tube(0.1).position, body = { count: pos.length / 3, pos, joints: { hips: [0, 0.1, 0], leftUpperArm: [0.3, 0.45, 0], leftLowerArm: [0.5, 0.45, 0], leftHand: [0.7, 0.45, 0], rightUpperArm: [-0.3, 0.45, 0], rightLowerArm: [-0.5, 0.45, 0], rightHand: [-0.7, 0.45, 0] } };
   const run = (under) => { const p = tube(0.12); const r = clearMesh(body, [p], [{ parts: [under], cloth: 0.5 }], 0.3); return { p, r }; };
@@ -132,6 +143,25 @@ for (const [over, under] of [['jacket', 'shirt'], ['skirt', 'shirt'], ['belt', '
     }
   });
 }
+
+test('a robe and an apron keep their room off a skirt known only by its mesh, and off nothing else', { skip: noSpec }, async () => {
+  const least = (S, top = 0.75) => { // the room from the dress's skirt out to what is over it, all but the tightest twentieth
+    const V = S.cloth[0].verts, d = [];
+    for (let i = 0; i < V.length; i += 3) { if (V[i + 1] > top) continue; const l = Math.hypot(V[i], V[i + 2]), o = [V[i] / l, 0, V[i + 2] / l], h = rayTriangle(S.cloth[1], [V[i] - o[0] * 0.02, V[i + 1], V[i + 2] - o[2] * 0.02], o, 0.2); if (h) d.push(h.t - 0.02); }
+    d.sort((a, b) => a - b); assert.ok(d.length > 20, `${d.length}`); return d[Math.floor(d.length * 0.05)];
+  };
+  const [dress, robe, apron] = [await one('dress'), await one('robe'), await one('apron')], sheer = await bare(dress);
+  for (const [label, e] of [['spec', null], ['thin', THIN], ['tall', TALL]]) {
+    const over = async (items) => surfaces((await draw((await wearing(items, e)).b)).bytes, items);
+    const known = least(await over([dress, robe])), mesh = least(await over([sheer, robe])), panel = least(await over([sheer, apron]), 0.85); // (it ends higher up)
+    assert.ok(mesh > 0.02 && mesh > known - 0.006, `${label}: the robe ${(mesh * 1000).toFixed(1)} mm off, ${(known * 1000).toFixed(1)} over the dress's recipe`);
+    assert.ok(panel > 0.01, `${label}: the apron ${(panel * 1000).toFixed(1)} mm off`);
+  }
+  // trousers do not hang as a skirt does: a robe over them is not swept wider
+  const body = { joints: { leftUpperLeg: [0.07, 0.4, 0], leftLowerLeg: [0.07, 0.1, 0] } }, leg = (x) => { const p = tube(0.05); for (let i = 0; i < p.position.length; i += 3) p.position[i] += x; return p; };
+  assert.equal(hangsAsSkirt(body, { parts: [tube(0.12)] }), true);
+  assert.equal(hangsAsSkirt(body, { parts: [leg(0.07), leg(-0.07)] }), false);
+});
 
 test('a recipe that does not build its model is not believed: the mesh is built over (W53a)', { skip: noSpec }, async () => {
   const shirt = await readItem(await one('shirt')), k = [...shirt.entries.keys()].find((x) => isRecipe(x) && x.endsWith('.json'));

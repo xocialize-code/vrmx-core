@@ -20,7 +20,7 @@ export {
 export { SPEC_FIT_SLOTS, specFits, shapedSkinning, pinMove, shapeBody, specContext, itemGeometry, fitWorn, recipeRig, wornPlan, wornApart, skinThroughWorn, skinCoverWorn, RELAXED_POSE, posedSkinning, skinPositions } from './worn.js';
 export { NEAR as WEIGHTS_NEAR, FAR as WEIGHTS_FAR, bodyWeights, weightsDiffer } from './weights.js';
 export { vertexNormals, nearest, rayHit, weldGroups } from './geom.js';
-export { seenFromOutside } from './outside.js';
+export { waysOut, seenFromOutside } from './outside.js';
 export { garmentOntoSpec, donorContext } from './donor.js';
 export { VERDICT, FITS, WARNS, FAILS, fitVerdict, estimatedShare } from './verdict.js';
 
