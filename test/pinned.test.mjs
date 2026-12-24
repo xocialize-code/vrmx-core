@@ -10,7 +10,7 @@ import { settles, addItem, putOn, setFitting, drawAvatar, wornPieces, mergeWorn 
 import { shapedSkinning, shapeBody, pinMove, fitWorn, specContextFor } from '../src/fit/index.js';
 import { makeSurface, nearest, rayHit } from '../src/fit/geom.js';
 import { createBundle, setDocument, createItem, writeItem, parseGlb, buildGlb, readAccessor } from '../src/index.js';
-import { newEdits, setEdits } from '../src/edit/index.js';
+import { newEdits, setEdits, readEdits } from '../src/edit/index.js';
 import { worldMatrix, parents, invert } from '../src/math.js';
 
 const figure = (id) => FIGURES.find((f) => f.id === id).body, META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
@@ -82,4 +82,19 @@ test('a saved character wears it so, and a hand adjustment comes after it, in th
   // on her stage: merged without the adjustment, fitted, and the adjustment laid on that
   const live = parseGlb(mergeWorn(h.bytes, await wornPieces(by.b, { adjust: false }))), fit = fitWorn(live.json, live.bin, [{ id: by.id, manifest: { kind: 'pin', slot: 'accessory', attach: { bone: 'upperChest' }, fit: { method: 'pin' } }, fitting: { adjust: { up: 0.02 } }, recipe: null }], { body: figure('spec-m') }, { spec: specContextFor(h.bytes) });
   const shown = carried([...fit.accessors.values()][0].pos, body('spec-m').K); shown.forEach((v, i) => assert.ok(Math.abs(v - at[i]) < 2e-5));
+});
+
+test('on her stage it hangs where the file has it, however long the figure\'s upper body is', { skip: noSpec }, async () => {
+  const THREE = await import('three'), { createLiveEdits } = await import('../src/edit/three/live.js'), h = her();
+  for (const id of ['spec-f', 'spec-m']) for (const written of ['a matrix', 'its parts']) {
+    const b = createBundle({ avatar: h.bytes }), { id: one } = await addItem(b, await item()); await putOn(b, one);
+    const g = parseGlb(mergeWorn(h.bytes, await wornPieces(b, { adjust: false }))), up = parents(g.json.nodes), hung = g.json.nodes.findIndex((n) => n.mesh != null && n.extras?.vrmxaFit?.item === one); let root = hung; while (up.get(root) !== h.parts.hb.upperChest) root = up.get(root);
+    const as = (n) => { const m = new THREE.Matrix4(); if (n.matrix) return m.fromArray(n.matrix); return m.compose(new THREE.Vector3(...(n.translation ?? [0, 0, 0])), new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(n.scale ?? [1, 1, 1]))); };
+    if (written === 'its parts') { const n = g.json.nodes[root], t = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); as(n).decompose(t, q, s); delete n.matrix; Object.assign(n, { translation: t.toArray(), rotation: q.toArray(), scale: s.toArray() }); }
+    const objs = g.json.nodes.map((n) => { const o = new THREE.Object3D(); o.name = n.name || ''; as(n).decompose(o.position, o.quaternion, o.scale); return o; }), scene = new THREE.Group(), bones = g.json.extensions.VRMC_vrm.humanoid.humanBones;
+    objs.forEach((o, i) => (up.has(i) ? objs[up.get(i)] : scene).add(o)); scene.updateMatrixWorld(true);
+    createLiveEdits({ scene, humanoid: { getRawBoneNode: (k) => objs[bones[k]?.node] ?? null } }, g).apply(readEdits(setEdits(newEdits(), Object.entries(figure(id)).map(([k, v]) => [`body.${k}`, v]))).edits); scene.updateMatrixWorld(true);
+    const sk = shapedSkinning(g.json, g.bin, { body: figure(id) }), want = new THREE.Matrix4().fromArray(pinMove(sk, h.parts.hb.upperChest)).multiply(new THREE.Matrix4().fromArray(worldMatrix(g.json.nodes, hung, up)));
+    want.elements.forEach((v, i) => { assert.ok(Math.abs(objs[hung].matrixWorld.elements[i] - v) < 1e-5, `${id}, written as ${written}, on her stage: ${objs[hung].matrixWorld.elements[i]} for ${v}`); assert.ok(Math.abs(sk.world[hung][i] - v) < 1e-5, `${id}, written as ${written}, in the file: ${sk.world[hung][i]} for ${v}`); });
+  }
 });

@@ -71,7 +71,11 @@ export function bodyRig(json) {
   const hb = json.extensions?.VRMC_vrm?.humanoid?.humanBones;
   if (hb) for (const [k, v] of Object.entries(hb)) bones[k] = v.node;
   for (const b of json.extensions?.VRM?.humanoid?.humanBones || []) bones[b.bone] = b.node;
-  const rig = { names: nodes.map((n) => n.name || ''), parent, locals, bones };
+  // what an item pinned to a bone hangs from (VRMX-W §5.4): a node that is no bone and carries a mesh. It follows its bone and is not stretched away from it
+  const joints = new Set((json.skins || []).flatMap((s) => s.joints || [])), named = new Set(Object.values(bones));
+  const carries = (i) => nodes[i].mesh != null || (nodes[i].children || []).some(carries);
+  const pinned = nodes.map((n, i) => !joints.has(i) && !named.has(i) && carries(i));
+  const rig = { names: nodes.map((n) => n.name || ''), parent, locals, bones, pinned };
   rig.rest = composeWorld(rig, null);
   // the node that carries everything: the top ancestor of the hips ("Root" in VRoid's exported files)
   let top = bones.hips ?? -1;
@@ -173,13 +177,13 @@ export function bodyShape(rig, edits) {
     mul3(sh.skin[b('spine')], [ws, 1 + v('waistLength') * A.waistLength, ws]);
   }
   // Upper Body Length: the chest and the upper chest longer or shorter, and whatever hangs on them (shoulders, neck,
-  // bust) carried along; the parts themselves keep their size
+  // bust) carried along; the parts themselves keep their size. A thing pinned there stays with its bone
   const cl = 1 + v('chestLength') * A.chestLength;
   const cs = 1 + v('chestSize') * A.chestSize;
   for (const i of [b('chest'), b('upperChest')]) {
     if (i == null) continue;
     mul3(sh.skin[i], [cs, cl, cs]);
-    if (cl !== 1) rig.parent.forEach((p2, c) => { if (p2 === i) mul3(sh.trans[c], [1, cl, 1]); });
+    if (cl !== 1) rig.parent.forEach((p2, c) => { if (p2 === i && !rig.pinned?.[c]) mul3(sh.trans[c], [1, cl, 1]); });
   }
   // Hip Size: the pelvis round about, the thighs half as much, so that they don't end in a step. The legs stay where they stand
   const hs = v('hipSize');
