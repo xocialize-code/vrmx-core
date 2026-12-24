@@ -703,6 +703,11 @@ const liesOver = (it) => {
 // be built as though that garment were not there, which is worse than as it was made). Hair, shoes, gloves and
 // accessories are under nothing here.
 const SLOT_LAYER = Object.freeze({ inner: 0.25, legwear: 1, socks: 1, bottoms: 1, tops: 1, onepiece: 2, outer: 4 });
+// One in `tops` or `bottoms` whose manifest says `layer` 1 or more is worn over a top: a corset, or a skirt sewn to one
+// (VRMX-W W59). It lies over tops, skirts, trousers and dresses, and under what is worn over those.
+const OVER_TOP_LAYER = 3;
+const goesOver = (m) => (m?.slot === 'tops' || m?.slot === 'bottoms') && Number.isInteger(m.layer) && m.layer > 0;
+const bareLayer = (m) => (goesOver(m) ? OVER_TOP_LAYER : SLOT_LAYER[m?.slot]);
 /** Why an item that lies over other clothes is left as it was made while a garment with no recipe is worn. */
 export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which could lie under it';
 
@@ -737,16 +742,16 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
   const worn = (items || []).filter(known).map((it, i) => [it, Number.isFinite(it.order) ? it.order : i]).sort((a, b) => a[1] - b[1]).map(([it]) => it);
   // the lowest layer a worn garment the plan cannot read could be in: what is in that layer or over it is held
   let unread = Infinity;
-  for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, SLOT_LAYER[it.manifest?.slot] ?? Infinity);
+  for (const it of items || []) if (!reads(it) && it.manifest?.kind !== 'pin') unread = Math.min(unread, bareLayer(it.manifest) ?? Infinity);
   // (a garment whose recipe does not build its model still counts by it among footwear, socks and leg garments, whose
   // order is rule 9's and not W53's: trousers so refused went unseen, and a boot under them was left on its bones)
   const R = worn.map((it) => it.recipe.recipe), nine = (r) => ['footwear', 'socks', 'legs'].includes(r.family);
   const skirted = overMesh && (items || []).some((it) => !reads(it) && (it.manifest?.slot === 'onepiece' || it.manifest?.type === 'skirt'));
   const over = wornOver(R, { skirt: skirted }).map((o, k) => (nine(R[k]) ? o : o.filter((j) => reads(worn[j]))));
   const place = new Map((items || []).map((it, i) => [it.id, Number.isFinite(it.order) ? it.order : i]));
-  const bare = !overMesh ? [] : (items || []).filter((it) => !reads(it) && it.manifest?.kind !== 'pin' && SLOT_LAYER[it.manifest?.slot] !== undefined).map((it) => ({ id: it.id, slot: it.manifest.slot, layer: SLOT_LAYER[it.manifest.slot], at: place.get(it.id), it }));
-  // what a top hangs out over, for it can't be made to go over the top (W57a)
-  const outOver = (r, u) => r.family === 'top' && (u.slot === 'bottoms' || (u.slot === 'onepiece' && isOverTop(r)));
+  const bare = !overMesh ? [] : (items || []).filter((it) => !reads(it) && it.manifest?.kind !== 'pin' && SLOT_LAYER[it.manifest?.slot] !== undefined).map((it) => ({ id: it.id, slot: it.manifest.slot, layer: bareLayer(it.manifest), over: goesOver(it.manifest), at: place.get(it.id), it }));
+  // what a top hangs out over, for it can't be made to go over the top (W57a); not one made to be worn over it (W59)
+  const outOver = (r, u) => r.family === 'top' && ((u.slot === 'bottoms' && (!u.over || isOverTop(r))) || (u.slot === 'onepiece' && isOverTop(r)));
   // the garments without a recipe that row k is built over, or null where it is held as it was made (W53e)
   const meshesOf = (k) => {
     const r = R[k], L = layerOfRecipe(r) ?? 0, top = r.family === 'top', at = place.get(worn[k].id);
@@ -816,7 +821,9 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
  */
 const OVER_LEGS = ['inner', 'legs', 'socks', 'footwear', 'wrap/leg'];
 const LIES_UNDER = Object.freeze({ tops: ['inner', 'legs'], bottoms: OVER_LEGS, onepiece: OVER_LEGS, outer: ['inner', 'legs', 'top', 'skirt', 'dress', 'apron', 'wrap/leg', 'wrap/arm', 'wrap/waist'] });
-const liesUnder = (it, r) => (LIES_UNDER[it.manifest.slot] || []).some((f) => f === r.family || f === `${r.family}/${r.style}`);
+// (one worn over a top lies over everything a jacket does, but a jacket; a top made to go over a top hangs over it)
+const UNDER_OVER_TOP = ['inner', 'legs', 'top', 'skirt', 'dress', 'wrap/leg'];
+const liesUnder = (it, r) => (goesOver(it.manifest) ? (isOverTop(r) ? [] : it.manifest.slot === 'bottoms' ? [...UNDER_OVER_TOP, 'socks', 'footwear'] : UNDER_OVER_TOP) : LIES_UNDER[it.manifest.slot] || []).some((f) => f === r.family || f === `${r.family}/${r.style}`);
 // is this row built over that garment, itself or through others? (then the garment is not cleared of it)
 function reachesDown(row, id, byId, rows, clears, seen = new Set()) {
   if (seen.has(row.id)) return false;

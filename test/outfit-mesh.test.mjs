@@ -292,3 +292,17 @@ test('the live view (fitWorn, `moved`) draws what the bake draws, on a body left
     for (const [acc, e] of live.accessors) assert.deepEqual(e.pos, bake.accessors.get(acc).pos, label);
   }
 });
+
+test('the plan for one worn over a top (W59): a corset, or a skirt sewn to one, by its layer', () => {
+  const item = (id, r, slot, layer) => ({ id, manifest: { slot, kind: 'worn', ...(layer ? { layer } : {}), fit: { method: 'spec-fit' } }, fitting: null, recipe: r && { format: 'vrmx-outfit-recipe', builder: OUTFIT_BUILDER_VERSION, recipe: rec(r), build: {} } });
+  const clears = (items) => Object.fromEntries(wornPlan(items).bare), row = (items, id) => wornPlan(items).byId.get(id);
+  const tee = item('tee', 'tshirt', 'tops'), skirt = item('skirt', 'skirt', 'bottoms'), dress = item('dress', 'dress', 'onepiece'), jacket = item('jacket', 'jacket', 'outer'), cardigan = item('cardigan', ['cardigan', { overTop: 'yes' }], 'tops');
+  const corset = item('corset', null, 'tops', 1), both = item('both', null, 'bottoms', 1), plain = item('plain', null, 'bottoms');
+  for (const list of [[tee, skirt, corset], [corset, tee, skirt], [skirt, corset, tee]]) { assert.deepEqual([...clears(list).corset].sort(), ['skirt', 'tee']); assert.deepEqual([row(list, 'tee').meshes, row(list, 'skirt').meshes], [[], []], 'and neither is built over it'); }
+  assert.deepEqual(clears([dress, corset]), { corset: ['dress'] });
+  for (const list of [[tee, both], [both, tee]]) { assert.deepEqual(clears(list), { both: ['tee'] }); assert.deepEqual([row(list, 'tee').lies, row(list, 'tee').meshes], [false, []], 'the top does not hang out over it'); }
+  assert.deepEqual(row([tee, plain], 'tee').meshes, ['plain'], 'over any other skirt it does, as before');
+  assert.deepEqual([row([tee, both, jacket], 'jacket').meshes, row([tee, corset, jacket], 'jacket').meshes], [['both'], ['corset']], 'a jacket goes over both');
+  assert.deepEqual([row([both, cardigan], 'cardigan').meshes, clears([both, cardigan])], [['both'], {}], 'so does a top made to go over a top');
+  assert.deepEqual([clears([tee, plain, corset]), row([tee, plain, corset], 'tee').meshes], [{ corset: ['tee'] }, ['plain']]);
+});
