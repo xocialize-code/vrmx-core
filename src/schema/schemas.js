@@ -5418,7 +5418,7 @@ export default {
      }
     ],
     "x-section": "VRMX-I §2, I23, §13 Type",
-    "x-rule": "type, when present, is one of §2's (prop, door, container, pickup, switch, seat, spawnPoint; vehicle, ladder, screen later) or an x-<vendor>.<name>; absent, the item is a prop"
+    "x-rule": "type, when present, is one of §2's (prop, door, container, pickup, switch, seat, spawnPoint, vehicle; ladder, screen later) or an x-<vendor>.<name>; absent, the item is a prop"
    },
    "tags": {
     "$ref": "defs.schema.json#/$defs/tags"
@@ -5771,6 +5771,120 @@ export default {
     "x-section": "VRMX-I §8.2",
     "x-rule": "a seat lists at least one point, each naming the node a character sits at"
    },
+   "vehicle": {
+    "type": "object",
+    "required": [
+     "body",
+     "wheels"
+    ],
+    "properties": {
+     "body": {
+      "$ref": "defs.schema.json#/$defs/nonEmptyText"
+     },
+     "wheels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "required": [
+        "node",
+        "radius"
+       ],
+       "properties": {
+        "node": {
+         "$ref": "defs.schema.json#/$defs/nonEmptyText"
+        },
+        "radius": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        },
+        "steer": {
+         "type": "boolean"
+        },
+        "drive": {
+         "type": "boolean"
+        },
+        "brake": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "suspension": {
+      "type": "object",
+      "properties": {
+       "rest": {
+        "type": "number",
+        "minimum": 0
+       },
+       "travel": {
+        "type": "number",
+        "minimum": 0
+       },
+       "stiffness": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "compression": {
+        "type": "number",
+        "minimum": 0
+       },
+       "relaxation": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     },
+     "grip": {
+      "type": "object",
+      "properties": {
+       "friction": {
+        "type": "number",
+        "minimum": 0
+       },
+       "side": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     },
+     "engine": {
+      "type": "object",
+      "properties": {
+       "force": {
+        "type": "number",
+        "minimum": 0
+       },
+       "reverse": {
+        "type": "number",
+        "minimum": 0
+       },
+       "brake": {
+        "type": "number",
+        "minimum": 0
+       },
+       "maxSpeed": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "maxSteer": {
+        "type": "number",
+        "minimum": 0
+       },
+       "steerSpeed": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       }
+      }
+     },
+     "driver": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "x-section": "VRMX-I §8.4",
+    "x-rule": "a vehicle names its chassis (body) and its wheels, each with its node and a radius above 0; its suspension, grip and engine are numbers"
+   },
    "spawn": {
     "type": "object",
     "required": [
@@ -6034,6 +6148,26 @@ export default {
     },
     "x-section": "VRMX-I §2, §8.2",
     "x-rule": "a seat says where a character sits (seat)"
+   },
+   {
+    "if": {
+     "properties": {
+      "type": {
+       "const": "vehicle"
+      }
+     },
+     "required": [
+      "type"
+     ]
+    },
+    "then": {
+     "required": [
+      "vehicle",
+      "seat"
+     ]
+    },
+    "x-section": "VRMX-I §2, §8.4",
+    "x-rule": "a vehicle says what it drives on (vehicle) and where its riders sit (seat)"
    },
    {
     "if": {

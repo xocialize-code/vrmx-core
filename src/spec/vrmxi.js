@@ -23,10 +23,10 @@ const obj = (v) => (isObj(v) ? v : {});
 const join = (...p) => p.filter((x) => x !== '' && x != null).join(' → ');
 
 export const VRMXI_SCHEMA = 'vrmxi.schema.json';
-export const VRMXI_TYPES = ['prop', 'door', 'container', 'pickup', 'switch', 'seat', 'spawnPoint'];
-export const VRMXI_LATER_TYPES = ['vehicle', 'ladder', 'screen'];
+export const VRMXI_TYPES = ['prop', 'door', 'container', 'pickup', 'switch', 'seat', 'spawnPoint', 'vehicle'];
+export const VRMXI_LATER_TYPES = ['ladder', 'screen'];
 const VERB_SLOT = { open: 'use', take: 'take', use: 'use', sit: 'sit', talk: 'talk' };
-const TYPE_NEEDS = { door: 'open', container: 'open', pickup: 'take', switch: 'use', seat: 'sit' };
+const TYPE_NEEDS = { door: 'open', container: 'open', pickup: 'take', switch: 'use', seat: 'sit', vehicle: 'sit' };
 const PHYSICS = ['KHR_physics_rigid_bodies', 'KHR_implicit_shapes', 'KHR_collision_shapes'];
 const ALLOWED_EXTENSIONS = new Set(['KHR_physics_rigid_bodies', 'KHR_implicit_shapes', 'KHR_collision_shapes', 'VRMC_materials_mtoon', 'KHR_materials_unlit', 'KHR_texture_transform', 'KHR_materials_emissive_strength']);
 
@@ -48,7 +48,8 @@ const SECTIONS = {
   'vrmxi.state': ['item core §7; VRMX-I §7, §13 States', 'state names are unique; show, morphs, joints, play, loop and sensors name what the item has'],
   'vrmxi.verb': ['VRMX-I §8, §13 Verbs', 'a verb\'s states, to, reach and at name what the item has; a verb appears at most once in a state'],
   'vrmxi.place': ['VRMX-I §8.2, §8.3, §13 Seat, spawn', 'seat points and the spawn node are nodes of the model'],
-  'vrmxi.type': ['VRMX-I §2, §13 Type', 'an M1 type offers its verb: door and container open, pickup take, switch use, seat sit'],
+  'vrmxi.vehicle': ['VRMX-I §8.4, §13 Vehicle', 'a vehicle\'s body is dynamic; its wheels, seats and reach are under it; a wheel drives; its driver is one of its seat points'],
+  'vrmxi.type': ['VRMX-I §2, §13 Type', 'a type offers its verb: door and container open, pickup take, switch use, seat and vehicle sit'],
   'vrmxi.embedded': ['VRMX-I §3, I21, I25, §13 Nothing embedded', 'no item embeds another: no entry is a .vrmxw or a .vrmxi'],
   'vrmxw.world': ['VRMX-W §5.6, W32, §13 World form', 'world.file is an entry; without world, no world section'],
   'vrmxw.model': ['VRMX-W §5, W33, §13 Model', 'model.glb carries no physics extension: colliders and sensors are the world form\'s'],
@@ -139,7 +140,8 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     for (const j of arr(m.joints)) out.push(j?.body, j?.to);
     for (const v of arr(m.verbs)) out.push(v?.reach, v?.at);
     for (const p of arr(m.seat?.points)) out.push(p?.node, p?.exit);
-    out.push(m.spawn?.node);
+    out.push(m.spawn?.node, m.vehicle?.body);
+    for (const v of arr(m.vehicle?.wheels)) out.push(v?.node);
     return out.filter((x) => typeof x === 'string');
   };
 
@@ -266,10 +268,34 @@ export function createGameItemChecker({ schemas, itemChecker }) {
     // ---- seat, spawn (§8.2, §8.3)
     for (const [i, p] of arr(m.seat?.points).entries()) { node(p?.node, at(`seat.points[${i}]`), 'node'); if (typeof p?.exit === 'string') node(p.exit, at(`seat.points[${i}]`), 'exit'); }
     if (isObj(m.spawn)) node(m.spawn.node, at('spawn'), 'node');
+
+    // ---- vehicle (§8.4)
+    if (isObj(m.vehicle)) {
+      const v = m.vehicle, wheels = arr(v.wheels), points = arr(m.seat?.points), here = at('vehicle');
+      if (m.type !== 'vehicle') F.warn('vrmxi.vehicle', here, `is a section of a vehicle, and the item is a ${m.type ?? 'prop'}: a reader ignores it`);
+      const body = node(v.body, here, 'body');
+      if (body !== null) {
+        const mo = khr(body).motion, under = new Set(subtree(body).slice(1));
+        if (!isObj(mo) || mo.isKinematic === true) F.error('vrmxi.vehicle', here, `body "${v.body}" is not a node with a dynamic body (a motion without isKinematic)`);
+        const rides = (name, where2, what) => { if (byName.has(name) && !under.has(byName.get(name))) F.error('vrmxi.vehicle', where2, `${what} "${name}" is not under the chassis "${v.body}", so it stays behind`); };
+        for (const [i, p] of points.entries()) { rides(p?.node, at(`seat.points[${i}]`), 'node'); rides(p?.exit, at(`seat.points[${i}]`), 'exit'); }
+        for (const [i, b] of arr(m.verbs).entries()) if (b?.verb === 'sit') rides(b.reach, at(`verbs[${i}]`), 'reach');
+        const seen = new Set();
+        for (const [i, w2] of wheels.entries()) {
+          const spot = at(`vehicle.wheels[${i}]`), n = node(w2?.node, spot, 'node');
+          if (n === null) continue;
+          if (seen.has(n)) F.error('vrmxi.vehicle', spot, `node "${w2.node}" is a wheel twice`);
+          seen.add(n); rides(w2.node, spot, 'node');
+          if (subtree(n).some((k) => isObj(khr(k).collider))) F.warn('vrmxi.vehicle', spot, `the wheel "${w2.node}" has a collider, which joins the chassis' body and holds it off its springs: a wheel has none`);
+        }
+      }
+      if (wheels.length && !wheels.some((w2) => w2?.drive === true)) F.error('vrmxi.vehicle', at('vehicle.wheels'), 'no wheel drives');
+      if (points.length && Number.isInteger(v.driver) && v.driver >= points.length) F.error('vrmxi.vehicle', at('vehicle.driver'), `names seat point ${v.driver}, and there are ${points.length}`);
+    }
     return { meshNames, morphNames };
   }
 
-  // §2: an M1 type offers its verb.
+  // §2: a type offers its verb.
   function checkTypeNeeds(F, type, m, at) {
     const need = TYPE_NEEDS[type];
     if (need && !arr(m.verbs).some((v) => v?.verb === need)) F.error('vrmxi.type', at('verbs'), `a ${type} offers "${need}"`);
