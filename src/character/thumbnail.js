@@ -201,20 +201,23 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
 /**
  * Draws a worn item by itself: PNG bytes, size × size, or null when there is nothing to draw. glb: its model.glb.
  * opts: { size = 256, yaw = 18: how far round it is seen from, degrees (0: its front, 90: its left side), pitch = 0: from how
- * far above, fill = 0.92: how much of the picture it takes, flat: [r, g, b] (0 to 1): a flat shape in one colour, as an
- * icon has it, with no shading and no pattern }.
+ * far above, roll = 0: the picture turned, degrees anticlockwise, fill = 0.92: how much of the picture it takes, half:
+ * only what is on her left, for a pair that lies far apart (gloves), flat: [r, g, b] (0 to 1): a flat shape in one colour,
+ * as an icon has it, with no shading and no pattern }.
  */
-export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, fill = 0.92, flat = null } = {}) {
+export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, roll = 0, fill = 0.92, half = false, flat = null } = {}) {
   const { json, bin } = parseGlb(glb);
   const nodes = meshNodes(json);
   const a = (yaw * Math.PI) / 180, b = (pitch * Math.PI) / 180, fov = 12;
   // where it is seen from, and the picture's axes
   const back = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
-  const forward = [-back[0], -back[1], -back[2]], right = norm(cross(forward, [0, 1, 0])), up = cross(right, forward);
+  const forward = [-back[0], -back[1], -back[2]], level = norm(cross(forward, [0, 1, 0])), tall = cross(level, forward);
+  const c = Math.cos((roll * Math.PI) / 180), s = Math.sin((roll * Math.PI) / 180);
+  const right = [0, 1, 2].map((e) => level[e] * c - tall[e] * s), up = [0, 1, 2].map((e) => tall[e] * c + level[e] * s);
   const axes = [right, up, back], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], seen = [];
   for (const ni of nodes.list) for (const prim of json.meshes[json.nodes[ni].mesh]?.primitives || []) {
     const pos = (prim.mode ?? 4) === 4 && worldPrimitive(json, bin, json.nodes[ni], ni, prim, nodes.W)?.pos;
-    for (let i = 0; pos && i < pos.length; i += 3) axes.forEach((x, k) => { const v = pos[i] * x[0] + pos[i + 1] * x[1] + pos[i + 2] * x[2]; seen.push(v); if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; });
+    for (let i = 0; pos && i < pos.length; i += 3) if (!half || pos[i] > 0) axes.forEach((x, k) => { const v = pos[i] * x[0] + pos[i + 1] * x[1] + pos[i + 2] * x[2]; seen.push(v); if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; });
   }
   if (!(hi[0] >= lo[0])) return null;
   const mid = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2), tanHalf = Math.tan((fov * Math.PI) / 360);
@@ -229,13 +232,13 @@ export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, fill = 0.92, fl
   }
   const target = [0, 1, 2].map((e) => right[e] * mid[0] + up[e] * mid[1] + back[e] * mid[2]);
   const position = [0, 1, 2].map((e) => target[e] + back[e] * distance);
-  return draw(json, bin, nodes, { position, forward, right, up, tanHalf, distance }, { size, flat, encoded: true });
+  return draw(json, bin, nodes, { position, forward, right, up, tanHalf, distance }, { size, flat, half, encoded: true });
 }
 
 const encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 
-/** The drawing itself. nodes: meshNodes'; flat: one colour for all; encoded: a material's factors (linear) as a screen shows them. */
-function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false }) {
+/** The drawing itself. nodes: meshNodes'; flat: one colour for all; encoded: a material's factors (linear) as a screen shows them; half: only her left side. */
+function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false, half = false }) {
   const SS = 2, S = size * SS;
   const color = new Float32Array(S * S * 4);   // premultiplied
   const depth = new Float32Array(S * S).fill(Infinity);
@@ -277,6 +280,7 @@ function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false 
     for (let t = 0; t + 2 < g.idx.length; t += 3) {
       const i0 = g.idx[t], i1 = g.idx[t + 1], i2 = g.idx[t + 2];
       if (sz[i0] < near || sz[i1] < near || sz[i2] < near) continue;
+      if (half && !(g.pos[i0 * 3] > 0 && g.pos[i1 * 3] > 0 && g.pos[i2 * 3] > 0)) continue;
       const x0 = sx[i0], y0 = sy[i0], x1 = sx[i1], y1 = sy[i1], x2 = sx[i2], y2 = sy[i2];
       const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
       if (!area) continue;
