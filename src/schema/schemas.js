@@ -5730,6 +5730,18 @@ export default {
          "$ref": "defs.schema.json#/$defs/nonEmptyText"
         }
        ]
+      },
+      "carry": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "defs.schema.json#/$defs/nonEmptyText"
+        }
+       ],
+       "x-section": "VRMX-I §8, §9",
+       "x-rule": "carry names an animation slot or a clip"
       }
      },
      "x-section": "VRMX-I §8",

@@ -258,6 +258,7 @@ export function createGameItemChecker({ schemas, itemChecker }) {
       if (typeof v.to === 'string' && !states.has(v.to)) F.error('vrmxi.verb', here, `moves the item to "${v.to}", which is not a state of the item`);
       if (typeof v.reach === 'string' && hasModel && !sensorNames.has(v.reach)) F.error('vrmxi.verb', here, `reach names "${v.reach}", which is not a sensor (a trigger node)`);
       if (typeof v.at === 'string') node(v.at, here, 'at');
+      if (typeof v.carry === 'string' && v.verb !== 'take') F.warn('vrmxi.verb', here, `carry is for take, and this verb is ${v.verb}: a reader ignores it`);
       for (const s of (v.states ? arr(v.states) : [...states.keys(), '*'])) {
         const key = `${v.verb}|${s}`;
         if (offered.has(key)) F.error('vrmxi.verb', here, `"${v.verb}" is offered twice in ${s === '*' ? 'the item' : `the state "${s}"`}`);
