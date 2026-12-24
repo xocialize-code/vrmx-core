@@ -54,20 +54,20 @@ const SECTIONS = {
   'vrmxw.world': ['VRMX-W §5.6, W32, §13 World form', 'world.file is an entry; without world, no world section'],
   'vrmxw.model': ['VRMX-W §5, W33, §13 Model', 'model.glb carries no physics extension: colliders and sensors are the world form\'s'],
 };
-const sectionOf = (code) => {
+export const sectionOf = (code) => {
   if (SECTIONS[code]) return SECTIONS[code];
   const k = Object.keys(SECTIONS).filter((p) => p.endsWith('.') && code.startsWith(p)).sort((a, b) => b.length - a.length)[0];
   return SECTIONS[k] || ['', ''];
 };
 
-class Findings {
-  constructor() { this.list = []; }
-  add(severity, code, where, message) { const [section, rule] = sectionOf(code); this.list.push({ severity, code, where, rule, section, message }); }
+export class Findings {
+  constructor(sections = sectionOf) { this.list = []; this.sectionOf = sections; }
+  add(severity, code, where, message) { const [section, rule] = this.sectionOf(code); this.list.push({ severity, code, where, rule, section, message }); }
   error(code, where, message) { this.add('error', code, where, message); }
   warn(code, where, message) { this.add('warning', code, where, message); }
 }
 
-function parseGlb(u8) {
+export function parseGlb(u8) {
   if (u8.length < 20) return null;
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   if (dv.getUint32(0, true) !== 0x46546c67) return null;
@@ -83,41 +83,45 @@ function parseGlb(u8) {
 }
 
 /**
+ * Open a container by the shared rules (VRMX-A §3.2, §3.5): `name` is its manifest, the first entry. What is wrong goes into F.
+ * @returns {{ manifest: any, entries: Map<string, { data: Uint8Array, method: number }> } | null}
+ */
+export function openContainer(u8, F, where, name) {
+  const dir = readDirectory(u8);
+  for (const p of dir.problems) F.error(p.code, join(where, p.where), p.message);
+  if (!dir.entries.length) return null;
+  if (dir.entries[0].name !== name) F.error('container.manifest-first', join(where, dir.entries[0].name), `the first entry must be ${name}`);
+  const me = dir.entries.find((e) => e.name === name);
+  if (!me) { F.error('manifest.missing', join(where, name), `there is no ${name}`); return null; }
+  const mr = readEntry(u8, me);
+  if (mr.problem) { F.error(mr.problem.code, join(where, name), mr.problem.message); return null; }
+  let manifest;
+  try { manifest = JSON.parse(new TextDecoder().decode(mr.data)); } catch (e) { F.error('manifest.json', join(where, name), `is not JSON (${e.message})`); return null; }
+  if (!isObj(manifest)) { F.error('manifest.json', join(where, name), 'is not a JSON object'); return null; }
+  const declared = new Map(arr(manifest.files).filter((f) => isObj(f) && typeof f.path === 'string').map((f) => [f.path, f]));
+  const entries = new Map();
+  const unsafe = new Set(dir.problems.filter((p) => ['zip.ratio', 'zip.entry-too-large', 'zip.entry-name', 'zip.link'].includes(p.code)).map((p) => p.where));
+  for (const e of dir.entries) {
+    if (e.name === name || unsafe.has(e.name)) continue;
+    const rec = declared.get(e.name);
+    if (!rec) { F.error('container.inventory', join(where, e.name), 'is an entry the manifest\'s files does not list (VRMX-A §3.5)'); continue; }
+    if (Number.isInteger(rec.size) && e.size > rec.size) { F.error('container.size', join(where, e.name), `unpacks to ${e.size} bytes but the manifest declares ${rec.size}; not unpacked`); continue; }
+    const r = readEntry(u8, e);
+    if (r.problem) { F.error(r.problem.code, join(where, e.name), r.problem.message); continue; }
+    if (typeof rec.sha256 === 'string' && sha256(r.data) !== rec.sha256) F.error('container.hash', join(where, e.name), 'does not match the SHA-256 the manifest declares');
+    entries.set(e.name, { data: r.data, method: e.method });
+  }
+  const present = new Set(dir.entries.map((e) => e.name));
+  for (const path of declared.keys()) if (!present.has(path)) F.error('container.inventory', join(where, path), 'is listed in the manifest\'s files but is not in the archive');
+  return { manifest, entries };
+}
+
+/**
  * opts: { schemas ({ file: schema }), itemChecker (check.js's createChecker result, for a .vrmxw's own checks) }
  * → { checkGameItem(u8, { where }) → findings, checkWearable(u8, { where }) → findings }
  */
 export function createGameItemChecker({ schemas, itemChecker }) {
   const S = createSchemaChecker(schemas);
-
-  function open(u8, F, where, name) {
-    const dir = readDirectory(u8);
-    for (const p of dir.problems) F.error(p.code, join(where, p.where), p.message);
-    if (!dir.entries.length) return null;
-    if (dir.entries[0].name !== name) F.error('container.manifest-first', join(where, dir.entries[0].name), `the first entry must be ${name}`);
-    const me = dir.entries.find((e) => e.name === name);
-    if (!me) { F.error('manifest.missing', join(where, name), `there is no ${name}`); return null; }
-    const mr = readEntry(u8, me);
-    if (mr.problem) { F.error(mr.problem.code, join(where, name), mr.problem.message); return null; }
-    let manifest;
-    try { manifest = JSON.parse(new TextDecoder().decode(mr.data)); } catch (e) { F.error('manifest.json', join(where, name), `is not JSON (${e.message})`); return null; }
-    if (!isObj(manifest)) { F.error('manifest.json', join(where, name), 'is not a JSON object'); return null; }
-    const declared = new Map(arr(manifest.files).filter((f) => isObj(f) && typeof f.path === 'string').map((f) => [f.path, f]));
-    const entries = new Map();
-    const unsafe = new Set(dir.problems.filter((p) => ['zip.ratio', 'zip.entry-too-large', 'zip.entry-name', 'zip.link'].includes(p.code)).map((p) => p.where));
-    for (const e of dir.entries) {
-      if (e.name === name || unsafe.has(e.name)) continue;
-      const rec = declared.get(e.name);
-      if (!rec) { F.error('container.inventory', join(where, e.name), 'is an entry the manifest\'s files does not list (VRMX-A §3.5)'); continue; }
-      if (Number.isInteger(rec.size) && e.size > rec.size) { F.error('container.size', join(where, e.name), `unpacks to ${e.size} bytes but the manifest declares ${rec.size}; not unpacked`); continue; }
-      const r = readEntry(u8, e);
-      if (r.problem) { F.error(r.problem.code, join(where, e.name), r.problem.message); continue; }
-      if (typeof rec.sha256 === 'string' && sha256(r.data) !== rec.sha256) F.error('container.hash', join(where, e.name), 'does not match the SHA-256 the manifest declares');
-      entries.set(e.name, { data: r.data, method: e.method });
-    }
-    const present = new Set(dir.entries.map((e) => e.name));
-    for (const path of declared.keys()) if (!present.has(path)) F.error('container.inventory', join(where, path), 'is listed in the manifest\'s files but is not in the archive');
-    return { manifest, entries };
-  }
 
   // A world model (a .vrmxi's model.glb, a .vrmxw's world.glb): glTF 2.0, no VRMC_vrm, VRMX-I §5's extensions only,
   // self-contained. → its glTF JSON, or null.
@@ -304,7 +308,7 @@ export function createGameItemChecker({ schemas, itemChecker }) {
 
   function checkGameItem(u8, { where = '' } = {}) {
     const F = new Findings();
-    const c = open(u8, F, where, 'vrmxi.json');
+    const c = openContainer(u8, F, where, 'vrmxi.json');
     if (!c) return F.list;
     const m = c.manifest;
     const at = (k) => join(where, 'vrmxi.json', k);
@@ -327,7 +331,7 @@ export function createGameItemChecker({ schemas, itemChecker }) {
   function checkWearable(u8, { where = '' } = {}) {
     const own = itemChecker.checkItem(u8, { where });
     const F = new Findings();
-    const c = open(u8, new Findings(), where, 'vrmxw.json'); // container findings are check.js's
+    const c = openContainer(u8, new Findings(), where, 'vrmxw.json'); // container findings are check.js's
     if (!c) return own;
     const m = c.manifest;
     const at = (k) => join(where, 'vrmxw.json', k);
