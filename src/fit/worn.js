@@ -728,7 +728,8 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  * opts.overMesh (default true; VRMX-W W53): an outer garment, an accessory, a skirt or a top made to go over a top is
  * built over the mesh of such a garment instead (`meshes`: their ids); false: held too.
  * A top over a skirt or trousers that keep no recipe is built out over them, in whatever order they were put on, and one
- * made to go over a top over a dress that keeps none (W57a): such cloth can't be made to go over the top. A tail stays held. opts.refused: the ids of the items
+ * made to go over a top over a dress that keeps none (W57a): such cloth can't be made to go over the top; and what lies
+ * under that cloth, on the legs, is then not over the top either, whatever their order (W57b). A tail stays held. opts.refused: the ids of the items
  * whose recipe does not build their model, which count as keeping none (W53a).
  * `bare`: the garments without a recipe that lie over ones with a recipe, and which: those are cleared of them where they
  * are drawn (W57; clearedOver).
@@ -752,6 +753,10 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
   const bare = !overMesh ? [] : (items || []).filter((it) => !reads(it) && it.manifest?.kind !== 'pin' && SLOT_LAYER[it.manifest?.slot] !== undefined).map((it) => ({ id: it.id, slot: it.manifest.slot, layer: bareLayer(it.manifest), over: goesOver(it.manifest), at: place.get(it.id), it }));
   // what a top hangs out over, for it can't be made to go over the top (W57a); not one made to be worn over it (W59)
   const outOver = (r, u) => r.family === 'top' && ((u.slot === 'bottoms' && (!u.over || isOverTop(r))) || (u.slot === 'onepiece' && isOverTop(r)));
+  // what such cloth lies over does not lie over the top that hangs out over it (W57b): by layer and list socks and tights
+  // named after a T-shirt are over it, so boots over them were too, the trousers were not cleared of the boots, and
+  // half of a boot stood outside them
+  R.forEach((r, k) => { if (r.family !== 'top') for (const u of bare) if (liesUnder(u.it, r)) over[k] = over[k].filter((j) => !outOver(R[j], u)); });
   // the garments without a recipe that row k is built over, or null where it is held as it was made (W53e)
   const meshesOf = (k) => {
     const r = R[k], L = layerOfRecipe(r) ?? 0, top = r.family === 'top', at = place.get(worn[k].id);

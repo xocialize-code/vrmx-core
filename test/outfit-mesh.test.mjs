@@ -143,6 +143,14 @@ test('the plan the other way round (W57): which garments without a recipe are cl
   assert.deepEqual([clears([skirt, top]), wornPlan([skirt, top]).byId.get('skirt').meshes], [{}, ['top']], 'and a skirt is built over it (W53c)');
   assert.deepEqual(clears([boots, trousers]), { trousers: ['boots'] });
   assert.deepEqual([clears([tee, boots, trousers]), wornPlan([tee, boots, trousers]).byId.get('tee').meshes], [{ trousers: ['boots'] }, ['trousers']], 'the top over the trousers over the boots');
+  // socks are over a T-shirt by layer and list, and the T-shirt hangs out over the trousers: the boots over the socks are under them all the same (W57b)
+  const socks = item('socks', 'socks', 'legwear'), hose = item('hose', 'leggings', 'legwear'), kilt = item('kilt', null, 'bottoms', 'skirt');
+  for (const list of [[tee, socks, boots], [socks, tee, boots], [boots, socks, tee], [tee, hose, socks, boots]]) for (const under of [trousers, kilt]) for (const all of [[...list, under], [under, ...list]]) {
+    const p = wornPlan(all), says = all.map((x) => x.id).join(' ');
+    assert.deepEqual([[...p.bare.keys()], [...p.bare.get(under.id)].sort(), p.byId.get('tee').meshes], [[under.id], list.filter((x) => x !== tee).map((x) => x.id).sort(), [under.id]], says);
+    assert.ok(p.byId.get('boots').over.every((k) => p.rows[k].id !== 'tee'), says);
+  }
+  assert.ok(wornPlan([tee, socks, boots]).byId.get('boots').over.length === 2, 'with nothing sewn the order is what it was');
   assert.deepEqual(clears([boots, gown]), { gown: ['boots'] });
   assert.deepEqual(clears([tee, pants, coat], { overMesh: false }), {}, 'not when asked not to');
   assert.deepEqual(clears([tee, { ...coat, fitting: { auto: false } }]), {}, 'nor with its automatic fit off');
