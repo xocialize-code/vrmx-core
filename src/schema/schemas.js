@@ -466,6 +466,29 @@ export default {
      "converted": {
       "type": "boolean",
       "x-severity": "warning"
+     },
+     "wardrobe": {
+      "type": "string",
+      "minLength": 1,
+      "x-severity": "warning",
+      "x-rule": "origin.wardrobe is an app's own name for the ready-made garment"
+     },
+     "library": {
+      "type": "object",
+      "required": [
+       "project"
+      ],
+      "properties": {
+       "project": {
+        "type": "string",
+        "minLength": 1
+       },
+       "made": {
+        "type": "string"
+       }
+      },
+      "x-severity": "warning",
+      "x-rule": "origin.library is the saved project's id and a print of what was made from it"
      }
     },
     "x-section": "VRMXW §11",
