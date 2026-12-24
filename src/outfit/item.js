@@ -166,7 +166,7 @@ function appender(json, bin) {
 // rotation constraint to it (VRMC_node_constraint); a skin that is the body's with these joints after it, which is
 // what a part's joints past the body's index; and their springs, with the colliders they need on the body's bones
 // (VRMX-W §5.5). → the skin's index
-function addRig(json, srcBin, body, rig, name, acc) {
+export function writeRig(json, srcBin, body, rig, name, acc) {
   const par = parents(json.nodes), hb = json.extensions.VRMC_vrm.humanoid.humanBones;
   const nodeOf = (bone) => { const n = hb[bone]?.node; if (n == null) throw new Error(`Spec has no ${bone} bone for the garment's own bones`); return n; };
   const first = json.nodes.length;
@@ -342,7 +342,7 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
     (json.nodes[head].children ||= []).push(json.nodes.length - 1);
   } else {
     // (with bones of its own, the body's skin and those bones after it)
-    const skin = built.rig ? addRig(json, srcBin, body, built.rig, safe, acc) : body.skinIndex;
+    const skin = built.rig ? writeRig(json, srcBin, body, built.rig, safe, acc) : body.skinIndex;
     json.nodes.push({ name: safe, mesh, skin, ...(body.meshWorld ? { matrix: body.meshWorld.slice() } : {}) });
     json.scenes[json.scene ?? 0].nodes.push(json.nodes.length - 1);
   }
