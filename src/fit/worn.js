@@ -28,7 +28,8 @@ import { bodyWeights } from './weights.js';
 import { mendTorn, followBeneath } from './cloth.js';
 import { vertexNormals } from './geom.js';
 
-import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/fit.js';
+import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds, settles } from '../closet/fit.js';
+import { settlePinned } from './pinned.js';
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
 import { outfitLandmarks } from '../outfit/levels.js';
@@ -411,7 +412,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
   if (moved && sk.identity) asked = asked.filter((it) => apart(it) || laid(it) || olderSock(it));
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
-  if (!asked.length) { out.ms = now() - t0; return out; }
+  if (!asked.length) { settleAll(items, json, bin, spec, sk, out, cache); out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
   let target = null;
   const measure = () => {
@@ -564,9 +565,62 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
       });
     }
   }
+  settleAll(items, json, bin, spec, sk, out, cache);
   out.ms = now() - t0;
   return out;
 }
+
+// what is pinned to the trunk and keeps no source, on this body and over the clothes worn, as they are drawn (VRMX-W W58;
+// ./pinned.js): into out.accessors, in Spec's space, where the thing's bone takes it on from. out.after: whose hand
+// adjustments are still to come (closet/avatar.js wornPieces leaves them out of these items' own models)
+function settleAll(items, json, bin, spec, sk, out, cache) {
+  out.after = items.filter((it) => settles(it.manifest, it.fitting)).map((it) => it.id);
+  const pins = items.filter((it) => out.after.includes(it.id) && !it.recipe && !swings(json, it.id)), clothes = pins.length ? items.filter((it) => it.manifest?.kind !== 'pin' && WORN_UNDER.has(it.manifest?.slot)) : [];
+  if (!pins.length || (!sk.shaped && !clothes.length)) return;
+  const base = spec.body.skin ? spec.body : readSkin(json, bin), here = sk.identity ? base : shapeBody(base, sk), tris = Int32Array.from(base.tris.flat());
+  const was = makeSurface(base.verts, tris), on = here === base ? was : makeSurface(here.verts, tris), n = base.verts.length / 3, trunk = new Float32Array(n), boneAt = new Map(Object.entries(humanBones(json)).map(([b, node]) => [node, b]));
+  for (let i = 0; i < n * 4; i++) { const b = boneAt.get(base.skin.node[i]); if (b && zoneOfBone(b) === 'torso') trunk[i >> 2] += base.skin.weight[i]; }
+  const over = clothes.flatMap((it) => { const g = itemGeometry(json, bin, it.id); return g ? [makeSurface(out.items.find((x) => x.id === it.id)?.fitted?.pos || (sk.identity ? g.pos : skinPositions(sk.Kof, g.pos, g.nodes, g.weights)), g.tris, { cell: 0.02 })] : []; });
+  const place = [here.verts, ...over.map((s) => s.verts)].map(hashFloats).join();
+  for (const it of pins) {
+    const g = pinnedParts(json, bin, it.id, boneAt), rec = out.items.find((x) => x.id === it.id); if (!g || zoneOfBone(boneAt.get(g.bone)) !== 'torso') continue;
+    const key = `settled:${it.id}`, sum = `${hashFloats(g.pos)},${g.bone},${place}`, K = pinMove(sk, g.bone), had = cache.get(key), r = had?.sum === sum ? had.r : settlePinned(g.pos, K, was, on, trunk, over);
+    cache.set(key, { sum, r }); if (!r) continue;
+    for (const p of g.parts) out.accessors.set(p.acc, { item: it.id, pos: carry(invert4(mul(K, p.world)), r.pos.subarray(p.offset * 3, (p.offset + p.n) * 3)), normalAcc: p.normalAcc, normals: null, targets: new Map() });
+    if (rec) rec.settled = { moved: r.moved, most: r.most };
+  }
+}
+function carry(M, pos) {
+  const out = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length; i += 3) for (let c = 0; c < 3; c++) out[i + c] = M[c] * pos[i] + M[4 + c] * pos[i + 1] + M[8 + c] * pos[i + 2] + M[12 + c];
+  return out;
+}
+/**
+ * The meshes of a pinned item in a merged model, however they are placed under its bone, together where they lie on Spec.
+ * → { parts: [{ acc, normalAcc, world (its node's, 4×4), offset, n }], pos, n, bone (the node it hangs from) }, or null: none,
+ *   under more than one bone, or one mesh in two places
+ */
+function pinnedParts(json, bin, id, boneAt) {
+  const up = parents(json.nodes || []), parts = [], seen = new Set(); let bone = null, n = 0, ok = true;
+  (json.nodes || []).forEach((node, ni) => {
+    if (node.mesh == null || node.skin != null || node.extras?.vrmxaFit?.item !== id) return;
+    let b = ni; while (b != null && !boneAt.has(b)) b = up.get(b);
+    if (b == null || (bone != null && b !== bone)) { ok = false; return; }
+    bone = b; const world = worldMatrix(json.nodes, ni, up), here = new Set();
+    for (const { attributes: a = {} } of json.meshes[node.mesh].primitives || []) {
+      if (a.POSITION == null || here.has(a.POSITION)) continue;
+      if (seen.has(a.POSITION)) { ok = false; return; }
+      here.add(a.POSITION); seen.add(a.POSITION); const pos = carry(world, readAccessor(json, bin, a.POSITION));
+      parts.push({ acc: a.POSITION, normalAcc: a.NORMAL ?? null, world, offset: n, n: pos.length / 3, pos }); n += pos.length / 3;
+    }
+  });
+  if (!ok || !n) return null;
+  const pos = new Float32Array(n * 3); for (const p of parts) pos.set(p.pos, p.offset * 3);
+  return { parts, pos, n, bone };
+}
+const WORN_UNDER = new Set(['inner', 'tops', 'bottoms', 'onepiece', 'outer', 'accessory']);
+// does part of it hang by bones of its own? It stays where its bone takes it, whole
+const swings = (json, id) => (json.nodes || []).some((n) => n.mesh != null && n.skin != null && n.extras?.vrmxaFit?.item === id);
 
 const methodFor = (it) => closetMethod(it.manifest, it.fitting);
 

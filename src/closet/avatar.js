@@ -11,7 +11,7 @@ import { bakeAvatar } from '../edit/bake.js';
 import { layerTextures } from '../layers/documents.js';
 import { mergeItemModel } from '../edit/merge.js';
 import { closetOf, itemOf } from './ops.js';
-import { prepareItemModel, methodFor, rebuilds } from './fit.js';
+import { prepareItemModel, methodFor, rebuilds, settles } from './fit.js';
 import { fitMerged, specContextFor, specModelFor, recipeRig } from '../fit/index.js';
 import { recipeOfItem } from '../outfit/item.js';
 import { effectiveMeta } from '../character/details.js';
@@ -78,7 +78,8 @@ export async function wornPieces(bundle, { closet = closetOf(bundle), adjust = t
   for (const { id, e, item, k } of worn) {
     const state = closet.worn.states?.[id] ?? null;
     // a Spec-fitted item's hand adjustments come after the automatic fit (VRMXA §7.5): fit/index.js applies them
-    const specFit = methodFor(item.manifest, e?.fitting) === 'spec-fit';
+    // (and those of a thing pinned to the trunk, after it is laid against her: fit.js settles)
+    const specFit = methodFor(item.manifest, e?.fitting) === 'spec-fit' || settles(item.manifest, e?.fitting);
     // (read here only where it is used here: with no Spec given this is the work it was before, and the draw
     // reads the recipe itself)
     const recipe = specModel ? await recipeOfItem(item) : undefined;
@@ -173,7 +174,8 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
 // recipe over other clothes than it was made over, the worn items it was built over (`over`), or why it is as it was
 // made (`asMade`); for an apron or robe made to swing otherwise than the dress or skirt now under it, how far each
 // does (`swings`: { made, under }); why a recipe was not used (`recipeRefused`); for a garment that keeps no
-// recipe, the worn items it lies over that keep theirs (`clearedOver`) and what was pushed clear of them (`cleared`: { moved, most })
+// recipe, the worn items it lies over that keep theirs (`clearedOver`) and what was pushed clear of them (`cleared`: { moved, most });
+// for a thing pinned to the trunk, how many of its points lie elsewhere than its bone takes them, and how far (`settled`)
 export function fitSummary(result) {
   return {
     identity: result.identity,
@@ -184,7 +186,7 @@ export function fitSummary(result) {
       id: it.id, method: it.method, ...(it.rule ? { rule: it.rule } : {}), ...(it.refused ? { refused: it.refused } : {}),
       ...(it.stats ? { ms: Math.round(it.stats.ms * 10) / 10, vertices: it.stats.vertices, pushed: it.stats.pushed, warnings: it.stats.warnings || [] } : {}),
       ...(it.recipe?.over ? { over: it.recipe.over } : {}), ...(it.recipe?.asMade || it.asMade ? { asMade: it.recipe?.asMade || it.asMade } : {}), ...(it.recipe?.swings ? { swings: it.recipe.swings } : {}), ...(it.recipeRefused ? { recipeRefused: it.recipeRefused } : {}),
-      ...(it.clearedOver ? { clearedOver: it.clearedOver } : {}), ...(it.cleared ? { cleared: it.cleared } : {}),
+      ...(it.clearedOver ? { clearedOver: it.clearedOver } : {}), ...(it.cleared ? { cleared: it.cleared } : {}), ...(it.settled ? { settled: it.settled } : {}),
     })),
   };
 }

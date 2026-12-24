@@ -219,6 +219,17 @@ export function methodFor(manifest, fitting = null) {
   return SPEC_FIT_SLOTS.includes(manifest?.slot) && fitting?.auto !== false ? 'spec-fit' : 'bones';
 }
 
+// the bones of the trunk a thing may be pinned to and lie against her (not a shoulder's: that one moves with the arm)
+const TRUNK = ['hips', 'spine', 'chest', 'upperChest', 'neck'];
+/**
+ * Is this pinned to the trunk and without a source, a backpack or a belt? Then it is laid against the character's own body
+ * and over what is worn (VRMX-W §7, W58; fit/pinned.js), and the hand adjustments come after that (VRMXA §7.5), as they do
+ * after Spec-fit. Not when the character switched the automatic fit off (`auto`).
+ */
+export function settles(manifest, fitting = null) {
+  return manifest?.kind === 'pin' && TRUNK.includes(manifest.attach?.bone) && !manifest.extensions?.['x-xocialize.outfit-recipe'] && fitting?.auto !== false;
+}
+
 /**
  * The slots whose items are built again from their source on a changed body though they are fitted by their bones
  * (FITTING.md §5.8): what is worn over other clothes (an apron, a tie, a bow, a belt). The cloth under it is fitted

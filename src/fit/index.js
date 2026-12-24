@@ -56,7 +56,7 @@ export function applyFitResult(json, bin, result, adjusts = {}) {
     for (const j of springs[spring]?.joints || []) for (const k of ['stiffness', 'gravityPower', 'hitRadius']) if (Number.isFinite(j[k])) j[k] = Math.round(j[k] * ratio * 1e6) / 1e6;
   }
   bin = writeBodyWeights(json, bin, result);
-  const fitted = new Set([...result.accessors.values()].map((e) => e.item));
+  const fitted = new Set([...[...result.accessors.values()].map((e) => e.item), ...(result.after || [])]);
   return writeFineTuning(json, bin, adjusts, { only: fitted });
 }
 
