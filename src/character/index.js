@@ -7,4 +7,4 @@ export {
 } from './details.js';
 export { termsToAsk, answeredTerms, questionsBeforeWearing, tighteningQuestions, answerSetting, credits, shareReport, vrmShareReport, licenceTable } from './honour.js';
 export { ExportError, copyBundle, vrmLeavesOut, exportVrm, exportItem, shareCopy } from './export.js';
-export { drawThumbnail, drawItem, bustCamera, BUST } from './thumbnail.js';
+export { drawThumbnail, drawItem, drawFigure, bustCamera, BUST } from './thumbnail.js';

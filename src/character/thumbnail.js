@@ -9,10 +9,11 @@
 // close to the stage's picture, not the same pixels. 2×2 samples a pixel.
 //
 // drawItem draws a worn item's model by itself in the same way (VRMX-W §8's thumbnail.png): the whole of it, on a clear
-// background, for closet lists and wardrobes.
+// background, for closet lists and wardrobes. drawFigure draws a whole character with its arms lowered, for a list of
+// outfits: only what is worn is of interest there, so what isn't an item can be drawn as a plain mannequin.
 
 import { parseGlb, readAccessor } from '../glb.js';
-import { multiply, parents, worldMatrix, hypot } from '../math.js';
+import { multiply, parents, worldMatrix, invert, hypot } from '../math.js';
 import { decodePng, encodePng, isPng } from '../edit/png.js';
 
 /** The stage's "bust" framing (app/src/stage/framing.js FRAMINGS.bust, STAGE_FOV). */
@@ -130,7 +131,7 @@ function worldPrimitive(json, bin, node, nodeIndex, prim, W) {
 }
 
 /** A material's look: base colour and texture, alpha mode, MToon's shade colour and shading. */
-function lookOf(json, bin, mi, images) {
+function lookOf(json, bin, mi, images, given = null) {
   const m = json.materials?.[mi] || {};
   const pbr = m.pbrMetallicRoughness || {};
   const mt = m.extensions?.VRMC_materials_mtoon || null;
@@ -140,6 +141,7 @@ function lookOf(json, bin, mi, images) {
     if (!images.has(src)) {
       // decoded on first use, so a texture only off-screen meshes use is never read; PNG only (a JPEG draws untextured)
       images.set(src, () => {
+        if (given?.[src]) return given[src];
         const img = json.images?.[src];
         if (!img || !Number.isInteger(img.bufferView)) return null;
         const bv = json.bufferViews[img.bufferView];
@@ -195,7 +197,7 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
   if (!head) return null;
   const { list, W } = meshNodes(json);
   const hm = W(head.node);
-  return draw(json, bin, { list, W }, bustCamera([hm[12], hm[13], hm[14]], head.facing), { size });
+  return draw(json, bin, { list, W }, bustCamera([hm[12], hm[13], hm[14]], head.facing), { width: size, height: size });
 }
 
 /**
@@ -203,11 +205,43 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
  * opts: { size = 256, yaw = 18: how far round it is seen from, degrees (0: its front, 90: its left side), pitch = 0: from how
  * far above, roll = 0: the picture turned, degrees anticlockwise, fill = 0.92: how much of the picture it takes, half:
  * only what is on her left, for a pair that lies far apart (gloves), flat: [r, g, b] (0 to 1): a flat shape in one colour,
- * as an icon has it, with no shading and no pattern }.
+ * as an icon has it, with no shading and no pattern, images: { index: { width, height, data } }: pictures of the model that
+ * the caller has decoded (this library reads PNG only, and draws a JPEG's material in its plain colour) }.
  */
-export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, roll = 0, fill = 0.92, half = false, flat = null } = {}) {
+export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, roll = 0, fill = 0.92, half = false, flat = null, images = null } = {}) {
   const { json, bin } = parseGlb(glb);
+  return drawWhole(json, bin, { width: size, height: size, yaw, pitch, roll, fill, half, flat, images });
+}
+
+/**
+ * Draws a whole character: PNG bytes, width × height, or null when there is nothing to draw. vrm: its avatar.vrm.
+ * opts: { width = 240, height = 400, yaw = 18, pitch = 0, fill = 0.94, images: as drawItem's, arms = 60: how far its arms
+ * are lowered from the T-pose, degrees, body: [r, g, b] (0 to 1): what isn't a worn item as a plain shape in this colour,
+ * a mannequin; without it the character as it is, items: [r, g, b]: what is worn in one flat colour too, as an icon has it }.
+ */
+export function drawFigure(vrm, { width = 240, height = 400, yaw = 18, pitch = 0, fill = 0.94, images = null, arms = 60, body = null, items = null } = {}) {
+  const { json, bin } = parseGlb(vrm);
+  const v1 = json.extensions?.VRMC_vrm?.humanoid?.humanBones, v0 = json.extensions?.VRM?.humanoid?.humanBones || [];
+  const boneOf = (name) => v1?.[name]?.node ?? v0.find((b) => b.bone === name)?.node;
+  const parentOf = parents(json.nodes), away = v1 ? 1 : -1; // (a VRM 0.x looks at −Z: its left is at −X)
+  for (const [name, side] of [['leftUpperArm', -1], ['rightUpperArm', 1]]) {
+    const i = boneOf(name);
+    if (!Number.isInteger(i) || !arms) continue;
+    // turned about its own joint, along the view's axis, in the world
+    const at = worldMatrix(json.nodes, i, parentOf), t = (side * away * arms * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+    const turned = multiply([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], [...at.slice(0, 12), 0, 0, 0, 1]);
+    turned[12] = at[12]; turned[13] = at[13]; turned[14] = at[14];
+    const { translation, rotation, scale, ...rest } = json.nodes[i];
+    json.nodes[i] = { ...rest, matrix: parentOf.has(i) ? multiply(invert(worldMatrix(json.nodes, parentOf.get(i), parentOf)), turned) : turned };
+  }
+  const worn = (n) => !!n.extras?.vrmxaFit?.item;
+  return drawWhole(json, bin, { width, height, yaw: v1 ? yaw : yaw + 180, pitch, fill, images, flat: body || items ? (n) => (worn(n) ? items : body) : null });
+}
+
+/** What drawItem and drawFigure share: the whole model in the middle of the picture. flat: a colour for all, or (node) → its colour or null. */
+function drawWhole(json, bin, { width, height, yaw, pitch = 0, roll = 0, fill, half = false, flat = null, images = null }) {
   const nodes = meshNodes(json);
+  const wide = width / height; // how much wider than tall the picture is
   const a = (yaw * Math.PI) / 180, b = (pitch * Math.PI) / 180, fov = 12;
   // where it is seen from, and the picture's axes
   const back = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
@@ -221,27 +255,27 @@ export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, roll = 0, fill 
   }
   if (!(hi[0] >= lo[0])) return null;
   const mid = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2), tanHalf = Math.tan((fov * Math.PI) / 360);
-  let distance = Math.max(hi[0] - lo[0], hi[1] - lo[1], 0.01) / fill / 2 / tanHalf + (hi[2] - lo[2]) / 2;
+  let distance = Math.max((hi[0] - lo[0]) / wide, hi[1] - lo[1], 0.01) / fill / 2 / tanHalf + (hi[2] - lo[2]) / 2;
   // what is near looks larger, so it is put in the middle, and made to fit, as it is seen from there
   for (let turn = 0; turn < 4; turn++) {
     const a = [Infinity, Infinity], b = [-Infinity, -Infinity];
     for (let i = 0; i < seen.length; i += 3) for (let k = 0; k < 2; k++) { const v = (seen[i + k] - mid[k]) / (distance + mid[2] - seen[i + 2]); if (v < a[k]) a[k] = v; if (v > b[k]) b[k] = v; }
     for (let k = 0; k < 2; k++) mid[k] += ((a[k] + b[k]) / 2) * distance;
-    distance *= Math.max(b[0] - a[0], b[1] - a[1]) / (2 * tanHalf * fill);
+    distance *= Math.max((b[0] - a[0]) / wide, b[1] - a[1]) / (2 * tanHalf * fill);
     distance = Math.max(distance, hi[2] - mid[2] + 0.01);
   }
   const target = [0, 1, 2].map((e) => right[e] * mid[0] + up[e] * mid[1] + back[e] * mid[2]);
   const position = [0, 1, 2].map((e) => target[e] + back[e] * distance);
-  return draw(json, bin, nodes, { position, forward, right, up, tanHalf, distance }, { size, flat, half, encoded: true });
+  return draw(json, bin, nodes, { position, forward, right, up, tanHalf, distance }, { width, height, flat, half, encoded: true, given: images });
 }
 
 const encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 
-/** The drawing itself. nodes: meshNodes'; flat: one colour for all; encoded: a material's factors (linear) as a screen shows them; half: only her left side. */
-function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false, half = false }) {
-  const SS = 2, S = size * SS;
-  const color = new Float32Array(S * S * 4);   // premultiplied
-  const depth = new Float32Array(S * S).fill(Infinity);
+/** The drawing itself. nodes: meshNodes'; flat: one colour for all, or one for each node that has any; encoded: a material's factors (linear) as a screen shows them; half: only her left side. */
+function draw(json, bin, { list, W }, cam, { width, height, flat = null, encoded = false, half = false, given = null }) {
+  const SS = 2, S = width * SS, T = height * SS;
+  const color = new Float32Array(S * T * 4);   // premultiplied
+  const depth = new Float32Array(S * T).fill(Infinity);
   const light = norm([cam.right[0] * 0.45 + cam.up[0] * 0.55 - cam.forward[0], cam.right[1] * 0.45 + cam.up[1] * 0.55 - cam.forward[1], cam.right[2] * 0.45 + cam.up[2] * 0.55 - cam.forward[2]]);
   const images = new Map();
   const sample = sampler(images);
@@ -251,12 +285,12 @@ function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false,
   const draws = [];
   let order = 0;
   for (const ni of list) {
-    const node = json.nodes[ni];
+    const node = json.nodes[ni], one = typeof flat === 'function' ? flat(node) : flat;
     for (const prim of json.meshes[node.mesh]?.primitives || []) {
       if ((prim.mode ?? 4) !== 4) continue;
-      const look = lookOf(json, bin, prim.material, images);
+      const look = lookOf(json, bin, prim.material, images, given);
       if (encoded) { look.base = [...look.base.slice(0, 3).map(encode), look.base[3]]; if (look.shade) look.shade = look.shade.map(encode); }
-      if (flat) Object.assign(look, { base: [...flat, 1], unlit: true, doubleSided: true, baseTex: look.mode === 'OPAQUE' ? null : look.baseTex, tint: flat });
+      if (one) Object.assign(look, { base: [...one, 1], unlit: true, doubleSided: true, baseTex: look.mode === 'OPAQUE' ? null : look.baseTex, tint: one });
       draws.push({ ni, node, prim, look, order: order++ });
     }
   }
@@ -273,8 +307,8 @@ function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false,
       const r = [g.pos[i * 3] - cam.position[0], g.pos[i * 3 + 1] - cam.position[1], g.pos[i * 3 + 2] - cam.position[2]];
       const z = dot(r, cam.forward);
       sz[i] = z;
-      sx[i] = (dot(r, cam.right) / (z * cam.tanHalf) * 0.5 + 0.5) * S;
-      sy[i] = (0.5 - dot(r, cam.up) / (z * cam.tanHalf) * 0.5) * S;
+      sx[i] = dot(r, cam.right) / (z * cam.tanHalf) * 0.5 * T + 0.5 * S;
+      sy[i] = (0.5 - dot(r, cam.up) / (z * cam.tanHalf) * 0.5) * T;
     }
     const blend = L.mode === 'BLEND', bias = L.mode === 'OPAQUE' ? 0 : 0.0005;
     for (let t = 0; t + 2 < g.idx.length; t += 3) {
@@ -288,7 +322,7 @@ function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false,
       const back = area > 0;
       if (back && !L.doubleSided) continue;
       const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2))), maxX = Math.min(S - 1, Math.ceil(Math.max(x0, x1, x2)));
-      const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(S - 1, Math.ceil(Math.max(y0, y1, y2)));
+      const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(T - 1, Math.ceil(Math.max(y0, y1, y2)));
       if (minX > maxX || minY > maxY) continue;
       const iz0 = 1 / sz[i0], iz1 = 1 / sz[i1], iz2 = 1 / sz[i2];
       for (let py = minY; py <= maxY; py++) {
@@ -340,12 +374,12 @@ function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false,
   }
   if (!drawn) return null;
   // 2×2 samples to a pixel, back from premultiplied
-  const out = new Uint8ClampedArray(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     let r = 0, g = 0, b = 0, a = 0;
     for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) { const o = ((y * SS + j) * S + x * SS + i) * 4; r += color[o]; g += color[o + 1]; b += color[o + 2]; a += color[o + 3]; }
-    const o = (y * size + x) * 4;
+    const o = (y * width + x) * 4;
     if (a > 0) { out[o] = Math.round((r / a) * 255); out[o + 1] = Math.round((g / a) * 255); out[o + 2] = Math.round((b / a) * 255); out[o + 3] = Math.round((a / (SS * SS)) * 255); }
   }
-  return encodePng({ width: size, height: size, data: out });
+  return encodePng({ width, height, data: out });
 }

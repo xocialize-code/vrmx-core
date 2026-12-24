@@ -157,3 +157,20 @@ test('an item drawn by itself: the whole of it, near the edges of the picture an
   assert.deepEqual([...seen], ['51,102,153']);
   assert.deepEqual(ch.drawItem(glb, { size: 64 }), ch.drawItem(glb, { size: 64 }), 'the same bytes every time');
 });
+
+test('a whole figure drawn: upright and in the middle, its arms lowered, and as a mannequin in plain colours with only what is worn on it', { skip: noSpec }, async () => {
+  const b = await full(), spec = specVrm();
+  await closetOps.addItem(b, await restrictedTop(), { spec });
+  await closetOps.putOn(b, ITEM, { redraw: { spec } });
+  const vrm = avatar(b), pic = (o) => decodePng(ch.drawFigure(vrm, { width: 96, height: 160, yaw: 0, ...o }));
+  const wide = (img) => { let x0 = img.width, x1 = -1, y0 = img.height, y1 = -1; for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) if (alphaAt(img, x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { w: x1 - x0 + 1, h: y1 - y0 + 1, x0, x1, y0, y1 }; };
+  const down = wide(pic({})), out = wide(pic({ arms: 0 }));
+  assert.equal(pic({}).height, 160);
+  assert.ok(down.h > 140 && down.w > 30, JSON.stringify(down));
+  assert.ok(down.w / down.h < 0.8 * (out.w / out.h), `lowered arms take less room: ${JSON.stringify([down, out])}`);
+  assert.ok(Math.abs(down.x0 - (95 - down.x1)) <= 4, 'in the middle');
+  const seen = (img) => { const s = new Set(); for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 3] === 255) s.add(img.data.slice(i, i + 3).join()); return s; };
+  assert.deepEqual([...seen(pic({ body: [0.2, 0.4, 0.6], items: [0.2, 0.4, 0.6] }))], ['51,102,153']);
+  assert.ok(seen(pic({ body: [0.2, 0.4, 0.6] })).size > 1, 'what is worn keeps its look');
+  assert.deepEqual(ch.drawFigure(vrm, { width: 48, height: 80 }), ch.drawFigure(vrm, { width: 48, height: 80 }), 'the same bytes every time');
+});
