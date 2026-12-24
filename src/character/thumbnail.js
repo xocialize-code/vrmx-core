@@ -7,6 +7,9 @@
 // draws each mesh at rest with its morph weights and skin applied: the base colour and its texture, the alpha mode, and
 // MToon's lit and shade colours with a key light from the camera's upper right. No outlines, rim light or emission:
 // close to the stage's picture, not the same pixels. 2×2 samples a pixel.
+//
+// drawItem draws a worn item's model by itself in the same way (VRMX-W §8's thumbnail.png): the whole of it, on a clear
+// background, for closet lists and wardrobes.
 
 import { parseGlb, readAccessor } from '../glb.js';
 import { multiply, parents, worldMatrix, hypot } from '../math.js';
@@ -192,7 +195,47 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
   if (!head) return null;
   const { list, W } = meshNodes(json);
   const hm = W(head.node);
-  const cam = bustCamera([hm[12], hm[13], hm[14]], head.facing);
+  return draw(json, bin, { list, W }, bustCamera([hm[12], hm[13], hm[14]], head.facing), { size });
+}
+
+/**
+ * Draws a worn item by itself: PNG bytes, size × size, or null when there is nothing to draw. glb: its model.glb.
+ * opts: { size = 256, yaw = 18: how far round it is seen from, degrees (0: its front, 90: its left side), pitch = 0: from how
+ * far above, fill = 0.92: how much of the picture it takes, flat: [r, g, b] (0 to 1): a flat shape in one colour, as an
+ * icon has it, with no shading and no pattern }.
+ */
+export function drawItem(glb, { size = 256, yaw = 18, pitch = 0, fill = 0.92, flat = null } = {}) {
+  const { json, bin } = parseGlb(glb);
+  const nodes = meshNodes(json);
+  const a = (yaw * Math.PI) / 180, b = (pitch * Math.PI) / 180, fov = 12;
+  // where it is seen from, and the picture's axes
+  const back = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+  const forward = [-back[0], -back[1], -back[2]], right = norm(cross(forward, [0, 1, 0])), up = cross(right, forward);
+  const axes = [right, up, back], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], seen = [];
+  for (const ni of nodes.list) for (const prim of json.meshes[json.nodes[ni].mesh]?.primitives || []) {
+    const pos = (prim.mode ?? 4) === 4 && worldPrimitive(json, bin, json.nodes[ni], ni, prim, nodes.W)?.pos;
+    for (let i = 0; pos && i < pos.length; i += 3) axes.forEach((x, k) => { const v = pos[i] * x[0] + pos[i + 1] * x[1] + pos[i + 2] * x[2]; seen.push(v); if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; });
+  }
+  if (!(hi[0] >= lo[0])) return null;
+  const mid = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2), tanHalf = Math.tan((fov * Math.PI) / 360);
+  let distance = Math.max(hi[0] - lo[0], hi[1] - lo[1], 0.01) / fill / 2 / tanHalf + (hi[2] - lo[2]) / 2;
+  // what is near looks larger, so it is put in the middle, and made to fit, as it is seen from there
+  for (let turn = 0; turn < 4; turn++) {
+    const a = [Infinity, Infinity], b = [-Infinity, -Infinity];
+    for (let i = 0; i < seen.length; i += 3) for (let k = 0; k < 2; k++) { const v = (seen[i + k] - mid[k]) / (distance + mid[2] - seen[i + 2]); if (v < a[k]) a[k] = v; if (v > b[k]) b[k] = v; }
+    for (let k = 0; k < 2; k++) mid[k] += ((a[k] + b[k]) / 2) * distance;
+    distance *= Math.max(b[0] - a[0], b[1] - a[1]) / (2 * tanHalf * fill);
+    distance = Math.max(distance, hi[2] - mid[2] + 0.01);
+  }
+  const target = [0, 1, 2].map((e) => right[e] * mid[0] + up[e] * mid[1] + back[e] * mid[2]);
+  const position = [0, 1, 2].map((e) => target[e] + back[e] * distance);
+  return draw(json, bin, nodes, { position, forward, right, up, tanHalf, distance }, { size, flat, encoded: true });
+}
+
+const encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
+/** The drawing itself. nodes: meshNodes'; flat: one colour for all; encoded: a material's factors (linear) as a screen shows them. */
+function draw(json, bin, { list, W }, cam, { size, flat = null, encoded = false }) {
   const SS = 2, S = size * SS;
   const color = new Float32Array(S * S * 4);   // premultiplied
   const depth = new Float32Array(S * S).fill(Infinity);
@@ -208,7 +251,10 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
     const node = json.nodes[ni];
     for (const prim of json.meshes[node.mesh]?.primitives || []) {
       if ((prim.mode ?? 4) !== 4) continue;
-      draws.push({ ni, node, prim, look: lookOf(json, bin, prim.material, images), order: order++ });
+      const look = lookOf(json, bin, prim.material, images);
+      if (encoded) { look.base = [...look.base.slice(0, 3).map(encode), look.base[3]]; if (look.shade) look.shade = look.shade.map(encode); }
+      if (flat) Object.assign(look, { base: [...flat, 1], unlit: true, doubleSided: true, baseTex: look.mode === 'OPAQUE' ? null : look.baseTex, tint: flat });
+      draws.push({ ni, node, prim, look, order: order++ });
     }
   }
   draws.sort((a, b) => (a.look.mode === 'BLEND') - (b.look.mode === 'BLEND') || (a.look.mode === 'BLEND' ? a.look.queue - b.look.queue : 0) || a.order - b.order);
@@ -261,6 +307,7 @@ export function drawThumbnail(vrmBytes, { size = 512 } = {}) {
           if (L.mode === 'MASK') { if (a < L.cutoff) continue; a = 1; } else if (!blend) a = 1;
           if (a <= 0.002) continue;
           let r = L.base[0] * (tx ? tx[0] : 1), gg = L.base[1] * (tx ? tx[1] : 1), bb = L.base[2] * (tx ? tx[2] : 1);
+          if (L.tint) [r, gg, bb] = L.tint;
           if (!L.unlit && g.nrm) {
             let nn = norm([w0 * g.nrm[i0 * 3] + w1 * g.nrm[i1 * 3] + w2 * g.nrm[i2 * 3], w0 * g.nrm[i0 * 3 + 1] + w1 * g.nrm[i1 * 3 + 1] + w2 * g.nrm[i2 * 3 + 1], w0 * g.nrm[i0 * 3 + 2] + w1 * g.nrm[i1 * 3 + 2] + w2 * g.nrm[i2 * 3 + 2]]);
             if (back) nn = [-nn[0], -nn[1], -nn[2]];

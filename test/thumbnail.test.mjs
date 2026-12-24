@@ -142,3 +142,18 @@ test('vrmxa share draws the copy\'s thumbnail again from the command line', { sk
     assert.deepEqual(thumb, ch.drawThumbnail(avatar(copy)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('an item drawn by itself: the whole of it, near the edges of the picture and never over them, and flat in one colour as an icon', async () => {
+  const item = await readItem(fixture('items/skinned-top.vrmxw')), glb = item.entries.get('model.glb');
+  const box = (img) => { let x0 = img.width, x1 = -1, y0 = img.height, y1 = -1; for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) if (alphaAt(img, x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, img.width - 1 - x1, img.height - 1 - y1]; };
+  for (const view of [{}, { yaw: 0 }, { yaw: 90 }, { yaw: 30, pitch: 40 }]) {
+    const img = decodePng(ch.drawItem(glb, { size: 96, ...view })), edges = box(img);
+    assert.deepEqual([img.width, img.height], [96, 96]);
+    assert.ok(Math.min(...edges) >= 2 && Math.min(...edges) <= 6, `room at the edges: ${edges}`);
+    assert.ok(Math.abs(edges[0] - edges[2]) <= 3 && Math.abs(edges[1] - edges[3]) <= 2, `in the middle: ${edges}`);
+  }
+  const flat = decodePng(ch.drawItem(glb, { size: 64, flat: [0.2, 0.4, 0.6] })), seen = new Set();
+  for (let i = 0; i < flat.data.length; i += 4) if (flat.data[i + 3]) seen.add(flat.data.slice(i, i + 3).join());
+  assert.deepEqual([...seen], ['51,102,153']);
+  assert.deepEqual(ch.drawItem(glb, { size: 64 }), ch.drawItem(glb, { size: 64 }), 'the same bytes every time');
+});
