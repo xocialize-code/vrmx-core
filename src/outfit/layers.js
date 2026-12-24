@@ -19,9 +19,9 @@ import { makeGarment, buildValues, legsMeet, footwearOverLegs } from './build.js
 /** The layer of legwear worn under a skirt or a dress: under socks, tops and bands on the leg (layer 1 and up). */
 const LAYER_UNDER = 0.5;
 const isLegwear = (r) => itemTypeOf(r.family, r.style, r.values)?.slot === 'legwear';
-/** Each garment's layer in this outfit: its own (layerOfRecipe), or LAYER_UNDER for legwear where a skirt or a dress is worn. → [number | null] */
-export function layersOf(recipes) {
-  const under = recipes.some((r) => r.family === 'skirt' || r.family === 'dress');
+/** Each garment's layer in this outfit: its own (layerOfRecipe), or LAYER_UNDER for legwear where a skirt or a dress is worn (`skirt`: one that keeps no recipe is). → [number | null] */
+export function layersOf(recipes, { skirt = false } = {}) {
+  const under = skirt || recipes.some((r) => r.family === 'skirt' || r.family === 'dress');
   const L = recipes.map((r) => { const l = layerOfRecipe(r); return l !== null && under && isLegwear(r) ? LAYER_UNDER : l; });
   // a top over a top (VRMX-A D49) is worn out when a top under it is: it lies over that one, so over what that one lies over
   const highest = Math.max(-Infinity, ...recipes.map((r, i) => (isUnderTop(r) ? L[i] : -Infinity)));
@@ -76,9 +76,10 @@ export function isTights(r) { return r?.family === 'legs' && r.style === 'leggin
  * round against them is left out. A top made to go over a top (isOverTop) lies over every other top, whatever their
  * order (VRMX-A D49). Tights and socks with no footwear are by layer and list. opts[AS_BEFORE] (./then.js): the order
  * before socks lay under trousers (socks by layer and list), for a sock made then (./build.js makeGarment's asBefore).
+ * opts.skirt: a skirt or a dress that keeps no recipe is worn with them (layersOf).
  */
-export function wornOver(recipes, { [AS_BEFORE]: asBefore = false } = {}) {
-  const L = layersOf(recipes), n = recipes.length;
+export function wornOver(recipes, { [AS_BEFORE]: asBefore = false, skirt = false } = {}) {
+  const L = layersOf(recipes, { skirt }), n = recipes.length;
   const by = recipes.map(() => new Set());
   const reaches = (a, b) => { // a is over b, directly or through others
     const seen = new Set([a]), todo = [a];

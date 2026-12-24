@@ -172,7 +172,8 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
 // what a fit did, for a report: per item its method, rule, timing, pushes and warnings; for one built again from its
 // recipe over other clothes than it was made over, the worn items it was built over (`over`), or why it is as it was
 // made (`asMade`); for an apron or robe made to swing otherwise than the dress or skirt now under it, how far each
-// does (`swings`: { made, under }); why a recipe was not used (`recipeRefused`)
+// does (`swings`: { made, under }); why a recipe was not used (`recipeRefused`); for a garment that keeps no
+// recipe, the worn items it lies over that keep theirs (`clearedOver`) and what was pushed clear of them (`cleared`: { moved, most })
 export function fitSummary(result) {
   return {
     identity: result.identity,
@@ -183,6 +184,7 @@ export function fitSummary(result) {
       id: it.id, method: it.method, ...(it.rule ? { rule: it.rule } : {}), ...(it.refused ? { refused: it.refused } : {}),
       ...(it.stats ? { ms: Math.round(it.stats.ms * 10) / 10, vertices: it.stats.vertices, pushed: it.stats.pushed, warnings: it.stats.warnings || [] } : {}),
       ...(it.recipe?.over ? { over: it.recipe.over } : {}), ...(it.recipe?.asMade || it.asMade ? { asMade: it.recipe?.asMade || it.asMade } : {}), ...(it.recipe?.swings ? { swings: it.recipe.swings } : {}), ...(it.recipeRefused ? { recipeRefused: it.recipeRefused } : {}),
+      ...(it.clearedOver ? { clearedOver: it.clearedOver } : {}), ...(it.cleared ? { cleared: it.cleared } : {}),
     })),
   };
 }

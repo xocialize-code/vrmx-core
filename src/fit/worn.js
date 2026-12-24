@@ -32,6 +32,7 @@ import { SPEC_FIT_SLOTS, methodFor as closetMethod, rebuilds } from '../closet/f
 import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
 import { outfitLandmarks } from '../outfit/levels.js';
+import { clearMesh } from '../outfit/clearmesh.js';
 import { garmentModel, garmentNameOf, OUTFIT_EXTENSION } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf, isTights, isOverTop } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
@@ -347,6 +348,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   // how the worn items that keep a recipe lie over each other (§5.8 rule 7)
   const refused = overMesh && specModel ? unbuilt(items, json, bin, specModel, cache) : null;
   const plan = specModel ? wornPlan(items, { overMesh, refused }) : wornPlan([]);
+  const laid = (it) => plan.bare.has(it.id);
   const apart = (it) => !!plan.byId.get(it.id)?.apart;
   // what is fitted here: the Spec-fitted items, an item worn over other clothes that keeps its source (§5.8), and a
   // pinned one that lies over clothes (a tail) where they are not the ones it was made over
@@ -407,7 +409,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   };
   const again = (it) => !!it.recipe && !!specModel && (rebuilds(it.manifest, it.fitting) || (it.manifest?.kind === 'pin' && apart(it)) || shod(it) || ruled(it) || unmadeSock(it) || olderSock(it));
   let asked = items.filter((it) => specFits(it.manifest, it.fitting) || again(it));
-  if (moved && sk.identity) asked = asked.filter((it) => apart(it) || olderSock(it));
+  if (moved && sk.identity) asked = asked.filter((it) => apart(it) || laid(it) || olderSock(it));
   for (const it of items) if (!asked.includes(it)) out.items.push({ id: it.id, method: methodFor(it), ...(plan.byId.get(it.id)?.held ? { asMade: HELD_BY_UNREAD } : {}) });
   if (!asked.length) { out.ms = now() - t0; return out; }
   // the target body, measured (§5.2): when a garment is Spec-fitted or checked (one rebuilt from its recipe needs none)
@@ -427,7 +429,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     return target;
   };
   // the recipes' bodies (FITTING.md §5.8): Spec's outfit body, and the same body reshaped by these edits
-  const recipes = specModel && asked.some((it) => it.recipe) ? recipeContext(specModel, json, sk, cache, plan) : null;
+  const recipes = specModel && asked.some((it) => it.recipe || laid(it)) ? recipeContext(specModel, json, sk, cache, plan) : null;
   if (recipes?.ok && overMesh) recipes.meshes = wornMeshes(items, json, bin, sk, out, recipes.body);
   if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe) && !again(it))) measure();
   const order = asked.map((it, k) => ({ it, k, rank: [SLOT_RANK[it.manifest.slot] ?? 2, Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, k] }))
@@ -475,6 +477,10 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     if (here) rec.madeOn = true;
     const r = here ? { pos: bones, normals: null, targets: null, pushed: new Uint8Array(n), stats: { groups: 0, pushed: 0, ms: 0, ratios: {} } } : moveGarment(coords, spec, target, tgtGarment, { bones, inner, identity: sk.identity, covered: sameSkin ? coords.covered : null, shape: shape ? (seg, s, th) => shape(it.id, seg, s, th) : null });
     rec.stats = r.stats;
+    // what lies over clothes that keep a recipe, cleared of them as they are drawn (W57)
+    const over = recipes?.ok ? plan.bare.get(it.id) : null, cleared = over ? clearedOver(it, g, r, blends, over.map((id) => drawnAt(id, items, json, bin, sk, out, plan, recipes, cache)), recipes, cache) : null;
+    if (over) rec.clearedOver = over;
+    if (cleared) { rec.cleared = { moved: cleared.moved, most: cleared.most }; r.pos = cleared.pos; r.normals = cleared.normals; }
     if (checks && !sk.identity && !here) {
       const surf = makeSurface(r.pos, g.tris, { cell: 0.02 });
       rec.checks = {
@@ -523,11 +529,12 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
         preT[k][i * 3] = q[0]; preT[k][i * 3 + 1] = q[1]; preT[k][i * 3 + 2] = q[2];
       });
     }
-    if (sk.identity || here) { pre.set(g.pos); if (preN && g.normals) preN.set(g.normals); }
+    // (what was not moved is as it was made, to the last bit)
+    if (sk.identity || here) for (let i = 0; i < n * 3; i++) if (!cleared?.at[Math.floor(i / 3)]) { pre[i] = g.pos[i]; if (preN && g.normals) preN[i] = g.normals[i]; }
     if (checks) {
       // for the posed check (checks.js posedWorn): the same fit under the item's own weights
       const own = new Float32Array(n * 3);
-      if (sk.identity) own.set(g.pos);
+      if (sk.identity && !cleared) own.set(g.pos);
       else for (let i = 0; i < n; i++) {
         const { M, t } = blends[i];
         const v = apply3(inv3(M), [r.pos[i * 3] - t[0], r.pos[i * 3 + 1] - t[1], r.pos[i * 3 + 2] - t[2]]);
@@ -661,9 +668,12 @@ export const HELD_BY_UNREAD = 'worn with a garment that keeps no recipe, which c
  * over one that does not swing; where the dress or skirt now under it swings otherwise, `swings` says so ({ made, under }).
  * opts.overMesh (default true; VRMX-W W53): an outer garment, an accessory, a skirt or a top made to go over a top is
  * built over the mesh of such a garment instead (`meshes`: their ids); false: held too.
- * A tail stays held, and a top over a skirt or trousers that keep no recipe (W53e). opts.refused: the ids of the items
+ * A top over a skirt or trousers that keep no recipe is built out over them, in whatever order they were put on, and one
+ * made to go over a top over a dress that keeps none (W57a): such cloth can't be made to go over the top. A tail stays held. opts.refused: the ids of the items
  * whose recipe does not build their model, which count as keeping none (W53a).
- * → { rows: [{ id, doc, lies, meshes, unmade, over: [row indices], under, swing, swings, key, made, apart, held }], byId: Map(id → row) }
+ * `bare`: the garments without a recipe that lie over ones with a recipe, and which: those are cleared of them where they
+ * are drawn (W57; clearedOver).
+ * → { rows: [{ id, doc, lies, meshes, unmade, over: [row indices], under, swing, swings, key, made, apart, held }], byId: Map(id → row), bare: Map(id → [ids]) }
  */
 export function wornPlan(items, { overMesh = true, refused = null } = {}) {
   const known = (it) => it.recipe?.format === RECIPE_FORMAT && !!it.recipe.recipe && it.recipe.builder === OUTFIT_BUILDER_VERSION;
@@ -677,17 +687,21 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
   // (a garment whose recipe does not build its model still counts by it among footwear, socks and leg garments, whose
   // order is rule 9's and not W53's: trousers so refused went unseen, and a boot under them was left on its bones)
   const R = worn.map((it) => it.recipe.recipe), nine = (r) => ['footwear', 'socks', 'legs'].includes(r.family);
-  const over = wornOver(R).map((o, k) => (nine(R[k]) ? o : o.filter((j) => reads(worn[j]))));
+  const skirted = overMesh && (items || []).some((it) => !reads(it) && (it.manifest?.slot === 'onepiece' || it.manifest?.type === 'skirt'));
+  const over = wornOver(R, { skirt: skirted }).map((o, k) => (nine(R[k]) ? o : o.filter((j) => reads(worn[j]))));
   const place = new Map((items || []).map((it, i) => [it.id, Number.isFinite(it.order) ? it.order : i]));
-  const bare = !overMesh ? [] : (items || []).filter((it) => !reads(it) && it.manifest?.kind !== 'pin' && SLOT_LAYER[it.manifest?.slot] !== undefined).map((it) => ({ id: it.id, slot: it.manifest.slot, layer: SLOT_LAYER[it.manifest.slot], at: place.get(it.id) }));
+  const bare = !overMesh ? [] : (items || []).filter((it) => !reads(it) && it.manifest?.kind !== 'pin' && SLOT_LAYER[it.manifest?.slot] !== undefined).map((it) => ({ id: it.id, slot: it.manifest.slot, layer: SLOT_LAYER[it.manifest.slot], at: place.get(it.id), it }));
+  // what a top hangs out over, for it can't be made to go over the top (W57a)
+  const outOver = (r, u) => r.family === 'top' && (u.slot === 'bottoms' || (u.slot === 'onepiece' && isOverTop(r)));
   // the garments without a recipe that row k is built over, or null where it is held as it was made (W53e)
   const meshesOf = (k) => {
     const r = R[k], L = layerOfRecipe(r) ?? 0, top = r.family === 'top', at = place.get(worn[k].id);
-    const under = bare.filter((u) => u.layer < L || (u.layer === L && (u.at < at || (top && isOverTop(r) && u.slot === 'tops'))));
+    const under = bare.filter((u) => u.layer < L || outOver(r, u) || (u.layer === L && (u.at < at || (top && isOverTop(r) && u.slot === 'tops'))));
     if (!under.length) return [];
-    if (worn[k].manifest?.kind === 'pin' || !(['outer', 'skirt', 'apron', 'wrap', 'neckwear'].includes(r.family) || (top && isOverTop(r)))) return null;
-    return top && under.some((u) => u.slot === 'bottoms' || u.slot === 'onepiece') ? null : under.map((u) => u.id);
+    if (worn[k].manifest?.kind === 'pin' || !(['outer', 'skirt', 'apron', 'wrap', 'neckwear'].includes(r.family) || (top && (isOverTop(r) || under.some((u) => outOver(r, u)))))) return null;
+    return under.map((u) => u.id);
   };
+  const hangsOut = (it, k) => R[k].family === 'top' && it.manifest?.kind !== 'pin' && specFits(it.manifest, it.fitting) && bare.some((u) => outOver(R[k], u));
   // footwear, and a leg garment over footwear, lie over the worn items under them by §5.8 rule 9 (an order of their
   // own, outfit/layers.js wornOver), in the same way: built over them as they are drawn
   const ordered = (it, k) => {
@@ -703,7 +717,7 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
   // trousers, and the boot and the trousers built over it stood out by up to 77 mm
   const overLegs = new Set(); R.forEach((r, j) => { if (r.family === 'legs') for (const i of over[j]) overLegs.add(i); });
   const unmade = (it, k) => R[k].family === 'socks' && overLegs.has(k) && it.manifest?.kind !== 'pin' && it.fitting?.auto !== false && !it.fitting?.adjust && (it.recipe.build?.over || []).some((o) => o?.family === 'legs');
-  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: (reads(it) && liesOver(it)) || ordered(it, k) || unmade(it, k), unmade: unmade(it, k), over: over[k], meshes: [], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
+  const rows = worn.map((it, k) => ({ id: it.id, doc: it.recipe, lies: (reads(it) && (liesOver(it) || hangsOut(it, k))) || ordered(it, k) || unmade(it, k), unmade: unmade(it, k), over: over[k], meshes: [], under: 0, swing: undefined, swings: null, key: null, made: madeKey(it.recipe), apart: false, held: false }));
   const keyOf = (k) => {
     const r = rows[k];
     if (r.key !== null) return r.key;
@@ -731,11 +745,38 @@ export function wornPlan(items, { overMesh = true, refused = null } = {}) {
     return r.key;
   };
   rows.forEach((r, k) => keyOf(k));
-  return { rows, byId: new Map(rows.map((r) => [r.id, r])) };
+  const byId = new Map(rows.map((r) => [r.id, r])), clears = new Map();
+  // (in the order they lie: what is over an outer garment, or under it, is not asked of a top before)
+  for (const u of [...bare].sort((a, b) => a.layer - b.layer || a.at - b.at)) {
+    if (!specFits(u.it.manifest, u.it.fitting)) continue;
+    const list = rows.filter((r, k) => liesUnder(u.it, R[k]) && !reachesDown(r, u.id, byId, rows, clears)).map((r) => r.id);
+    if (list.length) clears.set(u.id, list);
+  }
+  return { rows, byId, bare: clears };
 }
 
-/** The ids of the worn items that are built over other clothes than they were made over (wornPlan's `apart`). */
-export const wornApart = (items, opts) => wornPlan(items, opts).rows.filter((r) => r.apart).map((r) => r.id);
+/**
+ * Which garments with a recipe a garment without one lies over, by its slot (W57). A top hangs out over trousers; a skirt
+ * is built over it (W53c), and a skirt, trousers and a dress go over what is on the legs, footwear too. Not what is worn
+ * beside it or in its opening: gloves, a tie, a hat, a tail.
+ */
+const OVER_LEGS = ['inner', 'legs', 'socks', 'footwear', 'wrap/leg'];
+const LIES_UNDER = Object.freeze({ tops: ['inner', 'legs'], bottoms: OVER_LEGS, onepiece: OVER_LEGS, outer: ['inner', 'legs', 'top', 'skirt', 'dress', 'apron', 'wrap/leg', 'wrap/arm', 'wrap/waist'] });
+const liesUnder = (it, r) => (LIES_UNDER[it.manifest.slot] || []).some((f) => f === r.family || f === `${r.family}/${r.style}`);
+// is this row built over that garment, itself or through others? (then the garment is not cleared of it)
+function reachesDown(row, id, byId, rows, clears, seen = new Set()) {
+  if (seen.has(row.id)) return false;
+  seen.add(row.id);
+  if (row.meshes.includes(id)) return true;
+  const next = [...row.over.map((j) => rows[j]), ...row.meshes.flatMap((m) => (clears.get(m) || []).map((x) => byId.get(x)))];
+  return next.some((r) => reachesDown(r, id, byId, rows, clears, seen));
+}
+
+/**
+ * The ids of the worn items that are drawn otherwise than they were made, on a body left as Spec's too: built over
+ * other clothes than they were made over (wornPlan's `apart`), or known by their mesh and cleared of those under them (`bare`).
+ */
+export const wornApart = (items, opts) => { const p = wornPlan(items, opts); return [...p.rows.filter((r) => r.apart).map((r) => r.id), ...p.bare.keys()]; };
 
 // A worn item as it is drawn: one that lies over other clothes, built over the worn items under it as they are drawn
 // (rule 7); any other, as its own document builds it. onSpec: on Spec's body whatever the body is (a pinned item is
@@ -772,7 +813,12 @@ function unbuilt(items, json, bin, specModel, cache) {
 // what is built over a mesh is fitted after that mesh is, whatever its slot: a skirt after the top worn into it
 function afterMeshes(order, plan) {
   const out = [], waiting = [...order], due = new Set(order.map((o) => o.it.id));
-  const needs = (id, seen = new Set()) => { const r = plan.byId.get(id); if (!r || seen.has(id)) return []; seen.add(id); return [...r.meshes, ...r.over.flatMap((j) => needs(plan.rows[j].id, seen))]; };
+  const needs = (id, seen = new Set()) => {
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const r = plan.byId.get(id), next = r ? r.over.map((j) => plan.rows[j].id) : plan.bare.get(id) || [];
+    return [...(r ? r.meshes : next), ...next.flatMap((x) => needs(x, seen)), ...(r ? r.meshes.flatMap((x) => needs(x, seen)) : [])];
+  };
   while (waiting.length) {
     const k = Math.max(0, waiting.findIndex((o) => needs(o.it.id).every((id) => !due.has(id))));
     const [o] = waiting.splice(k, 1);
@@ -792,7 +838,7 @@ function wornMeshes(items, json, bin, sk, out, body) {
     if (had.has(id)) return had.get(id);
     const it = items.find((x) => x.id === id), g = it && itemGeometry(json, bin, id);
     if (!g) throw new Error(`no mesh to build over (${id})`);
-    let pos = g.pos;
+    let pos = out.items.find((r) => r.id === id)?.fitted?.pos || g.pos;
     if (!sk.identity) {
       const rec = out.items.find((r) => r.id === id);
       if (!rec && specFits(it.manifest, it.fitting)) throw new Error(`the garment under it is not fitted yet (${id})`);
@@ -809,6 +855,51 @@ function wornMeshes(items, json, bin, sk, out, body) {
     had.set(id, m);
     return m;
   };
+}
+
+/**
+ * A worn garment as it is drawn on this body, for what is cleared over it: where its fit put it, or where its bones carry
+ * it. → { parts, cloth (its thickness, on the recipe's scale), reach } | null
+ */
+function drawnAt(id, items, json, bin, sk, out, plan, ctx, cache) {
+  const g = itemGeometry(json, bin, id), r = plan.byId.get(id)?.doc.recipe;
+  if (!g || !r) return null;
+  let pos = out.items.find((x) => x.id === id)?.fitted?.pos;
+  if (!pos) pos = sk.identity ? g.pos : skinPositions(sk.Kof, g.pos, g.nodes, g.weights);
+  // what is worn out over whatever lies over its garment is not under it: a hood (outfit/clear.js)
+  const f = buildValues(r).hood ? recipeFrame(items.find((x) => x.id === id), g, ctx.body, cache, ctx.onSpec) : null, outs = (f?.map || []).map((m, k) => (f.built.parts[m.k].out ? g.parts[k] : null)).filter(Boolean);
+  const normal = vertexNormals(pos, g.tris), parts = g.parts.filter((p) => !outs.includes(p)).map((p) => {
+    const index = []; for (let t = 0; t < g.tris.length; t += 3) if (g.tris[t] >= p.offset && g.tris[t] < p.offset + p.n) index.push(g.tris[t] - p.offset, g.tris[t + 1] - p.offset, g.tris[t + 2] - p.offset);
+    return { name: 'mesh', count: p.n, position: pos.slice(p.offset * 3, (p.offset + p.n) * 3), normal: normal.slice(p.offset * 3, (p.offset + p.n) * 3), index };
+  });
+  // (a shoe's toe is not under the trousers that end over it)
+  return { parts, cloth: buildValues(r).thickness ?? 0.3, reach: r.family === 'footwear' ? SHOE_REACH : Infinity };
+}
+const SHOE_REACH = 0.045;
+
+/**
+ * A garment that keeps no recipe, cleared of the clothes under it that keep theirs (VRMX-W W57; FITTING.md §5.8 rule 7):
+ * its fitted cloth pushed out of them (outfit/clearmesh.js), of middling thickness as W53d has it. r: its fit ({ pos,
+ * normals }), blends: its own skinning. Kept in the cache for the same cloth over the same clothes.
+ * → { pos, normals, at (which vertices moved), moved, most } | null, nothing under it being in its way
+ */
+function clearedOver(it, g, r, blends, under, ctx, cache) {
+  const inner = under.filter(Boolean), key = `cleared:${it.id}`, now = [r.pos, ...inner.flatMap((u) => u.parts.map((p) => p.position))].map(hashFloats).join(), had = cache.get(key);
+  if (had?.now === now) return had.out;
+  // its normals where it now is
+  const normal = r.normals ? Float32Array.from(r.normals) : new Float32Array(g.n * 3);
+  if (!r.normals) for (let i = 0; i < g.n; i++) {
+    const q = g.normals ? apply3(transpose3(inv3(blends[i].M)), [g.normals[i * 3], g.normals[i * 3 + 1], g.normals[i * 3 + 2]]) : [0, 1, 0], l = hypot(q[0], q[1], q[2]) || 1;
+    for (let c = 0; c < 3; c++) normal[i * 3 + c] = q[c] / l;
+  }
+  const part = { name: 'mesh', count: g.n, position: Float32Array.from(r.pos), normal, index: g.tris };
+  const legs = it.manifest.slot === 'bottoms' && it.manifest.type !== 'skirt';
+  const { moved, most } = inner.length ? clearMesh(ctx.on || ctx.body, [part], inner, 0.5, { sewn: { legs } }) : { moved: 0, most: 0 };
+  const at = new Uint8Array(g.n);
+  if (moved) for (let i = 0; i < g.n; i++) if (Math.abs(part.position[i * 3] - r.pos[i * 3]) + Math.abs(part.position[i * 3 + 1] - r.pos[i * 3 + 1]) + Math.abs(part.position[i * 3 + 2] - r.pos[i * 3 + 2]) > 1e-6) at[i] = 1;
+  const res = moved ? { pos: part.position, normals: part.normal, at, moved, most } : null;
+  cache.set(key, { now, out: res });
+  return res;
 }
 
 const IDENT16 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

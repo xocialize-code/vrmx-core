@@ -106,7 +106,7 @@ test('the push over a mesh: out from the body, the same for a mesh wound the oth
   assert.ok(at(0) > 0.15 && at(45) > 0.13 && at(180) < 0.13, `${at(0)} ${at(45)} ${at(180)}`);
 });
 
-test('the plan: built over the mesh, held as made when asked not to; a tail and a top over trousers are held', () => {
+test('the plan: built over the mesh, held as made when asked not to; a tail is held; a top hangs out over a skirt or trousers (W57a)', () => {
   const item = (id, r, slot, kind = 'worn') => ({ id, manifest: { slot, kind, fit: { method: 'spec-fit' } }, fitting: null, recipe: r && { format: 'vrmx-outfit-recipe', builder: OUTFIT_BUILDER_VERSION, recipe: rec(r), build: {} } });
   const top = item('top', null, 'tops'), pants = item('pants', null, 'bottoms');
   const row = (items, id, o) => wornPlan(items, o).byId.get(id);
@@ -116,7 +116,12 @@ test('the plan: built over the mesh, held as made when asked not to; a tail and 
   assert.deepEqual(row([top, pants, jacket], 'jacket').meshes, ['top', 'pants']);
   assert.deepEqual(row([jacket, tail], 'tail').meshes, [], 'nothing without a recipe under it');
   assert.equal(row([top, tail], 'tail').lies, false);
-  assert.deepEqual([row([pants, top, over], 'over').lies, row([pants, top, over], 'over').meshes], [false, []]);
+  assert.deepEqual(row([pants, top, over], 'over').meshes, ['pants', 'top']);
+  // in whatever order they were put on; over a dress only a top made to go over a top
+  const tee = item('tee', 'tshirt', 'tops'), dress = item('dress', null, 'onepiece');
+  for (const list of [[pants, tee], [tee, pants]]) assert.deepEqual([row(list, 'tee').lies, row(list, 'tee').meshes], [true, ['pants']]);
+  assert.deepEqual([row([dress, over], 'over').meshes, row([dress, tee], 'tee').meshes], [['dress'], []]);
+  assert.deepEqual(row([pants, tee], 'tee', { overMesh: false }).meshes, []);
   // a recipe that does not build its model counts as none
   const shirt = item('shirt', 'shirt', 'tops');
   assert.deepEqual(row([shirt, jacket], 'jacket').meshes, []);
@@ -126,6 +131,58 @@ test('the plan: built over the mesh, held as made when asked not to; a tail and 
   assert.deepEqual(row([legs, boots, jacket], 'legs', no9).over, row([legs, boots, jacket], 'legs').over);
   assert.ok(row([legs, boots, jacket], 'legs', no9).over.length + row([legs, boots, jacket], 'boots', no9).over.length > 0);
   assert.deepEqual([row([legs, jacket], 'jacket', no9).over, row([legs, jacket], 'jacket', no9).meshes], [[], ['legs']]);
+});
+
+test('the plan the other way round (W57): which garments without a recipe are cleared of which with one', () => {
+  const item = (id, r, slot, type) => ({ id, manifest: { slot, kind: 'worn', ...(type ? { type } : {}), fit: { method: 'spec-fit' } }, fitting: null, recipe: r && { format: 'vrmx-outfit-recipe', builder: OUTFIT_BUILDER_VERSION, recipe: rec(r), build: {} } });
+  const clears = (items, o) => Object.fromEntries(wornPlan(items, o).bare), tee = item('tee', 'tshirt', 'tops'), pants = item('pants', 'pants', 'bottoms'), skirt = item('skirt', 'skirt', 'bottoms'), boots = item('boots', 'boots', 'shoes'), tie = item('tie', 'necktie', 'accessory');
+  const coat = item('coat', null, 'outer'), top = item('top', null, 'tops'), trousers = item('trousers', null, 'bottoms'), gown = item('gown', null, 'onepiece');
+  assert.deepEqual(clears([tee, pants, boots, tie, coat]), { coat: ['tee', 'pants'] }, 'a jacket over a top and trousers, not over boots or a tie');
+  assert.deepEqual(clears([coat, pants, tee]), { coat: ['pants', 'tee'] }, 'whatever was put on first');
+  assert.deepEqual(clears([pants, top]), { top: ['pants'] }, 'a top hangs out over trousers');
+  assert.deepEqual([clears([skirt, top]), wornPlan([skirt, top]).byId.get('skirt').meshes], [{}, ['top']], 'and a skirt is built over it (W53c)');
+  assert.deepEqual(clears([boots, trousers]), { trousers: ['boots'] });
+  assert.deepEqual([clears([tee, boots, trousers]), wornPlan([tee, boots, trousers]).byId.get('tee').meshes], [{ trousers: ['boots'] }, ['trousers']], 'the top over the trousers over the boots');
+  assert.deepEqual(clears([boots, gown]), { gown: ['boots'] });
+  assert.deepEqual(clears([tee, pants, coat], { overMesh: false }), {}, 'not when asked not to');
+  assert.deepEqual(clears([tee, { ...coat, fitting: { auto: false } }]), {}, 'nor with its automatic fit off');
+  assert.deepEqual(wornApart([tee, coat]), ['coat']);
+});
+
+for (const [over, under] of [['jacket', 'shirt'], ['jacket', 'dress'], ['jacket', 'skirt'], ['pants', 'boots'], ['shirt', 'pants']]) {
+  test(`a ${over} that keeps no recipe over a ${under} that keeps its own: clear of it as drawn, on three bodies`, { skip: noSpec }, async () => {
+    const items = [await one(under), await bare(await one(over))];
+    for (const [label, e] of [['spec', null], ['thin', THIN], ['tall', TALL]]) {
+      const { b, ids } = await wearing(items, e), off = await draw(b, false), on = await draw(b), [A, B] = [await surfaces(off.bytes, items), await surfaces(on.bytes, items)], was = through(A, 0, 1), is = through(B, 0, 1), q = report(on, ids[1]);
+      assert.equal(report(off, ids[1])?.clearedOver, undefined, 'without the option, it stays as it was made');
+      assert.deepEqual(q.clearedOver, [ids[0]], label);
+      // (a leg garment's boots are wider than its legs at the ankle and end under its hem: a little stays, and less than before)
+      assert.ok(is <= (under === 'boots' ? 0.03 : 0.01) && is <= was + 0.002, `${label}: ${(is * 100).toFixed(2)} % shows through, ${(was * 100).toFixed(2)} % before`);
+      assert.deepEqual(B.cloth[1].tris, A.cloth[1].tris, `${label}: its own triangles`);
+      assert.deepEqual(B.cloth[0].verts, A.cloth[0].verts, `${label}: the garment under is where it was`);
+      if (is < was) assert.ok(q.cleared.moved > 0 && q.cleared.most < 0.2, `${label}: ${JSON.stringify(q.cleared)}`);
+    }
+  });
+}
+
+test('cleared of what is under it, a mesh keeps its layers in order, takes its small solids along and keeps its own normals where it did not move (W57)', () => {
+  const pos = tube(0.1).position, body = { count: pos.length / 3, pos, joints: { hips: [0, 0.1, 0], leftUpperArm: [0.3, 0.45, 0], leftLowerArm: [0.5, 0.45, 0], leftHand: [0.7, 0.45, 0], rightUpperArm: [-0.3, 0.45, 0], rightLowerArm: [-0.5, 0.45, 0], rightHand: [-0.7, 0.45, 0] } };
+  // cloth with a facing 4 mm inside it and a button on it, over a tube that bulges out through both
+  const join = (...ps) => { const o = { position: [], normal: [], index: [] }; for (const p of ps) { const k = o.position.length / 3; o.position.push(...p.position); o.normal.push(...p.normal); for (const i of p.index) o.index.push(i + k); } return { count: o.position.length / 3, position: Float32Array.from(o.position), normal: Float32Array.from(o.normal), index: Uint32Array.from(o.index) }; };
+  const r = 0.006, button = { position: [r, 0, 0, -r, 0, 0, 0, r, 0, 0, -r, 0, 0, 0, r, 0, 0, -r].map((v, i) => v + [0, 0.25, 0.123][i % 3]), normal: [1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1], index: [0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5] };
+  const n = tube(0.12).count, coat = join(tube(0.12), tube(0.116), button), was = coat.position.slice(), normals = coat.normal.slice();
+  const res = clearMesh(body, [coat], [{ parts: [tube(0.11, { bulge: 0.03 })], cloth: 0.5 }], 0.5, { sewn: { legs: false } });
+  assert.ok(res.moved > 0 && res.most > 0.02 && res.most < 0.06, `${res.most}`);
+  const far = (i) => Math.hypot(coat.position[i * 3], coat.position[i * 3 + 2]);
+  for (let i = 0; i < n; i++) assert.ok(far(i) > far(n + i) + 0.0005, `the facing stays inside: ${far(i)} ${far(n + i)}`);
+  // the button as a whole, by one move
+  const d = (i) => [0, 1, 2].map((c) => coat.position[i * 3 + c] - was[i * 3 + c]), first = d(n * 2);
+  assert.ok(Math.hypot(...first) > 0.02);
+  for (let i = 1; i < 6; i++) d(n * 2 + i).forEach((v, c) => assert.ok(Math.abs(v - first[c]) < 1e-6));
+  // (nothing under it, nothing changed, to the last bit)
+  const same = join(tube(0.12), button), before = [same.position.slice(), same.normal.slice()];
+  assert.equal(clearMesh(body, [same], [{ parts: [tube(0.105)], cloth: 0.1 }], 0.1, { sewn: { legs: false } }).moved, 0);
+  assert.deepEqual([same.position, same.normal], before); assert.equal(normals.length, coat.normal.length);
 });
 
 for (const [over, under] of [['jacket', 'shirt'], ['skirt', 'shirt'], ['belt', 'shirt'], ['robe', 'dress'], ['apron', 'dress'], [['cardigan', { overTop: 'yes' }], 'shirt']]) {

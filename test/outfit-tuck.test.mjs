@@ -261,7 +261,7 @@ test('the top taken off from under a skirt, and put back: the skirt is the skirt
   }
 });
 
-test('while a worn top keeps no recipe, a skirt asked not to be built over its mesh stays as it was made and says so; so does a top worn out over a skirt that keeps none', { skip: noSpec }, async () => {
+test('while a worn top keeps no recipe, a skirt asked not to be built over its mesh stays as it was made and says so; so does a top worn out over a skirt that keeps none, asked the same', { skip: noSpec }, async () => {
   const whole = await outfit(['shirt', 'skirt']), [skirtAlone] = await outfit(['skirt']), worn = await outfit([out('tshirt'), 'skirt']), [teeAlone] = await outfit([out('tshirt')]);
   for (const edits of [null, SHAPES.heavy]) {
     // the outfit's own top, unread: the skirt as the whole outfit has it
@@ -270,13 +270,15 @@ test('while a worn top keeps no recipe, a skirt asked not to be built over its m
     assert.equal(r.fit.items.find((q) => q.id === w.ids[1]).asMade, HELD_BY_UNREAD);
     assert.equal(r.fit.items.find((q) => q.id === w.ids[1]).over, undefined);
     // a top made worn out over a skirt, the skirt unread: the top as the whole outfit has it
-    const c = await draw((await wearing(worn, edits)).b), v = await wearing([worn[0], await bare(worn[1])], edits), q = await draw(v.b);
+    const c = await draw((await wearing(worn, edits)).b), v = await wearing([worn[0], await bare(worn[1])], edits), q = await draw(v.b, { overMesh: false });
     sameWritten(written(q.bytes, 'T-shirt'), written(c.bytes, 'T-shirt'), 'the top', 0);
     assert.equal(q.fit.items.find((x) => x.id === v.ids[0]).asMade, HELD_BY_UNREAD);
     // a top made alone, worn out over an unread skirt: as it was made, and held from nothing
-    const u = await wearing([await bare(skirtAlone), teeAlone], edits), o = await draw(u.b);
+    const u = await wearing([await bare(skirtAlone), teeAlone], edits), o = await draw(u.b, { overMesh: false });
     assert.equal(o.fit.items.find((x) => x.id === u.ids[1]).asMade, undefined);
     assert.equal(o.fit.items.find((x) => x.id === u.ids[1]).over, undefined);
+    // not asked: built out over it (W57a)
+    const h = (await draw(u.b)).fit.items.find((x) => x.id === u.ids[1]); assert.deepEqual([h.over, h.asMade], [[u.ids[0]], undefined]);
   }
   // nothing unread under it: a skirt alone is held from nothing
   const { b, ids } = await wearing([skirtAlone]);
