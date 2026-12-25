@@ -6206,7 +6206,7 @@ export default {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xocialize-code/vrmxa-spec/raw/main/schemas/vrmxs-container.schema.json",
   "title": "VRMX-S scene document inside a container (vrmxs.json as the first entry), scene format version 1",
-  "description": "VRMX-S §4, the column Container (draft 0.1): vrmxs.schema.json, and what a scene that is passed on needs besides.",
+  "description": "VRMX-S §4, the column Container (draft 0.2): vrmxs.schema.json, and what a scene that is passed on needs besides.",
   "type": "object",
   "allOf": [
    {
@@ -6242,7 +6242,7 @@ export default {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xocialize-code/vrmxa-spec/raw/main/schemas/vrmxs.schema.json",
   "title": "VRMX-S scene document (vrmxs.json, or a .vrmxs in a project), scene format version 1",
-  "description": "VRMX-S §4 to §11 (draft 0.1): what holds for both forms, the project's and the container's. What only a container needs is in vrmxs-container.schema.json. Unknown keys, node types and settings are allowed and kept (F5). The rows of §12 that need the other entries, or more than one node, are checked beside the schema, by tools/check/lib/vrmxs.js.",
+  "description": "VRMX-S §4 to §11 (draft 0.2): what holds for both forms, the project's and the container's. What only a container needs is in vrmxs-container.schema.json. Unknown keys, node types and settings are allowed and kept (F5). The rows of §12 that need the other entries, or more than one node, are checked beside the schema, by tools/check/lib/vrmxs.js.",
   "type": "object",
   "required": [
    "format",
@@ -6405,6 +6405,15 @@ export default {
        },
        "x-section": "VRMX-S §8",
        "x-rule": "a behaviour is named by use"
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "$ref": "defs.schema.json#/$defs/nonEmptyText"
+       },
+       "uniqueItems": true,
+       "x-section": "VRMX-S §6",
+       "x-rule": "tags is a list of words, each once"
       }
      },
      "x-section": "VRMX-S §6",
