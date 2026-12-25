@@ -5420,6 +5420,15 @@ export default {
     "x-section": "VRMX-I §2, I23, §13 Type",
     "x-rule": "type, when present, is one of §2's (prop, door, container, pickup, switch, seat, spawnPoint, vehicle; ladder, screen later) or an x-<vendor>.<name>; absent, the item is a prop"
    },
+   "placement": {
+    "enum": [
+     "floor",
+     "wall",
+     "ceiling"
+    ],
+    "x-section": "VRMX-I §4.1, I34, §13 Placement",
+    "x-rule": "placement, when present, is floor, wall or ceiling: where the item belongs in a room; absent, floor"
+   },
    "tags": {
     "$ref": "defs.schema.json#/$defs/tags"
    },
@@ -6414,6 +6423,21 @@ export default {
        "uniqueItems": true,
        "x-section": "VRMX-S §6",
        "x-rule": "tags is a list of words, each once"
+      },
+      "extensions": {
+       "type": "object",
+       "allOf": [
+        {
+         "propertyNames": {
+          "$ref": "defs.schema.json#/$defs/vendorName"
+         },
+         "x-severity": "warning",
+         "x-section": "VRMX-S §11, S11",
+         "x-rule": "extension names without an x-<vendor>. prefix are reserved for the specification"
+        }
+       ],
+       "x-section": "VRMX-S §11, S11",
+       "x-rule": "a node's extensions is an object of named extensions"
       }
      },
      "x-section": "VRMX-S §6",
