@@ -29,6 +29,10 @@
 // by fflate at a fixed level, as the zip writer is. A picture keeps the promise from its kept bytes on: they are read
 // by ../edit/png.js, never by a browser.
 //
+// Rows of thread along the edges and beside the seams (`look.stitch`) are ./stitch.js; pictures put on one place of the
+// cloth and paint on its parts laid out flat (`look.placed`, `look.paint`) are ./placed.js. Over the cloth, its trim, lines
+// and borders lies the paint, then the thread, then the pictures; lace, a belt, a bow and a sleeve's buttons lie over those.
+//
 //   needsBake(look) → whether the look has anything a flat colour can't show
 //   coveredWith(built, look) → the skin a garment hides, less what shows through its lace
 //   liningLook(partLook) → the look a part's lining is painted with when its cloth has lace, else null
@@ -41,6 +45,8 @@
 import { zlibSync } from 'fflate';
 import { CLOSURES, BELT_WIDTH, LACE_WIDTH, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, EDGES } from './families.js';
 import { PICTURE_REPEAT, pictureAt } from './picture.js';
+import { stitchesOn, sewInto, seamInto } from './stitch.js';
+import { placedOn, placeInto, paintOn, paintInto, reaches } from './placed.js';
 
 /**
  * The bake's version: a change to what it paints changes this, as the builder's version does for the shape.
@@ -61,7 +67,8 @@ import { PICTURE_REPEAT, pictureAt } from './picture.js';
  *    pattern bake as before.
  * Since 4, with nothing painted before it changed: a picture is a pattern (`pattern.type: 'image'`, ./picture.js),
  * one repeat PICTURE_REPEAT across at scale 1, laid from three sides as the others are, each side the right way round
- * for who looks at it.
+ * for who looks at it; and rows of thread, placed pictures and paint (./stitch.js, ./placed.js), on a part's texture of up
+ * to 2048 a side.
  */
 export const OUTFIT_BAKE_VERSION = 4;
 
@@ -221,10 +228,14 @@ export function needsBake(look) {
   if (look.gathers || look.pleatPaint) return true;
   // a hood's inside is painted in the lining's colour (partLook marks its look)
   if (look.inside) return true;
+  if (isSewn(look) || look.placed?.length || (look.paint && Object.keys(look.paint).length)) return true;
   const c = look.colors || {};
   if (Array.isArray(look.trimAt) && !look.trimAt.length) return false;
   return (look.trimWidth ?? 0) > 0 && !!c.trim && c.trim.toLowerCase() !== (c.base || '').toLowerCase();
 }
+
+// whether a look has rows of thread
+const isSewn = (look) => !!look?.stitch && [look.stitch.edges, look.stitch.seams].some((k) => k && k !== 'none');
 
 /** The edge a band's free edge is (families.js EDGES): a collar's is the garment's `neck`, a cuff's its `cuff`. */
 const BAND_EDGE = Object.freeze({ collar: 'neck', cuff: 'cuff' });
@@ -339,7 +350,30 @@ export function partLooks(look, parts) {
     }
     if (own.cuffButtons && !(p.frame?.sleeve && p.edges.cuff)) own = { ...own, cuffButtons: null };
     return own;
-  });
+  }).map((own, k) => (own && (own.stitch || own.placed || own.paint) ? workOn(own, parts[k], has) : own));
+}
+
+// Of the thread, the placed pictures and the paint of a look, what one part has: the rows along the edges it has (not
+// a hood's rim nor a petticoat's edge; a waist where two parts are sewn together is a seam, sewn on the lower of the two), the
+// pictures that reach it, its own paint. (parts known by name alone: the cloth has the lot, a band its thread)
+function workOn(look, p, has) {
+  const out = { ...look }, name = p.name;
+  if (look.stitch) {
+    const s = look.stitch, joined = has('shell') && (has('skirt') || has('panel'));
+    let own = null;
+    if (isSewn(look) && !['hat', 'tail', 'glasses', 'hood', 'petticoat', 'tie', 'bow'].includes(name)) {
+      if (!p.edges) own = s;
+      else {
+        const at = s.edges && s.edges !== 'none' ? EDGES.filter((e) => p.edges[e] && !(joined && e === 'waist')) : [];
+        const seams = s.seams && s.seams !== 'none', sewn = seams && joined && (name === 'skirt' || name === 'panel') && p.edges.waist ? ['waist'] : [];
+        if (at.length || sewn.length || (seams && p.seams)) own = { ...s, at, sewn };
+      }
+    }
+    out.stitch = own;
+  }
+  if (look.placed) { const near = look.placed.filter((x) => (p.edges ? reaches(p, x) : name === 'shell')); out.placed = near.length ? near : null; }
+  if (look.paint) out.paint = look.paint[name] ? { [name]: look.paint[name] } : !p.edges && name === 'shell' && Object.keys(look.paint).length ? look.paint : null;
+  return out;
 }
 
 /**
@@ -384,6 +418,8 @@ export function coveredWith(built, look) {
 
 /** The texel a part with a small detail on it is baked at, half the usual one. */
 export const DETAIL_TEXEL = 0.00125;
+/** The texel of a part with thread, a placed picture or paint. Thread is a millimetre or so thick. */
+const WORK_TEXEL = 0.0009;
 
 // how much of a texel a shape covers, from its signed distance inside the shape's edge (d) and the texel's size
 const cover = (d, tri) => clamp01(d / tri + 0.5);
@@ -982,7 +1018,8 @@ function laceLines(part, e, pitch, reach, corners = false) {
   };
   /**
    * A point's place along the edge: where the nearest point of the line is, of the pieces `among` (all of them
-   * when left out). → out[0]: the place in scallops, as `phase`; out[1]: that line's scallop width
+   * when left out). → out[0]: the place in scallops, as `phase`; out[1]: that line's scallop width; out[2]: 1 where the
+   * nearest point is an open line's end (the point lies past it, or square to it), else 0
    */
   const place = (out, px, py, pz, among = null) => {
     let best = Infinity, bq = -1, bt = 0;
@@ -992,6 +1029,7 @@ function laceLines(part, e, pitch, reach, corners = false) {
       if (d2 < best) { best = d2; bq = q; bt = along[0]; }
     }
     if (bq < 0) return false;
+    out[2] = !SL[bq].closed && ((bt === 0 && SK[bq] === 0) || (bt === 1 && SK[bq] === SL[bq].segs - 1)) ? 1 : 0;
     const bl = SL[bq], bs = SA[8 * bq + 6] + SA[8 * bq + 7] * bt;
     if (bl.spans) {
       // A line with corners: the span's own repeats. A point whose nearest point of the line is at a corner (within
@@ -1110,6 +1148,72 @@ function borderAt(motif, f, d, w, pitch, tri) {
   return k * inside;
 }
 
+// ---- rows of thread ----------------------------------------------------------------------------------------------
+
+// how fast a value at a triangle's corners grows across its cloth
+function growth(P, a, b, c, fa, fb, fc) {
+  const de1 = fb - fa, de2 = fc - fa;
+  let g11 = 0, g12 = 0, g22 = 0;
+  for (let k = 0; k < 3; k++) { const d1 = P[3 * b + k] - P[3 * a + k], d2 = P[3 * c + k] - P[3 * a + k]; g11 += d1 * d1; g12 += d1 * d2; g22 += d2 * d2; }
+  const dg = g11 * g22 - g12 * g12;
+  return dg > 1e-18 ? Math.sqrt(Math.max(0, (de1 * de1 * g22 - 2 * de1 * de2 * g12 + de2 * de2 * g11) / dg)) : 0;
+}
+
+// The rows of thread that may cross a triangle, or null: along an edge where its cloth is as far in as they run; beside
+// a seam where its line passes.
+function rowsNear(sewn, P, a, b, c) {
+  let out = null;
+  for (const x of sewn.edges) {
+    const { e } = x;
+    if (Math.min(e[a], e[b], e[c]) > x.most || Math.max(e[a], e[b], e[c]) < x.least) continue;
+    x.near = null;
+    (out ||= []).push({ edge: x });
+  }
+  for (const s of sewn.seams) {
+    const { f, room } = s;
+    if (Math.max(room[a], room[b], room[c]) <= 0) continue;
+    const g = growth(P, a, b, c, f[a], f[b], f[c]);
+    // (where the line is hardly crossed by the cloth it has no place there)
+    if (g < 0.35) continue;
+    if (Math.min(f[a], f[b], f[c]) > s.most * g || Math.max(f[a], f[b], f[c]) < -0.003 * g) continue;
+    let sa = s.s[a], sb = s.s[b], sc = s.s[c];
+    // across a ring's join a triangle's corners are a whole turn apart
+    if (s.turn) { const hi = Math.max(sa, sb, sc), half = s.turn / 2; if (hi - sa > half) sa += s.turn; if (hi - sb > half) sb += s.turn; if (hi - sc > half) sc += s.turn; }
+    (out ||= []).push({ seam: s, g, sa, sb, sc });
+  }
+  return out;
+}
+
+const PLACE = [0, 0, 0];
+// The rows found near a triangle at one of its texels, laid over the colour.
+function sewRows(col, rows, length, P, a, b, c, w0, w1, w2, tri) {
+  for (const r of rows) {
+    if (r.seam) {
+      const s = r.seam, room = w0 * s.room[a] + w1 * s.room[b] + w2 * s.room[c];
+      if (room <= 0) continue;
+      const d = (w0 * s.f[a] + w1 * s.f[b] + w2 * s.f[c]) / r.g;
+      if (d < -0.003 || d > s.most) continue;
+      seamInto(col, d, tri);
+      const along = (w0 * r.sa + w1 * r.sb + w2 * r.sc) / s.period;
+      for (const row of s.rows) if (Math.abs(d - row.off) < 0.006) sewInto(col, s.colour, row.kind, length, d - row.off, along, s.period, tri);
+      continue;
+    }
+    const x = r.edge, d = w0 * x.e[a] + w1 * x.e[b] + w2 * x.e[c];
+    if (d < x.least || d > x.most) continue;
+    if (!x.near) {
+      const mid = [0, 1, 2].map((k) => (P[3 * a + k] + P[3 * b + k] + P[3 * c + k]) / 3);
+      let r2 = 0;
+      for (const i of [a, b, c]) { const dx = P[3 * i] - mid[0], dy = P[3 * i + 1] - mid[1], dz = P[3 * i + 2] - mid[2]; r2 = Math.max(r2, dx * dx + dy * dy + dz * dz); }
+      x.near = x.line.nearTo(mid[0], mid[1], mid[2], Math.sqrt(r2) + 2 * tri);
+    }
+    if (!x.line.place(PLACE, w0 * P[3 * a] + w1 * P[3 * b] + w2 * P[3 * c], w0 * P[3 * a + 1] + w1 * P[3 * b + 1] + w2 * P[3 * c + 1], w0 * P[3 * a + 2] + w1 * P[3 * b + 2] + w2 * P[3 * c + 2], x.near) || PLACE[2]) continue;
+    for (const row of x.rows) if (Math.abs(d - row.off) < 0.006) sewInto(col, x.colour, row.kind, length, d - row.off, PLACE[0], PLACE[1], tri);
+  }
+}
+
+/** The metres one unit of a part's u and of its v cover on its cloth (./placed.js sheetOf). */
+export const clothScale = (part) => uvScale(part, part.restCloth || part.restPosition);
+
 // How many metres one unit of u and one unit of v cover on the part at rest, averaged over the part by area. P: the
 // rest shape it is measured on (the skin a shell was grown from, or its cloth).
 function uvScale(part, P = part.restPosition) {
@@ -1190,11 +1294,24 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
   // a picture: the tile the look names, of those given (./picture.js readPicture). A look that names none is plain
   const tile = look?.pattern?.type === 'image' && look.pattern.image ? pictures?.[look.pattern.image] : null;
   if (look?.pattern?.type === 'image' && look.pattern.image && !tile?.levels) throw new Error(`the look's picture (${look.pattern.image}) was not given to the bake`);
-  // (a picture is fine work, as a closure is: its marks are a millimetre or two wide)
+  // paint on the part laid out flat, pictures put on it, and rows of thread: along an edge past what is painted there
+  const paint = look?.paint ? paintOn(part, look, pictures) : null, placed = look?.placed?.length ? placedOn(look, pictures) : null;
+  const sewn = isSewn(look) ? stitchesOn(part, look, {
+    line: (e, pitch, reach, corners) => laceLines(part, e, pitch, reach, corners),
+    past: (name) => {
+      const e = part.edges[name], lines = details?.stripes?.at.find((x) => x.e === e), edge = border?.edges.find((x) => x.name === name), off = laceW[name] || 0;
+      const banded = trimW > 0 && look.colors?.trim && look.colors.trim.toLowerCase() !== (look.colors.base || '').toLowerCase() && (Array.isArray(look.trimAt) ? look.trimAt.includes(name) : true);
+      const band = banded ? off + trimW : 0;
+      return { band, from: Math.max(off, band, lines ? lines.start + off + details.stripes.count * (STRIPE.width + STRIPE.gap) - STRIPE.gap : 0, edge ? edge.off + edge.w : 0) };
+    },
+  }) : null;
+  const work = !!(paint || placed || sewn);
+  // (a picture is fine work, as a closure is: its marks are a millimetre or two wide; thread is finer still)
+  if (work) texel ||= WORK_TEXEL;
   texel ||= details?.finer ? DETAIL_TEXEL / 2 : details?.fine || lace || border || tile ? DETAIL_TEXEL : 0.0025;
   if (lace) lace.dots = LACE.dot[1] * lace.width >= texel;
   // (lace's holes are a few millimetres across: a part with lace is baked up to twice as wide and as high)
-  maxSize ||= lace ? 2048 : 1024;
+  maxSize ||= lace || work ? 2048 : 1024;
   const front = details?.closure && details.open ? part.edges.front : null;
   const RC = part.restCloth || RP;
   // a pattern is laid on the cloth's own rest shape. A lathe's is its rest shape; a shell's stands off the skin it
@@ -1202,7 +1319,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
   const RCN = part.restClothNormal || RN, ownCloth = RC !== RP || RCN !== RN;
   const type = tile ? 'image' : BAKED_PATTERNS.includes(look?.pattern?.type) ? look.pattern.type : 'none';
   // where the pattern is read: on the cloth, when the part has a cloth of its own and the look a pattern
-  const laid = ownCloth && type !== 'none';
+  const laid = ownCloth && (type !== 'none' || work);
   const closure = details?.closure || null, zipOnEdge = !!front && closure.type === 'zip';
   const stripes = details?.stripes || null;
   // a gathered part's folds (./build.js hangStrip): how many across its UVs, which way they start, and where down
@@ -1227,7 +1344,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
     // knit on most shells, dots on a sweatshirt or a jacket; a trousers' denim keeps its size. A picture's texture
     // is always sized on its cloth
     const [cu0, cv0] = uvScale(part, RC);
-    if (tile || Math.max((u1 - u0) * cu0 / W, (v1 - v0) * cv0 / H) > (SOFTENS[type] ?? Infinity) * (PERIOD[type] ?? 0.04) / (look.pattern.scale || 1)) {
+    if (tile || work || Math.max((u1 - u0) * cu0 / W, (v1 - v0) * cv0 / H) > (SOFTENS[type] ?? Infinity) * (PERIOD[type] ?? 0.04) / (look.pattern.scale || 1)) {
       su = cu0; sv = cv0;
       W = clampSize((u1 - u0) * su / texel); H = clampSize((v1 - v0) * sv / texel);
     }
@@ -1300,6 +1417,7 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
     const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(H - 1, Math.floor(Math.max(ay, by, cy)));
     // (a border: the pieces of each edge's line near this triangle, found when its first texel asks)
     if (border) for (const x of border.edges) x.near = null;
+    const rows = sewn ? rowsNear(sewn, RC, a, b, c) : null;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px = x + 0.5, py = y + 0.5;
       const w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d;
@@ -1390,6 +1508,13 @@ export function bakePart(part, look, { texel = 0, maxSize = 0, minSize = 32, pic
           const k = borderAt(border.motif, at2[0], db, x.w, at2[1], tri);
           if (k > 0) { col0 += (border.colour[0] - col0) * k; col1 += (border.colour[1] - col1) * k; col2 += (border.colour[2] - col2) * k; }
         }
+      }
+      if (work) {
+        col[0] = col0; col[1] = col1; col[2] = col2;
+        if (paint) paintInto(col, paint, w0 * uv[2 * a] + w1 * uv[2 * b] + w2 * uv[2 * c], w0 * uv[2 * a + 1] + w1 * uv[2 * b + 1] + w2 * uv[2 * c + 1], Math.max(1 / (W * cu), 1 / (H * cv)));
+        if (rows) sewRows(col, rows, sewn.length, RC, a, b, c, w0, w1, w2, triP);
+        if (placed) placeInto(col, placed, q, qn, triP);
+        col0 = col[0]; col1 = col[1]; col2 = col[2];
       }
       let al = 1;
       if (lace) {

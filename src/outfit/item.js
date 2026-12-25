@@ -30,7 +30,7 @@ import { makeGarment, buildValues, BAND_NAMES, HANG_NAMES, OUTFIT_BUILDER_VERSIO
 import { underOf, wornOver, buildOutfit } from './layers.js';
 import { rigRest } from './swing.js';
 import { needsBake, partLooks, liningLook, bakePart, encodePng, OUTFIT_BAKE_VERSION } from './bake.js';
-import { PICTURE_ID, pictureId, readPicture } from './picture.js';
+import { PICTURE_ID, pictureId, picturesIn, readPicture } from './picture.js';
 import { addChange } from './place.js';
 
 export { underOf };
@@ -352,12 +352,13 @@ export function garmentModel(spec, body, built, recipe, { name = 'Garment', pict
 }
 
 /**
- * What an outfit item keeps of its recipe: the document written into the extension. A recipe whose pattern is a
- * picture names where the picture is kept beside it (`pictures`: { id: its path in the extension }).
+ * What an outfit item keeps of its recipe: the document written into the extension. A recipe whose look paints with
+ * pictures (as its pattern, put on a place, as paint) names where each is kept beside it (`pictures`: { id: its path in
+ * the extension }).
  */
 export function recipeDocument(recipe, { under = 0, over = [], parts = null } = {}) {
-  const pic = pictureOf(recipe);
-  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(bakesAny(recipe, parts) ? { bake: OUTFIT_BAKE_VERSION } : {}), ...(pic ? { pictures: { [pic]: `${OUTFIT_PICTURES}/${pic}.png` } } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
+  const pics = picturesIn(recipe.look);
+  return { format: 'vrmx-outfit-recipe', version: RECIPE_VERSION, builder: OUTFIT_BUILDER_VERSION, ...(bakesAny(recipe, parts) ? { bake: OUTFIT_BAKE_VERSION } : {}), ...(pics.length ? { pictures: Object.fromEntries(pics.map(({ id }) => [id, `${OUTFIT_PICTURES}/${id}.png`])) } : {}), recipe: clone(recipe), build: { values: buildValues(recipe), under, over: over.map(clone) } };
 }
 
 /**
@@ -399,15 +400,15 @@ export async function outfitItem(vrm, recipe, opts = {}) {
   const over = wornOver(set, { [AS_BEFORE]: asBefore }).at(-1).map((j) => set[j]);
   const under = opts.under ?? underOf(set).at(-1);
   const built = opts.built || (over.length ? buildOutfit(body, [...over, recipe], { [AS_BEFORE]: asBefore }).at(-1) : makeGarment(body, recipe, { under }));
-  // a picture pattern: its kept bytes, which must be the ones its id names
-  const pic = pictureOf(recipe);
-  let picture = null;
-  if (pic) {
-    picture = opts.pictures?.[pic];
-    if (!(picture instanceof Uint8Array)) throw new Error(`the recipe's picture (${pic}) was not given`);
-    if (!PICTURE_ID.test(pic) || (await pictureId(picture)) !== pic) throw new Error(`the picture given as ${pic} is not the one that id names`);
+  // the pictures its look paints with: their kept bytes, which must be the ones their ids name
+  const pics = picturesIn(recipe.look), tiles = {};
+  for (const { id, large } of pics) {
+    const picture = opts.pictures?.[id];
+    if (!(picture instanceof Uint8Array)) throw new Error(`the recipe's picture (${id}) was not given`);
+    if (!PICTURE_ID.test(id) || (await pictureId(picture)) !== id) throw new Error(`the picture given as ${id} is not the one that id names`);
+    tiles[id] = readPicture(picture, { large });
   }
-  const model = garmentModel(spec, body, built, recipe, { name, pictures: pic ? { [pic]: readPicture(picture) } : null });
+  const model = garmentModel(spec, body, built, recipe, { name, pictures: pics.length ? tiles : null });
   // shoes raise the wearer by their sole: how far below the floor they reach (VRMX-W §7.1)
   let lift;
   if (type === 'shoes') {
@@ -427,7 +428,7 @@ export async function outfitItem(vrm, recipe, opts = {}) {
     extensions: {
       [OUTFIT_EXTENSION]: {
         data: { format: doc.format, version: doc.version, builder: doc.builder, file: OUTFIT_RECIPE_FILE },
-        files: { [OUTFIT_RECIPE_FILE]: new TextEncoder().encode(JSON.stringify(doc, null, 1)), ...(pic ? { [doc.pictures[pic]]: picture } : {}) },
+        files: { [OUTFIT_RECIPE_FILE]: new TextEncoder().encode(JSON.stringify(doc, null, 1)), ...Object.fromEntries(pics.map(({ id }) => [doc.pictures[id], opts.pictures[id]])) },
       },
     },
   });

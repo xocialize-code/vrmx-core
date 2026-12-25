@@ -17,7 +17,7 @@
 import { AS_BEFORE } from './then.js';
 import { makeSurface, nearest, rayHit } from '../fit/geom.js';
 import { invert, hypot } from '../math.js';
-import { FAMILIES, FIELDS, opensFront } from './families.js';
+import { FAMILIES, FIELDS, opensFront, hasSeams } from './families.js';
 import { outfitLandmarks } from './levels.js';
 import { BODY_REGIONS } from './body.js';
 import { clearInner, clearHung, layerGap } from './clear.js';
@@ -2866,5 +2866,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const rig = chains ? { bones: chains.bones, springs: chains.springs, colliders: chains.colliders } : null;
   // a placed garment no longer hides skin its cloth has left (W48)
   if (placing.length && covered) covered = coveredPlaced(covered, body, parts);
+  // where its cloth has seams, for the thread beside them (./stitch.js seamLines)
+  if (shell && hasSeams(fam, st, v) && fam !== 'apron') shell.seams = isLegs(fam) ? 'legs' : 'body';
+  const skirt = parts.find((p) => p.name === 'skirt');
+  if (skirt && !(v.pleats > 0) && hasSeams(fam, st, v)) skirt.seams = 'skirt';
   return { parts, covered, skinOf, landmarks: L, cloth: v.thickness, cleared, rig, family: fam };
 }

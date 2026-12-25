@@ -3,10 +3,11 @@
 // read. An item keeps the recipe it was made from (VRMXW W14).
 
 import { Validator } from '@cfworker/json-schema';
-import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, fieldsOf } from './families.js';
+import { FIELDS, FAMILIES, FAMILY_NAMES, PATTERN_TYPES, PRINT_MODES, SHADINGS, CLOSURES, BELT_WIDTH, LACE_WIDTH, EDGES, STRIPES_MAX, CUFF_BUTTONS_MAX, BORDERS, BORDER_WIDTH, STITCHES, STITCH_LENGTH, PLACED_MAX, PLACED_WIDTH, fieldsOf } from './families.js';
 import { closureOf } from './bake.js';
 import { PRESETS } from './presets.js';
 import { PLACE_MOST, PLACE_LIMITS } from './place.js';
+import { PICTURE_ID } from './picture.js';
 
 export const RECIPE_VERSION = 1;
 
@@ -17,6 +18,7 @@ export const EVIDENCE_HOW = Object.freeze(['exact', 'bin', 'guess']);
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const HEX = '^#[0-9a-fA-F]{6}$';
+const vec3 = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } };
 
 function defaultLook() {
   return {
@@ -143,6 +145,28 @@ const lookSchema = {
       description: 'an ornamental border, painted: a motif repeated along edges, in from any lace, trim and stripes there. Its colour, its width in metres (the motif\'s height), the motif, and the edges it follows',
       properties: { color: { type: 'string', pattern: HEX }, width: { type: 'number', minimum: BORDER_WIDTH.min, maximum: BORDER_WIDTH.max }, motif: { enum: [...BORDERS] }, at: { type: 'array', items: { enum: [...EDGES] }, uniqueItems: true } },
     },
+    // (the three below are left out of a look that has none of them)
+    stitch: {
+      type: ['object', 'null'], required: ['edges', 'seams'], additionalProperties: false,
+      description: 'rows of thread, painted (./stitch.js): along the garment\'s hems and other free edges, and beside its seams, each one row, two, or a zigzag; a stitch\'s length in metres; the thread\'s colour (when absent, denim\'s orange or a shade of the cloth)',
+      properties: { edges: { enum: [...STITCHES] }, seams: { enum: [...STITCHES] }, length: { type: 'number', minimum: STITCH_LENGTH.min, maximum: STITCH_LENGTH.max }, color: { type: 'string', pattern: HEX } },
+    },
+    placed: {
+      type: ['array', 'null'], maxItems: PLACED_MAX,
+      description: 'pictures put on one place of the cloth, the last on top (./placed.js): the picture\'s id, the place on the cloth at rest (metres), the way the cloth faces there, which way is up on it, the picture\'s width in metres and its turn in degrees',
+      items: {
+        type: 'object', required: ['image', 'at', 'facing', 'up', 'width'], additionalProperties: false,
+        properties: { image: { type: 'string', pattern: PICTURE_ID.source }, at: vec3, facing: vec3, up: vec3, width: { type: 'number', minimum: PLACED_WIDTH.min, maximum: PLACED_WIDTH.max }, turn: { type: 'number', minimum: -180, maximum: 180 } },
+      },
+    },
+    paint: {
+      type: ['object', 'null'], description: 'paint on the cloth laid out flat: for each part of the garment by its name, the picture\'s id and the piece of the part\'s UVs it covers ([u0, v0, u1, v1])',
+      propertyNames: { pattern: '^[a-z]+$' },
+      additionalProperties: {
+        type: 'object', required: ['image', 'rect'], additionalProperties: false,
+        properties: { image: { type: 'string', pattern: PICTURE_ID.source }, rect: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number' } } },
+      },
+    },
     placket: { type: 'boolean', description: 'kept from before closures had kinds: a button strip in the trim colour, read when `closure` is absent' },
   },
 };
@@ -160,8 +184,6 @@ const evidenceSchema = {
     },
   },
 };
-
-const vec3 = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } };
 
 /** The recipe's JSON Schema (2020-12): one branch for each family and style, holding exactly that style's values. */
 export const RECIPE_SCHEMA = Object.freeze({
@@ -246,6 +268,9 @@ export function checkRecipe(recipe, { where = '' } = {}) {
   // a picture pattern names its picture (./picture.js): without one there is nothing to paint
   const pat = recipe.look?.pattern;
   if (pat?.type === 'image' && !(typeof pat.image === 'string' && pat.image)) add('outfit.picture', '/look/pattern/image', 'a picture pattern names its picture');
+  // a placed picture faces somewhere, and a piece of paint has a size
+  (Array.isArray(recipe.look?.placed) ? recipe.look.placed : []).forEach((p, k) => { for (const key of ['facing', 'up']) if (Array.isArray(p?.[key]) && !p[key].some((x) => Math.abs(x) > 1e-3)) add('outfit.placed', `/look/placed/${k}/${key}`, `${key} is a direction: it can't be 0, 0, 0`); });
+  for (const [name, p] of Object.entries(recipe.look?.paint || {})) if (Array.isArray(p?.rect) && !(p.rect[2] > p.rect[0] && p.rect[3] > p.rect[1])) add('outfit.paint', `/look/paint/${name}/rect`, 'a piece of paint covers a rectangle: its second corner is past its first');
   return out;
 }
 

@@ -364,6 +364,22 @@ export const BORDERS = Object.freeze(['diamonds', 'zigzag', 'waves', 'key']);
 /** A border's width, in metres: how tall its motif is, across the edge it follows. */
 export const BORDER_WIDTH = Object.freeze({ min: 0.012, max: 0.06, default: 0.03 });
 
+/** How a row of thread is sewn (./stitch.js): one row, two, or a zigzag. */
+export const STITCHES = Object.freeze(['none', 'single', 'double', 'zigzag']);
+/** A stitch's length, in metres. */
+export const STITCH_LENGTH = Object.freeze({ min: 0.002, max: 0.012, default: 0.004 });
+
+/** How many pictures a garment may have put on it (./placed.js), and how wide one is, in metres. */
+export const PLACED_MAX = 12;
+export const PLACED_WIDTH = Object.freeze({ min: 0.01, max: 0.6, default: 0.16 });
+/** The longer side such a picture is kept at, in pixels, at most: 60 cm of cloth has some 660 texels. */
+export const PLACED_PICTURE_MAX = 512;
+/**
+ * Paint (./placed.js): the sheet a person paints on, in pixels a side; the largest painted sheet taken back; and what
+ * is kept of it for each part, in pixels on its longer side and in bytes.
+ */
+export const PAINT_MAX = Object.freeze({ sheet: 2048, source: 4096, side: 1024, bytes: 3000000 });
+
 /**
  * The painted details each family takes (./bake.js draws them; a designer offers only these): a `closure` down the
  * front, a `belt` at the waist, a `bow` at the collar, `cuffButtons` at the sleeves' ends. A family not named here
@@ -471,6 +487,31 @@ export function laceEdgesOf(family, style, values = {}) {
  * reasons, since its motif is laid out along the edge's line as lace's scallops are.
  */
 export const borderEdgesOf = (family, style, values = {}) => laceEdgesOf(family, style, values);
+
+// where two parts of a garment are sewn together at the waist: a dress's or a robe's bodice and its skirt, an apron's
+// bib and its panel
+const waistSewn = (family, style) => family === 'dress' || family === 'apron' || (family === 'outer' && style === 'robe');
+
+/**
+ * The edges a row of thread can follow (`look.stitch.edges`): a garment's edges (edgesOf) but the waist where two parts
+ * are sewn together (a seam: seamsOf) and the neckline under a hood (a fold, with no edge). Hats, tails and glasses take
+ * none.
+ */
+export function stitchEdgesOf(family, style, values = {}) {
+  if (family === 'headwear' || family === 'tail' || family === 'eyewear') return [];
+  const hooded = !!values.hood && values.hood !== 'none';
+  return edgesOf(family, style, values).filter((e) => !(waistSewn(family, style) && e === 'waist') && !(hooded && e === 'neck'));
+}
+
+/**
+ * Whether a garment has seams a row of thread can run beside (`look.stitch.seams`): the lines ./stitch.js seamLines finds
+ * on a trunk with its sleeves, on legs and down the sides of a skirt without pleats, and a waist where two parts are
+ * sewn together.
+ */
+export function hasSeams(family, style, values = {}) {
+  if (family === 'skirt') return !(values.pleats > 0) && !['left', 'right', 'sides'].includes(values.slit);
+  return waistSewn(family, style) || family === 'legs' || family === 'top' || family === 'outer' || (family === 'inner' && style !== 'brief');
+}
 
 /** The values a family and style use, or null when either is unknown. */
 export function fieldsOf(family, styleName) {

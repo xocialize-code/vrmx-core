@@ -17,6 +17,7 @@
 
 import { decodePng, encodePng } from '../edit/png.js';
 import { sha256, sha12 } from '../hash.js';
+import { PAINT_MAX } from './families.js';
 
 /** A kept picture's longer side, in pixels, at most. */
 export const PICTURE_MAX = 256;
@@ -67,17 +68,18 @@ function premultiplied(data, n) {
 /**
  * A picture as given → the PNG it is kept as: reduced to PICTURE_MAX pixels on its longer side when it is larger
  * (each kept pixel the mean of the pixels it covers, colour weighed by alpha), 8-bit RGBA. A place with no alpha
- * keeps no colour.
+ * keeps no colour. opts.max: another longest side, for a picture that is there once (families.js PLACED_PICTURE_MAX,
+ * PAINT_MAX.side).
  * @param {{ width: number, height: number, data: ArrayLike<number> }} picture  RGBA, rows top to bottom
  * @returns {Uint8Array}
  */
-export function makePicture({ width, height, data }) {
+export function makePicture({ width, height, data }, { max = PICTURE_MAX } = {}) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error('a picture has a width and a height in whole pixels');
   if (width > PICTURE_SOURCE_MAX || height > PICTURE_SOURCE_MAX) throw new Error(`a picture is given at ${PICTURE_SOURCE_MAX} pixels a side at most (this one is ${width} × ${height})`);
   if (data?.length !== width * height * 4) throw new Error('a picture is given as RGBA, four bytes a pixel');
   const long = Math.max(width, height);
   let w = width, h = height;
-  if (long > PICTURE_MAX) { w = Math.max(1, Math.round((width * PICTURE_MAX) / long)); h = Math.max(1, Math.round((height * PICTURE_MAX) / long)); }
+  if (long > max) { w = Math.max(1, Math.round((width * max) / long)); h = Math.max(1, Math.round((height * max) / long)); }
   const pre = boxes(premultiplied(data, width * height), width, height, w, h);
   const out = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) {
@@ -98,14 +100,18 @@ export async function pictureId(png) {
  * A kept picture's bytes → a tile, what the bake samples. Refuses what makePicture would not have written: more than
  * PICTURE_BYTES_MAX bytes, more than PICTURE_MAX pixels a side, or not a PNG ../edit/png.js reads.
  *
+ * opts.large: it is there once (./placed.js: put on a place, or a part's paint) and may be larger: PAINT_MAX's side and
+ * bytes.
+ *
  * → { width, height, opaque, levels }. levels: the picture and its halvings down to one pixel, each { w, h, d } with
  * d the colour times its alpha and the alpha, 0..1, four floats a pixel, rows top to bottom; each level is the mean
  * of the picture itself over its pixels' boxes.
  */
-export function readPicture(png) {
+export function readPicture(png, { large = false } = {}) {
   if (!(png instanceof Uint8Array)) throw new Error('a picture is kept as PNG bytes');
-  if (png.length > PICTURE_BYTES_MAX) throw new Error(`a kept picture is ${PICTURE_BYTES_MAX} bytes at most (this one is ${png.length})`);
-  const { width, height, data } = decodePng(png, { max: PICTURE_MAX });
+  const most = large ? PAINT_MAX.bytes : PICTURE_BYTES_MAX;
+  if (png.length > most) throw new Error(`a kept picture is ${most} bytes at most (this one is ${png.length})`);
+  const { width, height, data } = decodePng(png, { max: large ? PAINT_MAX.side : PICTURE_MAX });
   const n = width * height, pre = premultiplied(data, n);
   let opaque = true;
   for (let i = 3; i < n * 4; i += 4) if (data[i] !== 255) { opaque = false; break; }
@@ -117,11 +123,26 @@ export function readPicture(png) {
   return { width, height, opaque, levels };
 }
 
-/** Kept pictures by id → their tiles by id (readPicture each). */
-export function readPictures(pictures) {
-  const out = {};
-  for (const [id, png] of Object.entries(pictures || {})) out[id] = readPicture(png);
+/**
+ * Kept pictures by id → their tiles by id (readPicture each). look: only those it paints with are read, and those it
+ * shows once may be larger.
+ */
+export function readPictures(pictures, look = null) {
+  const out = {}, of = look && Object.fromEntries(picturesIn(look).map((p) => [p.id, p]));
+  for (const [id, png] of Object.entries(pictures || {})) if (!of || of[id]) out[id] = readPicture(png, { large: !!of?.[id].large });
   return out;
+}
+
+/**
+ * Every picture a look paints with: [{ id, large (whether it is there once, and so may be larger than one that repeats) }],
+ * each named once: the one its pattern repeats, those put on a place, and each part's paint.
+ */
+export function picturesIn(look) {
+  const out = new Map(), add = (id, large) => { if (typeof id === 'string' && id) out.set(id, large || !!out.get(id)); };
+  if (look?.pattern?.type === 'image') add(look.pattern.image, false);
+  for (const p of Array.isArray(look?.placed) ? look.placed : []) add(p?.image, true);
+  for (const p of Object.values(look?.paint || {})) add(p?.image, true);
+  return [...out].map(([id, large]) => ({ id, large }));
 }
 
 // a level's colour at a place, its four nearest pixels blended; the picture repeats both ways
