@@ -22,6 +22,7 @@ import { paintBlush, overlayColour, hairStrandTexture } from '../pixels.js';
 import { HAIR_MARK } from '../merge.js';
 import { readAccessor } from '../../glb.js';
 import { fitPositions, turnVectors, adjustEdited } from '../../closet/fit.js';
+import { HEAD_SKIN, scalpMap, hatMap, joinHats, pressPoints, holdWeights, restMatrices, restOf, shownAt, shownNormals, keptAt, keptNormals } from '../../closet/hats.js';
 import { hypot } from '../../math.js';
 
 const FACE_SKIN = /(^|_)Face_\d+_SKIN/i;
@@ -337,6 +338,77 @@ export function createLiveEdits(vrm, data) {
       attr.needsUpdate = true;
     }
     scene.traverse((o) => { if (o.isMesh && o.geometry?.boundingSphere) o.geometry.boundingSphere = null; });
+    under.scalp = null; // the head hair is pressed onto is another now
+  }
+
+  // ---- the hair under a hat (VRMXA §5.2, D53; closet/hats.js) ------------------------------------------------------
+  // The last thing done to the hair: over the fine-tuning's positions and normals, which fit() writes anew each time.
+  // scalp and hats are measured again only when the head or what is worn changed; weights: geometry → the hair's own joints
+  // and weights and the attributes made for it, whose values are written, so a WebGPU material is rebuilt once at most.
+  const under = { worn: null, scalp: null, hats: null, key: '', version: 0, by: [], weights: new Map(), rest: null, places: new Map() };
+  const itemOf = (o) => { for (let p = o; p; p = p.parent) if (p.userData?.vrmxaFit) return p.userData.vrmxaFit.item; return null; };
+  // how a mesh's points lie in the model at rest: hats.js restOf, by the geometry's own vertices
+  function placeOf(o) {
+    if (under.places.has(o)) return under.places.get(o);
+    const fv = fileVertices(o), mi = Number(String(o.userData.piece).split('/')[0]), n = json.nodes.findIndex((x) => x.mesh === mi);
+    const of = fv && n >= 0 ? restOf(json, bin, n, fv.prim, (under.rest ||= restMatrices(json))) : null, r = of ? (v) => of(fv.used[v]) : null;
+    under.places.set(o, r);
+    return r;
+  }
+  function surfaceOf(meshes) {
+    const verts = [], tris = [];
+    for (const o of meshes) {
+      const first = verts.length / 3, idx = o.geometry.index;
+      for (const v of shownAt(o.geometry.attributes.position.array, placeOf(o))) verts.push(v);
+      for (let i = 0; i < (idx ? idx.count : verts.length / 3 - first); i++) tris.push(first + (idx ? idx.getX(i) : i));
+    }
+    return { verts, tris };
+  }
+  function weightsBack() {
+    for (const [g, k] of under.weights) { if (!k.on) continue; k.J.array.set(k.joints); k.W.array.set(k.weights); k.J.needsUpdate = k.W.needsUpdate = true; k.on = false; }
+  }
+  function pressNow() {
+    under.by = [];
+    const hair = [], skin = [], worn = new Map();
+    if (under.worn && lm?.head) scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes?.position || !o.userData.piece) return;
+      const id = itemOf(o), it = under.worn.find((x) => x.id === id);
+      if (mats(o).some((m) => m.userData?.[HAIR_MARK] === 'piece') || it?.withHair) hair.push(o);
+      else if (it) { if (it.pressHair !== false) worn.set(it, [...(worn.get(it) || []), o]); }
+      else if (mats(o).some((m) => HEAD_SKIN.test(m.name || ''))) skin.push(o);
+    });
+    if (!hair.length || !worn.size || !skin.length) { weightsBack(); return; }
+    const key = `${under.version} ${[...worn.keys()].map((it) => `${it.id}${JSON.stringify(lastAdjusts[it.id] || null)}`).join()}`;
+    if (!under.scalp || under.key !== key) {
+      under.scalp ||= scalpMap(lm.head.c, surfaceOf(skin));
+      const list = [...worn].map(([it, meshes]) => ({ id: it.id, map: hatMap(lm.head.c, surfaceOf(meshes), under.scalp) })).filter((x) => x.map);
+      under.hats = joinHats(list.map((x) => x.map));
+      under.ids = list.map((x) => x.id);
+      under.key = key;
+    }
+    if (!under.hats) { weightsBack(); return; }
+    under.by = under.ids;
+    const head = vrm.humanoid?.getRawBoneNode?.('head') || null;
+    const parts = hair.map((o) => ({ pos: shownAt(o.geometry.attributes.position.array, placeOf(o)), normals: shownNormals(o.geometry.attributes.normal?.array || null, placeOf(o)) }));
+    const done = pressPoints(lm.head.c, parts, under.hats, under.scalp);
+    hair.forEach((o, i) => {
+      const g = o.geometry, r = done[i], at = o.isSkinnedMesh && head ? o.skeleton.bones.indexOf(head) : -1;
+      if (at >= 0 && (r || under.weights.has(g))) {
+        let k = under.weights.get(g);
+        if (!k) {
+          const n = g.attributes.position.count, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, joints = new Uint16Array(n * 4), weights = new Float32Array(n * 4);
+          for (let v = 0; v < n; v++) for (let c = 0; c < 4; c++) { joints[v * 4 + c] = si.getComponent(v, c); weights[v * 4 + c] = sw.getComponent(v, c); }
+          under.weights.set(g, k = { joints, weights, J: new THREE.Uint16BufferAttribute(joints.slice(), 4), W: new THREE.Float32BufferAttribute(weights.slice(), 4), on: false });
+          g.setAttribute('skinIndex', k.J); g.setAttribute('skinWeight', k.W);
+        }
+        const w = r ? holdWeights(k.joints, k.weights, r.held, at) : k;
+        k.J.array.set(w.joints); k.W.array.set(w.weights); k.J.needsUpdate = k.W.needsUpdate = true; k.on = true;
+      }
+      if (!r?.moved) return;
+      g.attributes.position.array.set(keptAt(r.pos, placeOf(o))); g.attributes.position.needsUpdate = true;
+      if (r.normals) { g.attributes.normal.array.set(keptNormals(r.normals, placeOf(o))); g.attributes.normal.needsUpdate = true; }
+      g.computeBoundingSphere();
+    });
   }
 
   // ---- the hair piece following the head's shape (VRMXW §7 `head`; headFollow.js) ---------------------------
@@ -615,6 +687,7 @@ export function createLiveEdits(vrm, data) {
       if (applyHeadFollow(face)) { keys.body = null; if (keys.fit != null) { keys.fit = null; this.fit(lastAdjusts); } }
       applyBody(edits.body, face.bones, Number.isFinite(lift) ? lift : 0);
       applyShapes(face);
+      if (under.worn && !under.scalp) { keys.fit = null; this.fit(lastAdjusts); }
       applyFaceColours(face);
       applyBlush(face);
       applyDrawnHair(edits.hairDesign);
@@ -706,6 +779,19 @@ export function createLiveEdits(vrm, data) {
         }
         o.geometry.computeBoundingSphere();
       });
+      if (under.worn || under.weights.size) pressNow();
+    },
+    /**
+     * The hair under a hat, live (VRMXA §5.2, D53): pressed as avatar.vrm has it, after every change of the fit from now
+     * on. worn: what the character wears, [{ id, pressHair, withHair }] (closet/avatar.js pressOf); null or none lets the
+     * hair out again. → the ids of the hats it is under
+     */
+    press(worn = null) {
+      under.worn = worn?.length ? worn : null;
+      under.key = '';
+      keys.fit = null;
+      this.fit(lastAdjusts);
+      return [...under.by];
     },
     /**
      * Spec-fit's result (fit/worn.js fitWorn, `accessors`: POSITION accessor → { pos, normals, targets }, in
@@ -724,7 +810,7 @@ export function createLiveEdits(vrm, data) {
         if (!prim) return;
         const g = o.geometry;
         const e = accessors?.get?.(prim.attributes.POSITION) || null;
-        if (!specOrig.has(g)) specOrig.set(g, { normal: g.attributes.normal?.array.slice() || null, morphs: (g.morphAttributes?.position || []).map((a) => a.array.slice()) });
+        if (!specOrig.has(g)) specOrig.set(g, { normal: (normalBase.get(g) || g.attributes.normal?.array)?.slice() || null, morphs: (g.morphAttributes?.position || []).map((a) => a.array.slice()) });
         if (!fitOrig.has(g)) fitOrig.set(g, g.attributes.position.array.slice());
         const orig = specOrig.get(g);
         if (!e) {
@@ -746,6 +832,7 @@ export function createLiveEdits(vrm, data) {
         });
       });
       keys.fit = null;
+      under.version++; // a hood may lie elsewhere
       this.fit(lastAdjusts);
     },
     /** A mesh's primitive in the loaded file, its POSITION accessor, and the file's vertex of each geometry vertex. */

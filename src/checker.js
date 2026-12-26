@@ -445,6 +445,7 @@ async function checkItemInto(input, opts, R, where) {
     }
     if (m.kind === 'pin' && fit.method && fit.method !== 'pin') R.warn('item.fit', at('fit.method'), 'a pinned item is fitted by "pin"');
     if (fit.hideSkin !== undefined && typeof fit.hideSkin !== 'boolean') R.error('item.fit', at('fit.hideSkin'), 'is true or false: false forbids hiding the skin under the item (VRMXW §7, W29)');
+    if (fit.pressHair !== undefined && typeof fit.pressHair !== 'boolean') R.error('item.fit', at('fit.pressHair'), 'is true or false: false forbids pressing the hair under the item (VRMXW §7, W60)');
     if (fit.madeOn !== undefined) {
       if (!isPlainObject(fit.madeOn) || !Object.values(fit.madeOn).every(num)) R.error('item.fit', at('fit.madeOn'), 'is the figure the item was made on: body values, by name, as numbers (VRMXW §7, W55)');
       else if (fit.method && fit.method !== 'spec-fit') R.warn('item.fit', at('fit.madeOn'), 'has no effect on an item that is not fitted by spec-fit');
@@ -862,6 +863,8 @@ async function checkV5(c, R, where, opts) {
       if (avatar.json?.extras?.vrmxaPieces !== undefined) R.schema(avatar.json.extras.vrmxaPieces, 'pieces', join(where, avatarFile, 'extras.vrmxaPieces'));
       // skin hidden under worn items is recorded on each skin material it changed (VRMXA §5.2, D37)
       arr(avatar.json?.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaHidden !== undefined) R.schema(mt.extras.vrmxaHidden, 'hidden', join(where, avatarFile, `materials[${i}].extras.vrmxaHidden`)); });
+      // and hair pressed under a hat on each hair material (D53)
+      arr(avatar.json?.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaPressed !== undefined) R.schema(mt.extras.vrmxaPressed, 'pressed', join(where, avatarFile, `materials[${i}].extras.vrmxaPressed`)); });
       for (const line of looserLines(looserThanPieces(vm, pieces))) R.warn('details.looser', join(where, avatarFile, 'VRMC_vrm.meta'), line);
     }
   }

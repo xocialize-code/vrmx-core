@@ -357,6 +357,8 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
       else {
         if (g.json.extras?.vrmxaPieces !== undefined) schema(F, g.json.extras.vrmxaPieces, 'vrmxa-pieces.schema.json', join(where, m.avatar.file, 'extras.vrmxaPieces'));
         // skin hidden under worn items (VRMXA §5.2, D37)
+        // and hair pressed under a hat (D53)
+        arr(g.json.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaPressed !== undefined) schema(F, mt.extras.vrmxaPressed, 'vrmxa-pressed.schema.json', join(where, m.avatar.file, `materials[${i}].extras.vrmxaPressed`)); });
         arr(g.json.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaHidden !== undefined) schema(F, mt.extras.vrmxaHidden, 'vrmxa-hidden.schema.json', join(where, m.avatar.file, `materials[${i}].extras.vrmxaHidden`)); });
       }
     }

@@ -112,11 +112,15 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
   return buildGlb(json, bin);
 }
 
+/** What pressing hair under hats asks of a worn item (hats.js), from its manifest: { id, pressHair, withHair }. */
+export const pressOf = (id, manifest) => ({ id, pressHair: manifest?.fit?.pressHair !== false, withHair: !!manifest?.origin?.withHair });
+
 /**
  * avatar.vrm for the saved look, as bytes (CLOSET.md §4 item 10). opts: { spec (spec.vrm's bytes),
  * meta (VRM meta fields to set over the character's own details, which are carried whole), fitCache, fitWeights (false: Spec-fitted items
  * keep their own weights instead of the body's under them, FITTING.md §5.6), hideSkin (false: no skin is hidden
- * under the worn items; by default it is, VRMXA §5.2, D37, except under an item with fit.hideSkin false) }.
+ * under the worn items; by default it is, VRMXA §5.2, D37, except under an item with fit.hideSkin false), pressHair (false: hair comes
+ * through hats; by default it is pressed under them, D53, except under an item with fit.pressHair false) }.
  * opts.recipeBones (default true): a worn item whose own bones are not the ones its recipe builds is prepared with
  * its recipe's (wornPieces with Spec given; FITTING.md §5.8 rule 8). On by the operator's decision of 2026-12-10,
  * which set aside one bar of its measure, a cost (vrmx-studio Docs/plans/CLOTHING-NEXT.md, "An item's own
@@ -125,10 +129,10 @@ export function mergeWorn(specBytes, { hair = null, items = [] } = {}) {
  * fitWorn). false: it stays as it was made, for comparison.
  * opts.mend (default true): cloth between the legs is mended where the body's weights tear it (VRMX-W W55; fit/cloth.js).
  * false: left torn, for comparison.
- * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null),
+ * → { bytes, lift, methods, pieces, refused, ignored, fit, hidden (hide.js's report, or null), pressed (hats.js's, or null),
  *     bones ({ id: why }: the worn items drawn with their recipe's bones, their own set aside; wornPieces) }
  */
-export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, recipeBones = true, overMesh = true, mend = true } = {}) {
+export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = true, hideSkin = true, pressHair = true, recipeBones = true, overMesh = true, mend = true } = {}) {
   if (!spec) throw new Error('drawing avatar.vrm needs spec.vrm');
   // (one cache for the pieces and the fit: a garment is built on Spec once for both)
   fitCache ||= new Map();
@@ -139,11 +143,14 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   const fitItems = [];
   for (const x of w.items) fitItems.push({ id: x.id, manifest: x.item.manifest, fitting: x.entry?.fitting || null, recipe: x.recipe === undefined ? await recipeOfItem(x.item) : x.recipe, order: x.order });
   const adjusts = Object.fromEntries(w.items.filter((x) => x.specFit && x.entry?.fitting?.adjust).map((x) => [x.id, x.entry.fitting.adjust]));
+  const of = w.items.length && (hideSkin || pressHair) ? (await avatarOf(bundle)).closet : null;
   const r = bakeAvatar(spec, bundle.docs.edits || null, {
     hair: w.hair ? { model: w.hair.model, humanBones: w.hair.humanBones, id: w.hair.id, adjust: w.hair.adjust } : null,
     items: w.items.map((x) => x.prepared),
     lift: w.lift,
     pieces: w.pieces,
+    // the hair under a hat (VRMXA §5.2, D53), an ornament of the hair with it
+    press: pressHair && w.hair ? { of, items: w.items.map((x) => pressOf(x.id, x.item.manifest)) } : null,
     // the layered editors' default textures: the default eye set and the skin (VRMXA §6.0, rule 8 of §2)
     textures: layerTextures({ eyes: bundle.docs.eyes || null, skin: bundle.docs.skin || null }, bundle.entries, spec),
     // the expression states' faces (VRMXA §6.4): confused, love and scared as custom expressions
@@ -163,11 +170,11 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   let bytes = r.bytes, hidden = null;
   if (hideSkin && w.items.length) {
     const items = w.items.map((x, i) => ({ id: x.id, materials: r.itemMaterials?.[i] || [], hideSkin: x.item.manifest.fit?.hideSkin !== false }));
-    const h = hideSkinUnder(bytes, items, { of: (await avatarOf(bundle)).closet });
+    const h = hideSkinUnder(bytes, items, { of });
     bytes = h.bytes;
     hidden = h.report;
   }
-  return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden, bones: w.bones };
+  return { bytes, lift: w.lift, methods, pieces: w.pieces, refused: r.refused, ignored: r.ignored, fit: r.fit ? fitSummary(r.fit) : null, hidden, pressed: r.pressed, bones: w.bones };
 }
 
 // what a fit did, for a report: per item its method, rule, timing, pushes and warnings; for one built again from its

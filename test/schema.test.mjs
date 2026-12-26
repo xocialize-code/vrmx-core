@@ -21,7 +21,7 @@ test('there is a schema for every manifest and section document, and each is JSO
     assert.ok(SCHEMAS[f], f);
     assert.equal(SCHEMAS[f].$schema, 'https://json-schema.org/draft/2020-12/schema', f);
   }
-  assert.equal(Object.keys(SCHEMA_FILES).length, 20); // vrmxa-textures added for VRMXA §6.5 (D46), vrmxa-figures for §5.1 (D52)
+  assert.equal(Object.keys(SCHEMA_FILES).length, 21); // vrmxa-textures added for VRMXA §6.5 (D46), vrmxa-figures for §5.1 (D52), vrmxa-pressed for §5.2 (D53)
 });
 
 test('every fixture the library writes passes the schemas (no schema finding at all)', { skip: noSpec, timeout: 60000 }, async () => {

@@ -11,6 +11,7 @@ import { parseGlb, buildGlb, readAccessor, bufferViewBytes } from '../glb.js';
 import { invert, worldMatrix, transformPoint, parents, hypot } from '../math.js';
 import { readEdits, editsChangeLook } from './document.js';
 import { bakeBody, bodyEdited } from './body.js';
+import { pressHair } from '../closet/hats.js';
 import { faceLandmarks, faceInfo, reshapeFace, splitIrisBySide, facePatches, applyPatches, irisDiffers, appendView } from './face.js';
 import { hairDesignMesh, paramOf } from './hairDesign.js';
 import { mergeItemModel, HAIR_MARK } from './merge.js';
@@ -198,7 +199,7 @@ function repaint(json, state, matIndex, paint, cache) {
  *   body is written in, so Spec-fit (fit/index.js fitMerged) can give the Spec-fitted items their place on this
  *   body in Spec's bind space; the body bake then carries them there. Its report is returned as `fit`.
  */
-export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, pieces = null, meta = null, metaMode = 'merge', bodyOnly = false, fit = null, textures = null, states = {} } = {}) {
+export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, pieces = null, meta = null, metaMode = 'merge', bodyOnly = false, fit = null, textures = null, states = {}, press = null } = {}) {
   const parsed = parseGlb(specBytes);
   const json = JSON.parse(JSON.stringify(parsed.json));
   const state = { bin: parsed.bin.slice() };
@@ -217,6 +218,7 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   // worn items, prepared for this character (closet/fit.js prepareItemModel), inner layers first:
   // merged into Spec before the body is baked, so they follow its bones as its own skin does (the
   // `bones` method, VRMXW §7; CLOSET.md §4)
+  const pieceMaterials = [...hairMaterials];
   const itemMaterials = [];
   if (!bodyOnly) for (const it of items) {
     const r = mergeItemModel(json, state.bin, { json: it.json, bin: it.bin }, { humanBones: it.humanBones || {} });
@@ -250,6 +252,19 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   // its fine-tuning after that (VRMXA §7.5), as the live view applies it (live.js fit)
   if (!bodyOnly && hair?.model && hair.id != null && hair.adjust) state.bin = writeFineTuning(json, state.bin, { [hair.id]: hair.adjust }, { only: new Set([hair.id]) });
   state.bin = reshapeFace(json, state.bin, face, lm);
+  // the hair under a hat (VRMXA §5.2, D53): pressed here, where the hair, the hats and the head are as they will be drawn
+  // and the body isn't baked yet, as the live view presses it (live.js press)
+  let pressed = null;
+  if (!bodyOnly && press && lm?.head && itemMaterials.length) {
+    const worn = itemMaterials.map((materials, i) => ({ materials, ...(press.items?.[i] || {}) }));
+    const r = pressHair(json, state.bin, {
+      hair: [...pieceMaterials, ...worn.filter((x) => x.withHair).flatMap((x) => x.materials)], items: worn.filter((x) => !x.withHair), centre: lm.head.c,
+      append: (b, bytes, target) => { const [bin, view] = appendView(json, b, bytes, target); return { bin, view }; },
+    });
+    state.bin = r.bin;
+    pressed = r.report;
+    for (const i of r.materials) json.materials[i].extras = { ...(json.materials[i].extras || {}), vrmxaPressed: { by: pressed.by, ...(press.of ? { of: press.of } : {}) } };
+  }
   if (bodyEdited(edits.body) || Math.abs((face.bones.iris ?? 1) - 1) > 1e-4 || raise) {
     if (state.bin.byteOffset !== 0 || state.bin.byteLength !== state.bin.buffer.byteLength) state.bin = state.bin.slice();
     state.bin = bakeBody(json, state.bin, { body: edits.body, bones: face.bones, lift: raise }, (b, bytes) => appendView(json, b, bytes));
@@ -286,5 +301,5 @@ export function bakeAvatar(specBytes, doc, { hair = null, items = [], lift = 0, 
   // §4 item 9): VRM's meta is the character's own, so each piece's licence block goes here
   if (!bodyOnly && Array.isArray(pieces) && pieces.length) json.extras = { ...(json.extras || {}), vrmxaPieces: JSON.parse(JSON.stringify(pieces)) };
   if (json.buffers?.[0]) json.buffers[0].byteLength = state.bin.length;
-  return { bytes: buildGlb(json, state.bin), ignored, refused, hairMaterials, itemMaterials, fit: fitReport, changed: editsChangeLook(edits) || !!hair?.model || items.length > 0 };
+  return { bytes: buildGlb(json, state.bin), ignored, refused, hairMaterials, itemMaterials, fit: fitReport, pressed, changed: editsChangeLook(edits) || !!hair?.model || items.length > 0 };
 }
