@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readItem, writeItem, parseGlb, buildGlb, readBundle, writeBundle, checkBundle } from '../src/index.js';
 import { bufferViewBytes } from '../src/glb.js';
 import { addItem, putOn, drawAvatar, redrawAvatar } from '../src/closet/index.js';
-import { HIDE, garmentsOf, hideSkin, skinOf, skinOutside, positionMap } from '../src/closet/hide.js';
+import { HIDE, coverage, garmentsOf, hideSkin, skinOf, skinOutside, positionMap } from '../src/closet/hide.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { decodePng } from '../src/edit/png.js';
@@ -232,4 +232,27 @@ test('skin that has come out through cloth is left out up to the very edge, righ
   t.diagnostic(`skin seen outside: ${JSON.stringify([seen, left, gone].map((x) => x.map((f) => [f.cm2, f.texels, f.at])))}`);
   assert.ok(seen[0].texels > 200 && seen[0].cm2 > 2, 'the dent shows skin when nothing is hidden');
   assert.equal(left[0].item, ids[0]); assert.ok(left[0].texels < seen[0].texels, 'the older rule left the part beside the neckline'); assert.ok(Math.hypot(...left[0].at.map((v, c) => v - P[c])) < 0.02); assert.deepEqual(gone, []);
+});
+
+test('skin that is seen past an opening stays: a collar that stands off the neck keeps more of it than one that lies close (2026-12-26)', () => {
+  // a neck of 10 cm across and 30 cm high, and a tube of cloth round its lower half, `off` from it all round
+  const tube = (r, y0, y1, rows, inward = false) => {
+    const pos = [], nrm = [], uv = [], idx = [], N = 48;
+    for (let j = 0; j <= rows; j++) for (let i = 0; i <= N; i++) { const a = (2 * Math.PI * i) / N, x = Math.sin(a), z = Math.cos(a); pos.push(r * x, y0 + ((y1 - y0) * j) / rows, r * z); nrm.push(x, 0, z); uv.push(0.02 + (0.96 * i) / N, 0.98 - (0.96 * j) / rows); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(...(inward ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
+    return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv), idx: Uint32Array.from(idx) };
+  };
+  const neck = tube(0.05, -0.15, 0.15, 30), map = positionMap([neck], 256, 256);
+  // how far below the edge, at y = 0, the highest hidden place of the neck lies, in mm
+  const band = (off, opts) => {
+    const cloth = tube(0.05 + off, -0.15, 0, 15), g = { id: 'c-1', refuse: false, alphaMode: 'OPAQUE', skinned: true, pos: cloth.pos, idx: cloth.idx, uv: cloth.uv, loose: null, pic: null };
+    const { hidden, why } = coverage([map], [g], { parts: [neck], ...opts });
+    let top = -Infinity; for (let k = 0; k < hidden[0].length; k++) if (hidden[0][k] && map.inside[k] === 1) top = Math.max(top, map.pos[k * 3 + 1]);
+    return { mm: -1000 * top, why };
+  };
+  const close = [band(0.004, { sight: 0 }), band(0.004)], wide = [band(0.028, { sight: 0 }), band(0.028)];
+  assert.ok(close[1].mm > 13 && Math.abs(close[0].mm - close[1].mm) < 1.5, `lying close: ${close.map((b) => b.mm.toFixed(1))} mm`);
+  // from 39 degrees above one sees 0.8 × 28 = 22 mm down behind it straight on, and farther along the side of the neck
+  assert.ok(wide[0].mm < 17 && wide[1].mm > 22 && wide[1].mm < 45, `standing off: ${wide.map((b) => b.mm.toFixed(1))} mm`);
+  assert.equal(wide[0].why.seenPast, 0); assert.ok(wide[1].why.seenPast > 50);
 });

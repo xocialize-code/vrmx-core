@@ -22,6 +22,10 @@
 //     The thighs further down keep their skin, since a skirt that flies up shows them.
 //   - A covered texel is HIDDEN when it is more than `margin` from every open edge of the garments and from
 //     every uncovered skin texel: a band of real skin is kept at each opening.
+//   - Covered skin that can be SEEN past an opening stays (within `sight` of an open edge): a hood or a collar stands
+//     off the neck, and the ray along the skin's normal meets it all the same. Until 2026-12-26 that strip was left
+//     out, and one saw through the neck beside a hood. Asked with depth pictures from 36 sides, `grid` to a cell;
+//     what lies within `round` of a place that is seen stays with it. Skin outside the cloth is hidden as before.
 //   - Skin that has come OUT through cloth (none over it, cloth right beneath it, within `poke`, facing the same
 //     way) is hidden up to the very edge, and three texels round it: what is seen there then is the cloth. Until 2026-12-26 such a spot
 //     stayed when it lay within `margin` of a neckline.
@@ -36,7 +40,7 @@ import { makeSurface, rayTriangle, nearest } from '../fit/geom.js';
 import { HAIR_MARK } from '../edit/merge.js';
 import { multiply, parents, localMatrix, hypot } from '../math.js';
 
-export const HIDE = Object.freeze({ out: 0.03, inward: 0.025, near: 0.02, margin: 0.015, poke: 0.006, deep: 0.15, over: 0.06, gutter: 4, shared: 0.003 });
+export const HIDE = Object.freeze({ out: 0.03, inward: 0.025, near: 0.02, margin: 0.015, poke: 0.006, deep: 0.15, over: 0.06, sight: 0.1, round: 0.004, grid: 0.002, gutter: 4, shared: 0.003 });
 const SKIN = /(^|_)(Face|Body)_\d+_SKIN/i;
 const now = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now());
 
@@ -378,14 +382,90 @@ function solidAt(g, tri, px, py, pz) {
   return true;
 }
 
+// ---- what can be seen past an opening ---------------------------------------------------------------------
+
+// 36 places to look from: twelve round her, from a little below, a little above and well above (up by so much to one out)
+const ROUND = [[0, 1], [1, 2], [2, 1], [1, 0], [2, -1], [1, -2], [0, -1], [-1, -2], [-2, -1], [-1, 0], [-2, 1], [-1, 2]], UP = [-0.15, 0.3, 0.8];
+
+// where a MASK garment's picture is solid in the 5 × 5 patch round a texel (as solidAt has it): 1 or 0 for each. null for
+// a garment that is solid all over
+function solidMap(g) {
+  if (g.alphaMode !== 'MASK' || !g.pic || !g.uv) return null;
+  const { width: w, height: h, data } = g.pic, least = g.cutoff * 255, row = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  const inside = (v, n) => Math.min(n - 1, Math.max(0, v));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let ok = 1; for (let d = -2; d <= 2 && ok; d++) if (data[(y * w + inside(x + d, w)) * 4 + 3] < least) ok = 0; row[y * w + x] = ok; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let ok = 1; for (let d = -2; d <= 2 && ok; d++) if (!row[inside(y + d, h) * w + x]) ok = 0; out[y * w + x] = ok; }
+  return { w, h, solid: out };
+}
+
+/**
+ * Which places of her skin somebody sees past the clothes. spots: [x, y, z, nx, ny, nz, …]; garments: garmentsOf's;
+ * parts: her skin's, which hides skin behind it too. One sees through lace and other cut-outs. → Uint8Array, 1 where a spot is seen from one of the 36 places.
+ * A spot counts as seen only when all four cells of the depth picture round it are free, so cloth lying close over it
+ * never lets it through.
+ */
+export function seenPast(spots, garments, parts, { grid = HIDE.grid } = {}) {
+  const n = spots.length / 6, seen = new Uint8Array(n);
+  if (!n) return seen;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < spots.length; i += 6) for (let c = 0; c < 3; c++) { if (spots[i + c] < lo[c]) lo[c] = spots[i + c]; if (spots[i + c] > hi[c]) hi[c] = spots[i + c]; }
+  const mid = lo.map((v, c) => (v + hi[c]) / 2), half = hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 2 * grid;
+  const N = Math.ceil((2 * half) / grid) + 2, Z = new Float32Array(N * N);
+  const all = [...garments.map((g) => ({ pos: g.pos, idx: g.idx, uv: g.uv, holes: solidMap(g), skin: false })), ...parts.map((q) => ({ pos: q.pos, idx: q.idx, holes: null, skin: true }))];
+  const X = new Float32Array(Math.max(...all.map((q) => q.pos.length)));
+  for (const up of UP) for (const [a, b] of ROUND) {
+    // toward the eye, to its right and up, all of length 1
+    const l = hypot(a, b), m = hypot(1, up), v = [a / l / m, up / m, b / l / m], u = [b / l, 0, -a / l];
+    const w = [v[1] * u[2] - v[2] * u[1], v[2] * u[0] - v[0] * u[2], v[0] * u[1] - v[1] * u[0]];
+    Z.fill(-Infinity);
+    for (const { pos, idx, uv, holes, skin } of all) {
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = pos[i] - mid[0], y = pos[i + 1] - mid[1], z = pos[i + 2] - mid[2];
+        X[i] = (x * u[0] + z * u[2] + half) / grid; X[i + 1] = (x * w[0] + y * w[1] + z * w[2] + half) / grid;
+        X[i + 2] = x * v[0] + y * v[1] + z * v[2] - (skin ? 0.004 : 0); // her own skin, a little back: a spot doesn't hide itself
+      }
+      for (let k = 0; k < idx.length; k += 3) {
+        const i = 3 * idx[k], j = 3 * idx[k + 1], h = 3 * idx[k + 2], ax = X[i], ay = X[i + 1], bx = X[j], by = X[j + 1], cx = X[h], cy = X[h + 1];
+        const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), x1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx)));
+        if (x0 > x1) continue;
+        const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy))), y1 = Math.min(N - 1, Math.floor(Math.max(ay, by, cy)));
+        const D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        if (D < 1e-9 && (skin || D > -1e-9)) continue; // on edge, or her skin from inside
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const f = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / D, g = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / D;
+          if (f < 0 || g < 0 || f + g > 1) continue;
+          const z = X[i + 2] + f * (X[j + 2] - X[i + 2]) + g * (X[h + 2] - X[i + 2]), q = y * N + x;
+          if (!(z > Z[q])) continue;
+          if (holes) {
+            const a0 = 2 * idx[k], b0 = 2 * idx[k + 1], c0 = 2 * idx[k + 2], e = 1 - f - g;
+            const tx = Math.min(holes.w - 1, Math.max(0, Math.floor((e * uv[a0] + f * uv[b0] + g * uv[c0]) * holes.w))), ty = Math.min(holes.h - 1, Math.max(0, Math.floor((e * uv[a0 + 1] + f * uv[b0 + 1] + g * uv[c0 + 1]) * holes.h)));
+            if (!holes.solid[ty * holes.w + tx]) continue;
+          }
+          Z[q] = z;
+        }
+      }
+    }
+    for (let s = 0; s < n; s++) {
+      if (seen[s]) continue;
+      const i = 6 * s, nx = spots[i + 3], ny = spots[i + 4], nz = spots[i + 5];
+      if (nx * v[0] + ny * v[1] + nz * v[2] < 0.15 * hypot(nx, ny, nz)) continue; // turned away, or all but on edge
+      const x = spots[i] - mid[0], y = spots[i + 1] - mid[1], z = spots[i + 2] - mid[2], d = x * v[0] + y * v[1] + z * v[2] + 0.0003;
+      const q = Math.floor((x * w[0] + y * w[1] + z * w[2] + half) / grid) * N + Math.floor((x * u[0] + z * u[2] + half) / grid);
+      if (Z[q] <= d && Z[q + 1] <= d && Z[q + N] <= d && Z[q + N + 1] <= d) seen[s] = 1;
+    }
+  }
+  return seen;
+}
+
 // ---- coverage --------------------------------------------------------------------------------------------
 
 /**
  * Which texels of each position map the garments hide. → { hidden: [Uint8Array per map, 0 or the hiding
  * garment's number + 1], covered: [Uint8Array], why: refused rays by reason, by: { entry id: hidden texels },
+ * parts: her skin's meshes (skinOf), which hide skin behind them from an eye; without them only the clothes do
  * edges: open-edge samples, ms }
  */
-export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward, near = HIDE.near, margin = HIDE.margin, poke = HIDE.poke, deep = HIDE.deep, over = HIDE.over } = {}) {
+export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward, near = HIDE.near, margin = HIDE.margin, poke = HIDE.poke, deep = HIDE.deep, over = HIDE.over, sight = HIDE.sight, round = HIDE.round, grid = HIDE.grid, parts = [] } = {}) {
   const t0 = now();
   const live = garments.filter((g) => g.skinned);
   // one surface over every garment, each triangle knowing whose it is: one ray per texel, not one per garment
@@ -402,12 +482,13 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
     }
     vo += g.pos.length / 3; to += n;
   });
-  const why = { seeThrough: 0, lace: 0, loose: 0, forbidden: 0, pokingThrough: 0, pokingNear: 0, underLoose: 0, comeOut: 0 };
+  const why = { seeThrough: 0, lace: 0, loose: 0, forbidden: 0, pokingThrough: 0, pokingNear: 0, underLoose: 0, comeOut: 0, seenPast: 0 };
   const covered = maps.map((M) => new Uint8Array(M.w * M.h));
   const came1 = maps.map((M) => new Uint8Array(M.w * M.h)); // skin that has come out through the cloth
+  const outside = maps.map((M) => new Uint8Array(M.w * M.h)); // skin with cloth beneath it that faces the same way, however deep
   const hidden = maps.map((M) => new Uint8Array(M.w * M.h));
   const by = {};
-  if (!nt) return { covered, hidden, why, by, edges: 0, ms: { coverage: 0, inset: 0 } };
+  if (!nt) return { covered, hidden, why, by, edges: 0, ms: { coverage: 0, sight: 0, inset: 0 } };
   const surf = makeSurface(V, T, { cell: 0.02 });
   const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
   for (let i = 0; i < V.length; i += 3) for (let c = 0; c < 3; c++) { box[0][c] = Math.min(box[0][c], V[i + c]); box[1][c] = Math.max(box[1][c], V[i + c]); }
@@ -421,10 +502,10 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
     const mx = uy * wz - uz * wy, my = uz * wx - ux * wz, mz = ux * wy - uy * wx;
     return mx * nx + my * ny + mz * nz > 0.5 * hypot(mx, my, mz);
   };
-  let cameOut = false;
+  let cameOut = false, through = false;
   // → 0 not covered, else the garment's number + 1; `cameOut` says whether the skin lies outside the cloth there
   const coverAt = (x, y, z, nx, ny, nz) => {
-    cameOut = false;
+    cameOut = through = false;
     if (x < box[0][0] - out || x > box[1][0] + out || y < box[0][1] - out || y > box[1][1] + out || z < box[0][2] - out || z > box[1][2] + out) return 0;
     const n = hypot(nx, ny, nz) || 1;
     o[0] = x; o[1] = y; o[2] = z; d[0] = nx / n; d[1] = ny / n; d[2] = nz / n;
@@ -438,7 +519,8 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
       const hi = rayTriangle(surf, oi, di, inward);
       if (hi) {
         why.pokingThrough++; tri = hi.tri; px = oi[0] + di[0] * hi.t; py = oi[1] + di[1] * hi.t; pz = oi[2] + di[2] * hi.t;
-        cameOut = hi.t <= poke && facesWith(tri, d[0], d[1], d[2]);
+        through = facesWith(tri, d[0], d[1], d[2]);
+        cameOut = through && hi.t <= poke;
       }
     }
     if (tri < 0 && near > 0) { // still nothing: cloth close by in any direction, away from its open edges
@@ -466,6 +548,7 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
       // a texel showing two places of the body is covered only when both are
       const ex = c && M.extra.get(k);
       let came = cameOut;
+      if (c && through) outside[mi][k] = 1;
       if (ex) for (let i = 0; i < ex.length && c; i += 6) { if (!coverAt(ex[i], ex[i + 1], ex[i + 2], ex[i + 3], ex[i + 4], ex[i + 5])) c = 0; came &&= cameOut; }
       C[k] = c;
       if (c && came) { came1[mi][k] = 1; why.comeOut++; }
@@ -495,6 +578,25 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
     }
   });
   const nearBare = pointGrid(bare, margin);
+  const t2 = now();
+  // of what would go, near an opening: which of it can be seen from somewhere all the same
+  const spots = [], stays = [];
+  if (sight > 0) {
+    const open = openEdges(live.filter((g) => g.alphaMode !== 'BLEND'), sight);
+    const ask = (x, y, z, nx, ny, nz) => { if (open.near(x, y, z, sight) && !edges.near(x, y, z, margin) && !nearBare(x, y, z, margin)) spots.push(x, y, z, nx, ny, nz); };
+    maps.forEach((M, mi) => {
+      for (let k = 0; k < M.w * M.h; k++) {
+        if (!covered[mi][k] || came1[mi][k] || outside[mi][k]) continue;
+        ask(M.pos[k * 3], M.pos[k * 3 + 1], M.pos[k * 3 + 2], M.nrm[k * 3], M.nrm[k * 3 + 1], M.nrm[k * 3 + 2]);
+        const ex = M.extra.get(k);
+        if (ex) for (let i = 0; i < ex.length; i += 6) ask(ex[i], ex[i + 1], ex[i + 2], ex[i + 3], ex[i + 4], ex[i + 5]);
+      }
+    });
+    const seen = seenPast(spots, live.filter((g) => g.alphaMode !== 'BLEND'), parts, { grid });
+    for (let s = 0; s < seen.length; s++) if (seen[s]) stays.push(spots[s * 6], spots[s * 6 + 1], spots[s * 6 + 2]);
+    why.seenPast = stays.length / 3;
+  }
+  const nearSeen = pointGrid(stays, Math.max(round, 1e-4)), t3 = now();
   maps.forEach((M, mi) => {
     const C = covered[mi], H = hidden[mi];
     for (let k = 0; k < M.w * M.h; k++) {
@@ -502,9 +604,10 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
       const x = M.pos[k * 3], y = M.pos[k * 3 + 1], z = M.pos[k * 3 + 2];
       const came = came1[mi][k] === 1;
       if (!came && (nearBare(x, y, z, margin) || edges.near(x, y, z, margin))) continue;
+      if (!came && !outside[mi][k] && nearSeen(x, y, z, round)) continue;
       const ex = M.extra.get(k);
       let ok = true;
-      if (ex && !came) for (let i = 0; i < ex.length && ok; i += 6) if (nearBare(ex[i], ex[i + 1], ex[i + 2], margin) || edges.near(ex[i], ex[i + 1], ex[i + 2], margin)) ok = false;
+      if (ex && !came) for (let i = 0; i < ex.length && ok; i += 6) if (nearBare(ex[i], ex[i + 1], ex[i + 2], margin) || nearSeen(ex[i], ex[i + 1], ex[i + 2], round) || edges.near(ex[i], ex[i + 1], ex[i + 2], margin)) ok = false;
       if (!ok) continue;
       H[k] = C[k];
       if (M.inside[k] !== 1) continue; // the gutter beside an island isn't skin
@@ -512,7 +615,7 @@ export function coverage(maps, garments, { out = HIDE.out, inward = HIDE.inward,
       by[id] = (by[id] || 0) + 1;
     }
   });
-  return { covered, hidden, why, by, edges: edges.count, ms: { coverage: t1 - t0, inset: now() - t1 } };
+  return { covered, hidden, why, by, edges: edges.count, ms: { coverage: t1 - t0, sight: t3 - t2, inset: now() - t3 + t2 - t1 } };
 }
 
 // ---- writing it ---------------------------------------------------------------------------------------
@@ -575,7 +678,7 @@ export function hideSkin(bytes, items, { of = null, ...opts } = {}) {
   const maps = skins.map((s, i) => positionMap(s.parts, pics[i].width, pics[i].height, opts));
   report.shared = maps.reduce((a, M) => a + M.extra.size, 0);
   const t2 = now();
-  const cov = coverage(maps, garments, opts);
+  const cov = coverage(maps, garments, { ...opts, parts: skins.flatMap((s) => s.parts) });
   report.why = cov.why; report.edges = cov.edges;
   const t3 = now();
   // which garment numbers belong to which entry: the record names entries in the order they were given
