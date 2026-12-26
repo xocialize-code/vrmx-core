@@ -156,6 +156,7 @@ async function recordFor(bytes, details = {}) {
       duration: details.duration ?? +clip.duration.toFixed(4), loops: details.loops ?? null, rootMotion: details.rootMotion ?? null, speed: details.speed ?? null,
       ...(details.rate != null && details.rate !== 1 ? { rate: details.rate } : {}),
       tracks: details.tracks || clipTracks(clip), source: details.source ?? null, licence: details.licence ?? null,
+      ...(details.bothHands ? { bothHands: details.bothHands } : {}), // both hands on what this one holds (VRMXA §8.4, D54)
     },
   };
 }
@@ -238,7 +239,7 @@ export async function addStarterClips(bundle, files, listing = {}) {
   return { clips: Object.values(byId), sets: madeSets, filled };
 }
 
-/** Change a clip's details (ANI-4): name, loops, rootMotion, speed, rate, source, licence. → the record */
+/** Change a clip's details (ANI-4): name, loops, rootMotion, speed, rate, bothHands (null: neither, the key goes), source, licence. → the record */
 /**
  * Why a clip's licence can't be written, or null (§8.4, D35): text, null, or a licence block in VRM's terms as an item's
  * `meta` (authors and licenseUrl required; VRM's values).
@@ -259,13 +260,15 @@ export async function setClipDetails(bundle, sha, patch) {
   const doc = animationsOf(bundle);
   const c = doc.clips.find((x) => x.sha256 === sha);
   if (!c) fail('no-clip', `there is no clip ${String(sha).slice(0, 12)}…`);
-  for (const k of Object.keys(patch)) if (!['name', 'loops', 'rootMotion', 'speed', 'rate', 'source', 'licence'].includes(k)) fail('refused', `"${k}" is not a clip detail that can be changed`);
+  for (const k of Object.keys(patch)) if (!['name', 'loops', 'rootMotion', 'speed', 'rate', 'bothHands', 'source', 'licence'].includes(k)) fail('refused', `"${k}" is not a clip detail that can be changed`);
   if (patch.rootMotion !== undefined && ![null, 'inPlace', 'travel'].includes(patch.rootMotion)) fail('refused', 'rootMotion is inPlace, travel or null');
   if (patch.speed !== undefined && patch.speed !== null && !(Number.isFinite(+patch.speed) && +patch.speed >= 0)) fail('refused', 'speed is metres per second, 0 or more, or null');
   if (patch.rate !== undefined && patch.rate !== null && !(Number.isFinite(+patch.rate) && +patch.rate > 0)) fail('refused', 'rate is a playback speed above 0, or null');
   if (patch.loops !== undefined && ![true, false, null].includes(patch.loops)) fail('refused', 'loops is true, false or null');
+  if (patch.bothHands !== undefined && ![null, 'rightHand', 'leftHand'].includes(patch.bothHands)) fail('refused', 'bothHands is rightHand, leftHand (the hand that holds what both are on) or null');
   if (patch.licence !== undefined) { const why = clipLicenceProblem(patch.licence); if (why) fail('refused', why); }
   Object.assign(c, patch, patch.speed != null ? { speed: +patch.speed } : {}, patch.rate != null ? { rate: +patch.rate } : {});
+  if (c.bothHands === null) delete c.bothHands;
   if (c.from !== undefined) delete c.from; // edited: the character's own now (§8.3)
   await commit(bundle, { doc });
   return c;

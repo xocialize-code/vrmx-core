@@ -644,6 +644,14 @@ export default {
       "x-section": "VRMXA §8.1, §8.4, D34",
       "x-rule": "groundedFor names the figure a clip's floor was set for: base, lift, edits"
      },
+     "bothHands": {
+      "enum": [
+       "rightHand",
+       "leftHand"
+      ],
+      "x-section": "VRMXA §8.1, §8.4, D54",
+      "x-rule": "bothHands names the hand that holds: rightHand or leftHand"
+     },
      "from": {
       "$ref": "#/$defs/uuid",
       "x-section": "VRMXA §8.3, §8.4"

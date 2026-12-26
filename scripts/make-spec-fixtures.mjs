@@ -512,6 +512,7 @@ const animFault = async (file, fn, entry) => { write(`invalid/${file}`, await re
 await animFault('animations-set-from-missing-item.vrmxa', (a) => { a.sets.find((x) => x.from).from = uuid('an item that left'); }, { rule: 'a set marked as brought by an item belongs to an item in the closet', section: 'CLOSET.md C7', codes: ['closet.c7'], spec: ['closet.c7'] });
 await animFault('animations-default-without-idle.vrmxa', (a) => { const d = a.sets.find((x) => x.default); d.slots = { walk: d.slots.idle }; }, { rule: 'the default set fills idle', section: 'VRMXA §8.2', codes: ['animations.default-idle'], spec: ['schema.animations'] });
 await animFault('animations-bad-tag.vrmxa', (a) => { a.sets.find((x) => x.from).requires = ['Held Staff']; }, { rule: 'a tag is namespace:value, each part [a-z0-9][a-z0-9._-]*', section: 'VRMXA §8.3', codes: ['animations.set'], spec: ['schema.animations'] });
+await animFault('animations-both-hands-unknown.vrmxa', (a) => { a.clips[0].bothHands = 'both'; }, { rule: 'bothHands names the hand that holds: rightHand or leftHand', section: 'VRMXA §8.4, D54', codes: ['animations.clip'], spec: ['schema.animations'] });
 await animFault('animations-slot-clip-missing.vrmxa', (a) => { a.sets.find((x) => x.default).slots.idle = [{ clip: 'e'.repeat(64) }]; }, { rule: 'a slot plays clips that are in clips', section: 'VRMXA §8.4', codes: ['animations.slot-clip'], spec: ['animations.slot-clip'] });
 // -- voices (VRMXA §9), on the full character's voices document
 const fullBytes = await writeBundle(full);

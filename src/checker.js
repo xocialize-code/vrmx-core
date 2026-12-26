@@ -723,6 +723,7 @@ async function checkAnimationsDoc(doc, entries, R, at, { item = false, itemTags 
     R.list.push(...checkModel(bytes, { where: join(where, c.file), kind: 'clip' }).problems);
     if (c.loops !== undefined && c.loops !== null && typeof c.loops !== 'boolean') R.error('animations.clip', cat, 'loops must be true, false or null');
     if (c.rootMotion !== undefined && c.rootMotion !== null && !['inPlace', 'travel'].includes(c.rootMotion)) R.error('animations.clip', cat, 'rootMotion must be inPlace or travel');
+    if (c.bothHands !== undefined && !['rightHand', 'leftHand'].includes(c.bothHands)) R.error('animations.clip', cat, 'bothHands must be rightHand or leftHand: the hand that holds what both are on (VRMXA §8.4, D54)');
     for (const t of arr(c.tracks)) if (!['humanoid', 'expressions', 'lookAt'].includes(t)) R.error('animations.clip', cat, `track "${t}" is not humanoid, expressions or lookAt`);
     if (c.from !== undefined && closetIds && !closetIds.has(c.from)) R.error('closet.c7', cat, `was brought by item ${c.from}, which is not in the closet (CLOSET.md C7)`);
     // VRMXA 0.31 §8.4: rate, derivedFrom, edit, groundedFor (D34)

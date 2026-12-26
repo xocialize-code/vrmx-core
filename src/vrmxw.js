@@ -31,7 +31,7 @@ const baseRef = (b) => ({ name: b.name, species: b.species || 'human', sha256: b
 /**
  * A new item. Required: model (GLB bytes), name, type, rig, meta ({ authors, licenseUrl, … }).
  * Everything else takes the type's defaults (VRMXW §6) or the format's (§4).
- *   animations: { clips: [{ bytes, name, duration, loops, rootMotion, speed, tracks, source, licence }],
+ *   animations: { clips: [{ bytes, name, duration, loops, rootMotion, speed, bothHands, tracks, source, licence }],
  *                 sets: [{ name, priority, requires, slots }] } — a set's slot entries name a clip by
  *                 its `sha256` or by its index in `clips` ({ clip: 0 }).
  *   extensions: { name: { data, files: { 'relative/path': bytes } } }
@@ -56,7 +56,7 @@ export async function createItem(o) {
       const file = `animations/${sha12(h)}.vrma`;
       entries.set(file, c.bytes);
       clips.push({ sha256: h, file, name: c.name ?? null, duration: c.duration ?? null, loops: c.loops ?? null, rootMotion: c.rootMotion ?? null,
-        speed: c.speed ?? null, tracks: c.tracks ?? ['humanoid'], source: c.source ?? null, licence: c.licence ?? null });
+        speed: c.speed ?? null, tracks: c.tracks ?? ['humanoid'], source: c.source ?? null, licence: c.licence ?? null, ...(c.bothHands ? { bothHands: c.bothHands } : {}) });
     }
     const ref = (x) => (Number.isInteger(x) ? clips[x].sha256 : x);
     const sets = (o.animations.sets || []).map((s) => ({
