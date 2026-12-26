@@ -1,6 +1,6 @@
 // Skin hidden under worn items (VRMXA §5.2, D37; VRMXW §7 fit.hideSkin; closet/hide.js): avatar.vrm's skin texels
-// under a worn garment get alpha 0, never under see-through, lacy, loose or forbidding cloth, kept back 1.5 cm from
-// every opening, recorded on each changed skin material as extras.vrmxaHidden { by, of }.
+// under a worn garment get alpha 0, never under see-through, lacy or forbidding cloth, under cloth that swings only far
+// above its hem, kept back 1.5 cm from every opening (but for skin that has come out through the cloth), recorded on each changed skin material as extras.vrmxaHidden { by, of }.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readItem, writeItem, parseGlb, buildGlb, readBundle, writeBundle, checkBundle } from '../src/index.js';
 import { bufferViewBytes } from '../src/glb.js';
 import { addItem, putOn, drawAvatar, redrawAvatar } from '../src/closet/index.js';
-import { hideSkin, skinOf, positionMap } from '../src/closet/hide.js';
+import { HIDE, garmentsOf, hideSkin, skinOf, skinOutside, positionMap } from '../src/closet/hide.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { decodePng } from '../src/edit/png.js';
@@ -121,7 +121,7 @@ test('see-through cloth and an item that forbids it hide nothing (fit.hideSkin: 
   assert.ok(same(r.bytes, (await drawAvatar(b2, { spec: SPEC, hideSkin: false })).bytes), 'nothing hidden, nothing rewritten');
 });
 
-test('a dress: the bodice hides, the skirt on its spring chains doesn\'t (it swings away from the body)', { skip: noSpec }, async (t) => {
+test('a dress: the bodice hides, the skirt on its spring chains only far above its hem (a skirt that flies up shows the thighs)', { skip: noSpec }, async (t) => {
   const { b, ids } = await wearing([DRESS]);
   const off = await drawAvatar(b, { spec: SPEC, hideSkin: false });
   const r = await drawAvatar(b, { spec: SPEC });
@@ -129,11 +129,18 @@ test('a dress: the bodice hides, the skirt on its spring chains doesn\'t (it swi
   const body = imageBy(r.hidden, BODY, json);
   t.diagnostic(`body ${body.share} %, refused ${JSON.stringify(r.hidden.why)}, ${Math.round(r.hidden.ms.total)} ms`);
   assert.ok(body.share > 10 && body.share < 25, `${body.share} %`);
-  assert.ok(r.hidden.why.loose > 1000, 'rays met the loose skirt and were refused');
   assert.deepEqual(r.hidden.by, { [ids[0]]: body.hidden });
-  // under the bodice only: nothing below its hem at 0.88 m
+  assert.ok(r.hidden.why.underLoose > 1000, 'and the hips under it count as covered');
+  // under the skirt too, but nothing within `deep` of its hem
+  const g = garmentsOf(json, parseGlb(r.bytes).bin, [{ id: 'dress', materials: json.materials.map((m, i) => i).filter((i) => !/SKIN|FACE|EYE|HAIR/i.test(json.materials[i].name)) }]).filter((x) => x.loose?.includes(1));
+  const hem = Math.min(...g.map((x) => { let y = Infinity; for (let i = 1; i < x.pos.length; i += 3) y = Math.min(y, x.pos[i]); return y; }));
   const ys = hiddenPoints(off.bytes, r.bytes, BODY);
-  assert.ok(lo(ys) > 0.88, `lowest hidden point ${lo(ys).toFixed(3)} m`);
+  t.diagnostic(`hem at ${hem.toFixed(3)} m, lowest hidden point ${lo(ys).toFixed(3)} m`);
+  assert.ok(lo(ys) > hem + HIDE.deep - 0.02 && lo(ys) < 0.88, `lowest hidden point ${lo(ys).toFixed(3)} m, hem ${hem.toFixed(3)} m`);
+  // as it was, with nothing hidden under loose cloth: the bodice alone, down to 0.88 m
+  const old = hideSkin(off.bytes, [{ id: ids[0], materials: g.map((x) => x.material) }], { deep: Infinity });
+  assert.ok(lo(hiddenPoints(off.bytes, old.bytes, BODY)) > 0.88);
+  assert.ok(parseGlb(old.bytes) && hideSkin(off.bytes, [{ id: ids[0], materials: g.map((x) => x.material) }], { deep: Infinity }).report.why.loose > 1000, 'rays met the skirt and were refused');
 });
 
 test('lace hides nothing: the lace dress\'s yoke (above 1.15 m) keeps its skin', { skip: noSpec }, async (t) => {
@@ -198,4 +205,31 @@ test('positions are read at the file\'s rest pose: cloth moved in its own space,
   const r = hideSkin(moved, [{ id: ids[0], materials: [...mats] }], { of: 'a'.repeat(64) });
   const share = (rep, json) => imageBy(rep, BODY, json).share;
   assert.ok(Math.abs(share(r.report, g.json) - share(on.hidden, parseGlb(on.bytes).json)) < 0.05, `${share(on.hidden, parseGlb(on.bytes).json)} % → ${share(r.report, g.json)} %`);
+});
+
+test('skin that has come out through cloth is left out up to the very edge, right beside a neckline too (2026-12-26)', { skip: noSpec }, async (t) => {
+  // the fixture top with a dent beside its neckline: the cloth there lies 3 mm under the skin
+  const { b, ids } = await wearing([TOP]);
+  const off = await drawAvatar(b, { spec: SPEC, hideSkin: false }), { json, bin } = parseGlb(off.bytes);
+  const mats = json.materials.map((m, i) => i).filter((i) => !/SKIN|FACE|EYE|HAIR/i.test(json.materials[i].name)), items = [{ id: ids[0], materials: mats }];
+  const [g] = garmentsOf(json, bin, items), { skins } = skinOf(json, bin), top = Math.max(...Array.from({ length: g.pos.length / 3 }, (_, i) => (g.pos[i * 3 + 2] > 0 ? g.pos[i * 3 + 1] : 0)));
+  // the point of its front that lies 1 cm under the neckline's lowest place, and what is within 8 mm of it
+  const front = Array.from({ length: g.pos.length / 3 }, (_, i) => i).filter((i) => g.pos[i * 3 + 2] > 0.03 && Math.abs(g.pos[i * 3]) < 0.01).sort((a, c) => g.pos[c * 3 + 1] - g.pos[a * 3 + 1]);
+  const mid = front.find((i) => g.pos[i * 3 + 1] < g.pos[front[0] * 3 + 1] - 0.008), P = [0, 1, 2].map((c) => g.pos[mid * 3 + c]);
+  const dents = [];
+  json.nodes.forEach((n) => { if (n.mesh != null) for (const p of json.meshes[n.mesh].primitives) if (mats.includes(p.material)) dents.push(p.attributes.POSITION); });
+  for (const at of new Set(dents)) {
+    const acc = json.accessors[at], view = json.bufferViews[acc.bufferView], step = view.byteStride || 12, D = new DataView(bin.buffer, bin.byteOffset + (view.byteOffset || 0) + (acc.byteOffset || 0));
+    for (let i = 0; i < acc.count; i++) { const q = [0, 4, 8].map((o) => D.getFloat32(i * step + o, true)); if (Math.hypot(q[0] - P[0], q[1] - P[1], q[2] - P[2]) < 0.012) D.setFloat32(i * step + 8, q[2] - 0.012, true); }
+  }
+  const dented = buildGlb(json, bin), was = hideSkin(dented, items, { poke: 0 }), is = hideSkin(dented, items);
+  t.diagnostic(`neckline at ${top.toFixed(3)} m; came out ${is.report.why.comeOut} texels; hidden ${was.report.images.map((x) => x.hidden)} → ${is.report.images.map((x) => x.hidden)}`);
+  assert.ok(is.report.why.comeOut > 20 && was.report.why.comeOut === 0);
+  assert.ok(is.report.images.reduce((a, x) => a + x.hidden, 0) > was.report.images.reduce((a, x) => a + x.hidden, 0) + 20);
+  assert.equal(skins.length, 2);
+  // and what a person sees of it is measured on the finished file: nothing any more, where the dent showed skin before
+  const seen = skinOutside(dented), left = skinOutside(was.bytes), gone = skinOutside(is.bytes);
+  t.diagnostic(`skin seen outside: ${JSON.stringify([seen, left, gone].map((x) => x.map((f) => [f.cm2, f.texels, f.at])))}`);
+  assert.ok(seen[0].texels > 200 && seen[0].cm2 > 2, 'the dent shows skin when nothing is hidden');
+  assert.equal(left[0].item, ids[0]); assert.ok(left[0].texels < seen[0].texels, 'the older rule left the part beside the neckline'); assert.ok(Math.hypot(...left[0].at.map((v, c) => v - P[c])) < 0.02); assert.deepEqual(gone, []);
 });
