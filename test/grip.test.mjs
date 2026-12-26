@@ -32,6 +32,16 @@ function stick(r = 0.01, length = 1) {
     accessors: [{ bufferView: 0, componentType: 5126, count: P.length / 3, type: 'VEC3', min: [-r, 0, -r], max: [r, length, r] }, { bufferView: 1, componentType: 5125, count: idx.length, type: 'SCALAR' }] }, bin);
 }
 
+/** A square stick, whose corners lie exactly at its ends: where along it one is comes out a hair below 0 by rounding. */
+function square(r = 0.01, h = 0.8) {
+  const P = Float32Array.from([-r, 0, -r, r, 0, -r, r, 0, r, -r, 0, r, -r, h, -r, r, h, -r, r, h, r, -r, h, r]), I = Uint32Array.from([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0]);
+  const bin = new Uint8Array(P.byteLength + I.byteLength); bin.set(new Uint8Array(P.buffer)); bin.set(new Uint8Array(I.buffer), P.byteLength);
+  return buildGlb({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }], buffers: [{ byteLength: bin.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: P.byteLength }, { buffer: 0, byteOffset: P.byteLength, byteLength: I.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: 'VEC3', min: [-r, 0, -r], max: [r, h, r] }, { bufferView: 1, componentType: 5125, count: I.length, type: 'SCALAR' }] }, bin);
+}
+test('a square stick goes into the hand like a round one', { skip: noSpec }, () => { const a = ed.autoPlace(square(), 'handR', spec), b = ed.autoPlace(stick(0.01, 0.8), 'handR', spec); a.move.forEach((v, i) => assert.ok(Math.abs(v - b.move[i]) < 0.01, `${a.move} ${b.move}`)); });
+
 const ORDER = (side, f) => (f === 'Thumb' ? ['Metacarpal', 'Proximal', 'Distal'] : ['Proximal', 'Intermediate', 'Distal']).map((k) => `${side}${f}${k}`);
 const spin = ([x, y, z, w], p) => { const t = [2 * (y * p[2] - z * p[1]), 2 * (z * p[0] - x * p[2]), 2 * (x * p[1] - y * p[0])]; return [p[0] + w * t[0] + y * t[2] - z * t[1], p[1] + w * t[1] + z * t[0] - x * t[2], p[2] + w * t[2] + x * t[1] - y * t[0]]; };
 /** The skin of a finger posed by `fingers`, as a reader does it: each bone's turn about its joint, its parent's after. */

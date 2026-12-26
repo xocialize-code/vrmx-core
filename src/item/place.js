@@ -439,7 +439,7 @@ function placeInHand(S, L, side, length, hold) {
   const span = Array.from({ length: N }, () => [Infinity, -Infinity, Infinity, -Infinity]);
   for (let i = 0; i < S.p.length; i += 3) {
     const q = [S.p[i], S.p[i + 1], S.p[i + 2]], at = (v) => q[0] * v[0] + q[1] * v[1] + q[2] * v[2];
-    const b = span[Math.min(N - 1, Math.floor(((at(axis) - lo) / (hi - lo)) * N))], x = at(U), y = at(V);
+    const b = span[Math.max(0, Math.min(N - 1, Math.floor(((at(axis) - lo) / (hi - lo)) * N)))], x = at(U), y = at(V);
     b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y);
   }
   span.forEach((b, k) => { wide[k] = b[1] >= b[0] ? Math.max(b[1] - b[0], b[3] - b[2]) : 0; });
