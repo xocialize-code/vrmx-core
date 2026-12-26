@@ -1,7 +1,8 @@
 // Containers: ZIP read and write under the specification's rules (VRMXA §3.2, §3.5; VRMXW §3).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeZip, readZip, scanZip, entryNameProblem, isZip, ZipError } from '../src/zip.js';
+import { crc32 as nodeCrc32 } from 'node:zlib';
+import { crc32, writeZip, readZip, scanZip, entryNameProblem, isZip, ZipError } from '../src/zip.js';
 import { rawZip } from '../scripts/lib/rawzip.mjs';
 import { same } from './helpers.mjs';
 
@@ -60,6 +61,11 @@ test('a zip bomb is refused before it is unpacked', () => {
   const { problems } = scanZip(bomb);
   assert.ok(problems.some((p) => p.code === 'zip.ratio'));
   assert.ok(scanZip(bomb, { limits: { maxEntryBytes: 1024 } }).problems.some((p) => p.code === 'zip.entry-too-large'));
+});
+
+test('the checksum is ZIP\'s own, whatever the length and wherever the bytes begin', () => {
+  const all = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7919 + (i >> 3)) & 0xff);
+  for (const long of [0, 1, 7, 8, 9, 15, 16, 17, 1000, 4990]) for (const from of [0, 1, 3]) assert.equal(crc32(all.subarray(from, from + long)), nodeCrc32(all.subarray(from, from + long)) >>> 0, `${long} bytes from ${from}`);
 });
 
 test('random damage never throws (500 corrupted archives)', () => {

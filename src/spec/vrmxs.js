@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { createSchemaChecker } from './validate.js';
 import { Findings, openContainer, parseGlb, sectionOf } from './vrmxi.js';
+import { readDirectory, readEntry } from './zip.js';
 
 const sha256 = (u8) => createHash('sha256').update(u8).digest('hex');
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -101,7 +102,13 @@ export function createSceneChecker({ schemas, checkInside }) {
     for (const im of arr(g.json.images)) if (im?.uri !== undefined && !String(im.uri).startsWith('data:')) F.error('vrmxs.model', where, 'refers to an image outside itself');
   }
 
-  const manifestOf = (u8) => { const c = openContainer(u8, new Findings(), '', { vrmxi: 'vrmxi.json', vrmxw: 'vrmxw.json', vrmxa: 'vrmxa.json' }[kindOf(u8)] ?? 'vrmxi.json'); return c?.manifest ?? null; };
+  // only the manifest: its own checker has unpacked and hashed the rest already
+  const manifestOf = (u8) => {
+    const name = { vrmxi: 'vrmxi.json', vrmxw: 'vrmxw.json', vrmxa: 'vrmxa.json' }[kindOf(u8)] ?? 'vrmxi.json';
+    const e = readDirectory(u8).entries.find((x) => x.name === name), r = e && readEntry(u8, e);
+    if (!r?.data) return null;
+    try { const m = JSON.parse(new TextDecoder().decode(r.data)); return isObj(m) ? m : null; } catch { return null; }
+  };
   const kindOf = (u8) => new TextDecoder().decode(u8.subarray(30, 35));
 
   return {
