@@ -171,6 +171,15 @@ write('items/shoes-lift.vrmxw', itemBytes.shoes);
   g.manifest.attach.fingers = Object.fromEntries(['Index', 'Middle', 'Ring', 'Little'].flatMap((f) => [['Proximal', 55], ['Intermediate', 65], ['Distal', 42]].map(([k, d]) => [`right${f}${k}`, bend(d)])));
   itemBytes.grip = await writeItem(g);
   write('items/held-grip.vrmxw', itemBytes.grip);
+  // the worn top again, with how stiff its fabric is on each of its materials (VRMXW §5, W61)
+  const d = await readItem(itemBytes.worn);
+  d.manifest.id = uuid('item denim');
+  d.manifest.name = 'Denim top';
+  const m = parseGlb(d.entries.get(d.manifest.model.file));
+  for (const mt of m.json.materials) mt.extras = { ...mt.extras, vrmxaCloth: { stiffness: 0.79 } };
+  d.entries.set(d.manifest.model.file, buildGlb(m.json, m.bin));
+  itemBytes.denim = await writeItem(d);
+  write('items/worn-fabric.vrmxw', itemBytes.denim);
 }
 for (const f of await fittedSamples(specBytes)) {
   const r = await readItem(f.bytes);
@@ -718,6 +727,7 @@ const VALID = {
   'characters/minimal.vrmxa': { what: 'the least a bundle holds: manifest, avatar.vrm (Spec, named "Minimal"), thumbnail. No sections, no database', covers: 'VRMXA §3.3, §4, §5.2, D2, D30' },
   'characters/full.vrmxa': { what: '"Mira", every section: the edit document (face, body, drawn hair), measurements of the edited body, eye states over the six eye targets (fill, mask, image layers; confused hiding the highlight; squint made from default; smitten, of kind love, given as a finished texture alone), skin layers (a tone on both skin textures, a mark on the body); avatar.vrm carries the default eye set and the layered skin, flattened (§6.0), mouth states (offsets with layers and a baked lip patch recording the skin it was flattened over; shapes), pictures in appearance/layers/ and appearance/baked/, a closet of eight items with a Spec-fitted top and trousers, boots with lift, a sword stowed, a hair piece, fine-tuning, two outfits, a staff that brought its set and clip, a restricted hat as a spare; animations with a corrected clip, its edit document and groundedFor; a designed voice with madeWith and its clip\'s word timings, and a real-person stand-in with recorded consent; expression states (angry with its mouth and bands, eye art of its own in its folder for the high band, love with the heart eyes, the blush and an eyes document of its own for the high band (D43), confused with a face of its own), written into avatar.vrm with scared as VRM custom expressions; persona in state names, examples, origin and a setting in character.sqlite; details and permissions in avatar.vrm, with every worn piece\'s licence in extras.vrmxaPieces; the skin under the worn top, trousers and boots hidden in avatar.vrm, recorded as extras.vrmxaHidden (D37)', covers: 'VRMXA §3–§12, D37, D42; CLOSET.md C1–C8; EDITS v7; FITTING §4.5' },
   'items/worn-skinned.vrmxw': { what: 'a worn, skinned top: MToon with a texture, a ribbon on three bones of its own with a spring and a collider, a thumbnail, a listing', covers: 'VRMXW §5.3, §5.5, §11' },
+  'items/worn-fabric.vrmxw': { what: 'the worn top, whose materials say how stiff their fabric is: denim, 0.79', covers: 'VRMXW §5, W61' },
   'items/pinned.vrmxw': { what: 'a hat pinned to the head', covers: 'VRMXW §5.4, §8' },
   'items/states-pinned.vrmxw': { what: 'a sword with two states: held in the right hand, stowed on the upper chest with a matrix; state tags', covers: 'VRMXW §8' },
   'items/held-grip.vrmxw': { what: 'the sword with how the hand closes on it: fingers beside attach.bone, for the state that holds it', covers: 'VRMXW §8.2, W50' },

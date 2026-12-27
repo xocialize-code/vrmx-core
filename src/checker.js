@@ -559,7 +559,13 @@ async function checkItemInto(input, opts, R, where) {
 }
 
 /** VRMXW §5.3 to §5.5 and §13's model rows: skins, pins, springs; and the bind check against Spec. */
+/** How stiff a garment's fabric is, on its materials: in an item's model and in the character's (VRMXW §5, W61). */
+function checkFabrics(json, R, where) {
+  arr(json?.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaCloth !== undefined) R.schema(mt.extras.vrmxaCloth, 'cloth', join(where, `materials[${i}].extras.vrmxaCloth`)); });
+}
+
 function checkItemModel(json, bin, m, rig, R, where, opts) {
+  checkFabrics(json, R, where);
   const nodes = arr(json.nodes);
   const pOf = parents(nodes);
   const rigNodes = new Map(Object.entries(rig).map(([b, n]) => [n, b]));
@@ -866,6 +872,8 @@ async function checkV5(c, R, where, opts) {
       arr(avatar.json?.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaHidden !== undefined) R.schema(mt.extras.vrmxaHidden, 'hidden', join(where, avatarFile, `materials[${i}].extras.vrmxaHidden`)); });
       // and hair pressed under a hat on each hair material (D53)
       arr(avatar.json?.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaPressed !== undefined) R.schema(mt.extras.vrmxaPressed, 'pressed', join(where, avatarFile, `materials[${i}].extras.vrmxaPressed`)); });
+      // and how stiff a worn garment's fabric is (VRMXW §5, W61)
+      checkFabrics(avatar.json, R, join(where, avatarFile));
       for (const line of looserLines(looserThanPieces(vm, pieces))) R.warn('details.looser', join(where, avatarFile, 'VRMC_vrm.meta'), line);
     }
   }

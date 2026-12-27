@@ -252,6 +252,11 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
     return F.list;
   }
 
+  /** How stiff a garment's fabric is, on its materials: in an item's model and in the character's (VRMXW §5, W61). */
+  function cloth(F, json, where) {
+    arr(json.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaCloth !== undefined) schema(F, mt.extras.vrmxaCloth, 'vrmxa-cloth.schema.json', join(where, `materials[${i}].extras.vrmxaCloth`)); });
+  }
+
   function checkItemModel(F, u8, m, rig, where) {
     const g = parseGlb(u8);
     if (!g) return F.error('model.glb', where, 'is not a GLB');
@@ -260,6 +265,7 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
     if (json.extensions?.VRMC_vrm || arr(json.extensionsUsed).includes('VRMC_vrm')) F.error('item.model-vrm', where, 'carries VRMC_vrm: an item\'s model is a plain glTF, not a VRM (VRMXW §5)');
     for (const b of arr(json.buffers)) if (b?.uri !== undefined) F.error('model.external', where, 'refers to a buffer outside itself');
     for (const im of arr(json.images)) if (im?.uri !== undefined && !String(im.uri).startsWith('data:')) F.error('model.external', where, 'refers to an image outside itself');
+    cloth(F, json, where);
     const nodes = arr(json.nodes);
     for (const [bone, n] of Object.entries(rig)) if (Number.isInteger(n) && n >= nodes.length) F.error('item.rig', join(where, `rig.humanBones.${bone}`), `node ${n} is not a node of the model`);
     const meshNodes = nodes.map((n, i) => (n?.mesh !== undefined ? i : -1)).filter((i) => i >= 0);
@@ -359,6 +365,8 @@ export function createChecker({ schemas, bases = [], specBinds: binds = null }) 
         // skin hidden under worn items (VRMXA §5.2, D37)
         // and hair pressed under a hat (D53)
         arr(g.json.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaPressed !== undefined) schema(F, mt.extras.vrmxaPressed, 'vrmxa-pressed.schema.json', join(where, m.avatar.file, `materials[${i}].extras.vrmxaPressed`)); });
+        // and how stiff a worn garment's fabric is (VRMXW §5, W61)
+        cloth(F, g.json, join(where, m.avatar.file));
         arr(g.json.materials).forEach((mt, i) => { if (mt?.extras?.vrmxaHidden !== undefined) schema(F, mt.extras.vrmxaHidden, 'vrmxa-hidden.schema.json', join(where, m.avatar.file, `materials[${i}].extras.vrmxaHidden`)); });
       }
     }
