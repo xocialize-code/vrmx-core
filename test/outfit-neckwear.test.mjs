@@ -21,6 +21,7 @@ import { readItem } from '../src/vrmxw.js';
 import { shapedOutfitBody } from '../src/outfit/body.js';
 import { fitWorn, shapedSkinning, specContextFor, specModelFor, makeSurface } from '../src/fit/index.js';
 import { rayHit } from '../src/fit/geom.js';
+import { tieOf, bowOf } from '../src/outfit/neckwear.js';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
@@ -277,4 +278,33 @@ test('paint: a tie and a bow take a colour or a pattern at the cloth\'s own size
   t.diagnostic(`bakes: striped tie ${hash(striped)} (${striped.width}x${striped.height}), dotted bow ${hash(dotted)} (${dotted.width}x${dotted.height}); picture to cloth, 5th to 95th of its triangles: ${even.join(', ')} times`);
   assert.deepEqual([OUTFIT_BUILDER_VERSION, OUTFIT_BAKE_VERSION], [4, 4]);
   assert.deepEqual([hash(striped), hash(dotted)], PINNED);
+});
+
+// Sewn cloth is not smooth: folds and edges narrower than a tie's rows and points are apart came through between them.
+test('a tie and a bow lie over a narrow fold, a neckline\'s edge and a fold across, and stay as they were on a smooth chest', () => {
+  const skin = () => [[0, 1]], knot = [0, 1.3], slope = (x, y) => 0.1 - 0.3 * Math.max(0, y - 1.2) - x * x;
+  const over = (extra) => ({ z: (x, y) => slope(x, y) + extra(x, y), skin, knot });
+  const down = (y0, y1, x0, h) => (x, y) => (y > y0 && y < y1 && Math.abs(x - x0) < 0.003 ? h : 0);
+  const chests = {
+    'a fold down it, between two of its points': over(down(1, 1.25, 0.006, 0.008)),
+    'a fold across it, between two rows': over((x, y) => (Math.abs(y - 1.1535) < 0.003 ? 0.008 : 0)),
+    'the edge of a neckline across the knot': over((x, y) => (y < 1.309 ? 0.02 : 0)),
+  };
+  // how far a chest stands before the faces that look forward, at places 2 mm apart
+  const before = ({ verts, tris }, front) => {
+    let most = 0;
+    for (const tri of tris) {
+      const [a, b, c] = tri.map((k) => verts[k].p), n = [0, 1, 2].map((k) => { const i = (k + 1) % 3, j = (k + 2) % 3; return (b[i] - a[i]) * (c[j] - a[j]) - (b[j] - a[j]) * (c[i] - a[i]); });
+      if (n[2] < 0.7 * Math.hypot(...n)) continue;
+      const N = Math.ceil(Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]))) / 0.002);
+      for (let i = 0; i <= N; i++) for (let j = 0; i + j <= N; j++) { const p = [0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * i + (c[k] - a[k]) * j) / N); most = Math.max(most, front.z(p[0], p[1]) - p[2]); }
+    }
+    return most;
+  };
+  const made = { tie: (f) => tieOf(f, { length: 0.62, flare: 0.5 }), bow: (f) => bowOf(f, { length: 0.62, flare: 0.6, tails: 0.55 }) };
+  for (const [what, make] of Object.entries(made)) for (const [name, front] of Object.entries(chests)) assert.ok(before(make(front), front) < 0.0025, `${what}, ${name}: ${mm(before(make(front), front))} mm of it show`);
+  // a smooth chest: each row of the blade as far forward as the chest is under it, and no further
+  const smooth = over(() => 0), blade = made.tie(smooth).verts.filter((v) => v.p[1] < 1.19 && v.p[1] > 1.1);
+  assert.ok(blade.length > 20);
+  for (const { p } of blade) assert.ok(Math.abs(p[2] - 0.1) < 0.0016, `${mm(p[2] - 0.1)} mm off a flat chest`);
 });
