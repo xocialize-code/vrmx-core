@@ -22,6 +22,7 @@
 //     The thighs further down keep their skin, since a skirt that flies up shows them.
 //   - A covered texel is HIDDEN when it is more than `margin` from every open edge of the garments and from
 //     every uncovered skin texel: a band of real skin is kept at each opening.
+//     Where two materials of one item meet edge to edge the cloth goes on, so that isn't an opening (`openEdges`).
 //   - Covered skin that can be SEEN past an opening stays (within `sight` of an open edge): a hood or a collar stands
 //     off the neck, and the ray along the skin's normal meets it all the same. Until 2026-12-26 that strip was left
 //     out, and one saw through the neck beside a hood. Asked with depth pictures from 36 sides, `grid` to a cell;
@@ -283,33 +284,43 @@ export function garmentsOf(json, bin, items, W = worldMatrices(json)) {
   return out;
 }
 
-// the open edges of the garments (edges of one triangle once coincident points are welded), sampled every 2 mm,
-// in a grid of `cell`: → (p, r) → whether one is within r
+// the open edges of the garments, sampled every 2 mm, in a grid of `cell`: → (p, r) → whether one is within r. They are
+// the edges of one triangle once coincident points are welded. A garment here is one material of an item, and where two
+// of an item's materials meet, the cloth goes on: such an edge is a seam, not an opening. Unless one triangle lies on the
+// other, within 6° (`FOLD`, the cosine): that is a lining, which ends at the hem with its cloth. A blouse that puffs out
+// over a waistband folds back too, but hardly ever as flat. Until 2026-12-27 every seam of two fabrics counted as an
+// opening, and the skin kept beside it came through next to a bib when she danced.
+const FOLD = 0.995;
 function openEdges(garments, cell) {
-  const pts = [];
+  const Q = 1e4, single = new Map(), pts = []; // item and edge → the garments' edges of one triangle there
   for (const g of garments) {
-    const Q = 1e4, key = (i) => `${Math.round(g.pos[i * 3] * Q)},${Math.round(g.pos[i * 3 + 1] * Q)},${Math.round(g.pos[i * 3 + 2] * Q)}`;
-    const keys = new Array(g.pos.length / 3);
-    for (let i = 0; i < keys.length; i++) keys[i] = key(i);
-    const edges = new Map();
+    const keys = Array.from({ length: g.pos.length / 3 }, (_, i) => `${Math.round(g.pos[i * 3] * Q)},${Math.round(g.pos[i * 3 + 1] * Q)},${Math.round(g.pos[i * 3 + 2] * Q)}`), edges = new Map();
     for (let t = 0; t < g.idx.length; t += 3) for (let k = 0; k < 3; k++) {
-      const a = g.idx[t + k], b = g.idx[t + (k + 1) % 3], ka = keys[a], kb = keys[b];
-      const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-      const r = edges.get(e);
-      if (r) r.n++; else edges.set(e, { n: 1, a, b });
+      const a = g.idx[t + k], b = g.idx[t + (k + 1) % 3], c = g.idx[t + (k + 2) % 3], e = keys[a] < keys[b] ? `${keys[a]}|${keys[b]}` : `${keys[b]}|${keys[a]}`, r = edges.get(e);
+      if (r) r.n++; else edges.set(e, { n: 1, g, a, b, c });
     }
-    for (const { n, a, b } of edges.values()) {
-      if (n !== 1) continue;
-      const ax = g.pos[a * 3], ay = g.pos[a * 3 + 1], az = g.pos[a * 3 + 2], bx = g.pos[b * 3], by = g.pos[b * 3 + 1], bz = g.pos[b * 3 + 2];
-      const steps = Math.max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / 0.002));
-      for (let s = 0; s <= steps; s++) pts.push(ax + (bx - ax) * s / steps, ay + (by - ay) * s / steps, az + (bz - az) * s / steps);
-    }
+    for (const [e, r] of edges) if (r.n === 1) { const k = `${g.id} ${e}`; if (single.has(k)) single.get(k).push(r); else single.set(k, [r]); }
+  }
+  // which way a triangle lies from its edge, at right angles to it
+  const side = ({ g: { pos: p }, a, b, c }) => {
+    const u = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]), w = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]);
+    const t = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (u[0] * u[0] + u[1] * u[1] + u[2] * u[2] || 1), v = w.map((x, k) => x - t * u[k]), l = hypot(v[0], v[1], v[2]) || 1;
+    return v.map((x) => x / l);
+  };
+  for (const there of single.values()) for (const r of there) {
+    const s = there.length > 1 ? side(r) : null;
+    if (s && there.some((q) => { if (q.g === r.g) return false; const o = side(q); return s[0] * o[0] + s[1] * o[1] + s[2] * o[2] < FOLD; })) continue;
+    const { g: { pos }, a, b } = r, ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2], bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
+    const steps = Math.max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / 0.002));
+    for (let k = 0; k <= steps; k++) pts.push(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps, az + (bz - az) * k / steps);
   }
   return { count: pts.length / 3, near: pointGrid(pts, cell) };
 }
 
 // how far every point of a garment is from its own swinging edges (open edges between two loose points), in metres:
-// from the hem of a skirt, not from its waistband, which lies on the body. null for a garment without loose cloth
+// from the hem of a skirt, not from its waistband, which lies on the body. null for a garment without loose cloth.
+// Here a seam to another fabric does count as an edge: a frill's or an apron's keeps the skin round it. Taken as cloth
+// that goes on (tried 2026-12-27), a wrapped robe of many layers hid legs that show as soon as it swings open
 function fromHem(g) {
   if (!g.loose || !g.loose.includes(1)) return null;
   const Q = 1e4, n = g.pos.length / 3, keys = Array.from({ length: n }, (_, i) => `${Math.round(g.pos[i * 3] * Q)},${Math.round(g.pos[i * 3 + 1] * Q)},${Math.round(g.pos[i * 3 + 2] * Q)}`), edges = new Map();

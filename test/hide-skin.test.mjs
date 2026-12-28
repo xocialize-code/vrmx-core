@@ -256,3 +256,43 @@ test('skin that is seen past an opening stays: a collar that stands off the neck
   assert.ok(wide[0].mm < 17 && wide[1].mm > 22 && wide[1].mm < 45, `standing off: ${wide.map((b) => b.mm.toFixed(1))} mm`);
   assert.equal(wide[0].why.seenPast, 0); assert.ok(wide[1].why.seenPast > 50);
 });
+
+test('a seam of two fabrics is no opening: cloth in two materials of one item hides what it hides in one (2026-12-27)', () => {
+  // a leg of 10 cm across, and a tube of cloth round its middle, in rows of 1 cm
+  const tube = (r, y0, rows, { flip = false } = {}) => {
+    const pos = [], nrm = [], uv = [], idx = [], N = 48;
+    for (let j = 0; j <= rows; j++) for (let i = 0; i <= N; i++) { const a = (2 * Math.PI * (i % N)) / N, x = Math.sin(a), z = Math.cos(a); pos.push(r * x, y0 + j / 100, r * z); nrm.push(x, 0, z); uv.push(0.02 + (0.96 * i) / N, 0.98 - (0.96 * j) / rows); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(...(flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
+    return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv), idx: Uint32Array.from(idx) };
+  };
+  const leg = tube(0.05, -0.2, 40), map = positionMap([leg], 256, 256);
+  const fabric = (t, more = {}) => ({ id: 'c-1', refuse: false, alphaMode: 'OPAQUE', skinned: true, pos: t.pos, idx: t.idx, uv: t.uv, loose: null, pic: null, ...more });
+  const hides = (...cloth) => { const { hidden } = coverage([map], cloth, { parts: [leg] }), ys = []; for (let k = 0; k < hidden[0].length; k++) if (hidden[0][k] && map.inside[k] === 1) ys.push(map.pos[k * 3 + 1]); return ys; };
+  const near = (ys, y, r) => ys.filter((v) => Math.abs(v - y) < r).length;
+  const whole = hides(fabric(tube(0.054, -0.1, 20))), lower = tube(0.054, -0.1, 10), upper = tube(0.054, 0, 10);
+  assert.ok(near(whole, 0, 0.01) > 100 && hi(whole) < 0.1 - 0.013 && lo(whole) > -0.1 + 0.013);
+  assert.deepEqual(hides(fabric(lower), fabric(upper)), whole, 'two fabrics, sewn together');
+  // two items that end at the same height are two garments: one may come off, or move
+  assert.equal(near(hides(fabric(lower), fabric(upper, { id: 'c-2' })), 0, 0.013), 0);
+  // see-through cloth goes on, but one sees the skin under it: the solid cloth ends there
+  const sheer = hides(fabric(lower), fabric(upper, { alphaMode: 'BLEND' })); assert.ok(sheer.length > 100 && hi(sheer) < -0.013);
+  // a lining lies on its cloth and ends with it: the hem stays an opening
+  assert.equal(hides(fabric(tube(0.054, -0.1, 20)), fabric(tube(0.054, -0.1, 20, { flip: true }))).length, whole.length);
+});
+
+test('and in a file: the fixture top cut in two materials hides the same texels', { skip: noSpec }, async (t) => {
+  const { b, ids } = await wearing([TOP]), off = await drawAvatar(b, { spec: SPEC, hideSkin: false }), on = await drawAvatar(b, { spec: SPEC }), mats = on.hidden.items[0].materials;
+  const { json, bin } = parseGlb(off.bytes), prims = json.nodes.filter((n) => n.mesh != null).flatMap((n) => json.meshes[n.mesh].primitives.map((p) => ({ p, mesh: json.meshes[n.mesh] }))).filter(({ p }) => mats.includes(p.material));
+  const { p, mesh } = prims.reduce((a, c) => (json.accessors[c.p.indices].count > json.accessors[a.p.indices].count ? c : a)), A = json.accessors[p.indices], view = json.bufferViews[A.bufferView], P = json.accessors[p.attributes.POSITION], pv = json.bufferViews[P.bufferView];
+  const size = { 5123: 2, 5125: 4 }[A.componentType], D = new DataView(bin.buffer, bin.byteOffset), at = (view.byteOffset || 0) + (A.byteOffset || 0), get = (k) => (size === 2 ? D.getUint16(at + k * 2, true) : D.getUint32(at + k * 4, true));
+  const x = (i) => D.getFloat32((pv.byteOffset || 0) + (P.byteOffset || 0) + i * (pv.byteStride || 12), true), tris = Array.from({ length: A.count / 3 }, (_, k) => [get(3 * k), get(3 * k + 1), get(3 * k + 2)]);
+  const left = tris.filter((q) => q.reduce((s, i) => s + x(i), 0) < 0), right = tris.filter((q) => q.reduce((s, i) => s + x(i), 0) >= 0);
+  assert.ok(left.length > 100 && right.length > 100);
+  [...left, ...right].flat().forEach((i, k) => (size === 2 ? D.setUint16(at + k * 2, i, true) : D.setUint32(at + k * 4, i, true)));
+  const second = json.materials.push({ ...structuredClone(json.materials[p.material]), name: 'second fabric' }) - 1;
+  A.count = 3 * left.length; json.accessors.push({ ...A, byteOffset: (A.byteOffset || 0) + 3 * left.length * size, count: 3 * right.length }); mesh.primitives.push({ ...p, indices: json.accessors.length - 1, material: second });
+  const cut = buildGlb(json, bin), items = [{ id: ids[0], materials: [...mats, second] }], r = hideSkin(cut, items), share = imageBy(r.report, BODY, json), one = imageBy(on.hidden, BODY, json);
+  t.diagnostic(`in one material ${one.hidden} texels, in two ${share.hidden}`);
+  assert.equal(garmentsOf(json, bin, items).length, garmentsOf(json, bin, [{ id: ids[0], materials: mats }]).length + 1);
+  assert.equal(share.hidden, one.hidden);
+});
