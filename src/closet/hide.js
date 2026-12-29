@@ -48,6 +48,15 @@
 //     an opening: it would show in the shirt's place.
 //     Nowhere else: a skirt under a jacket's hem or an apron shows as soon as she bends or walks. Giving the two garments
 //     weights that fold alike was tried first: what helps a lowered arm brings the shirt out when the arm goes up.
+//   - AS HER ARMS HANG (`HANG`, `comesOut`): the rules above look at her with her arms straight out, as clothes are sewn. When an arm
+//     hangs, the cloth in front of the armpit folds in, and skin that lay behind it can stand in front of it. Where a sleeve is
+//     short, that skin stayed, since its cloth lies less than `sight` from the cuff: in front of a blouse's puffed sleeves a spot of
+//     up to 17 cm² showed with every step until 2026-12-29. So her shoulders and arms are turned as they are when she stands,
+//     walks and runs (`HANGING`), and skin that is seen in front of cloth there goes, however near bare skin. Only round her
+//     shoulders, and only if cloth lies over it with her arms out, both away from openings (`away`, `cuff`). An edge that lies
+//     on another garment is no opening here: past a corset's upper edge the blouse goes on (`lies`).
+//     Smaller distances for everybody were tried first. They cured the blouse as well, but with raised arms one looked into a
+//     T-shirt's sleeves at up to 8 cm² of skin that wasn't there.
 //   - Where the skin's UVs put two places of the body in one texel (more than 3 mm apart), it is hidden only
 //     when every one of them is covered.
 // The positions are the file's rest pose (each joint's world matrix times its inverse bind matrix), so the
@@ -67,6 +76,19 @@ export const HIDE = Object.freeze({ out: 0.03, reach: 0.2, shoulder: 0.15, tilt:
  * gauntlet over a sleeve); `tilt` and `runOn` as for skin.
  */
 export const UNDER = Object.freeze({ shoulder: 0.17, arm: 0.12, reach: 0.12, sight: 0.05, poke: 0.006, tilt: 0.47, runOn: 2 });
+/** Skin that comes out as her arms hang (above), in metres: away: how far from an opening it lies at least, cuff: how far the cloth over it does; behind: how far behind it the cloth is at most that it has come through; rim: what goes with it all round; near: how far from her shoulders the clothes and her body are looked at; lies: how close beneath a garment's edge another one's cloth is at most for that edge to be no opening; grid: a cell of the pictures. */
+export const HANG = Object.freeze({ away: 0.07, cuff: 0.05, behind: 0.02, rim: 0.006, near: 0.4, lies: 0.03, grid: 0.003 });
+/**
+ * How her arms hang and swing, measured on the idle, walk and run in assets/motions: where the shoulder's bone points and the tangent of
+ * half the angle it is turned by about itself, then the same for the upper arm, both from straight out along +X. The other side mirrors it.
+ */
+export const HANGING = Object.freeze([
+  [[0.96, -0.25, 0.1], 0.13, [0.29, -0.95, 0.11], 0.41], // standing
+  [[0.91, -0.41, 0.02], 0.12, [0.2, -0.95, -0.24], 0.27], // walking: swung back,
+  [[0.97, -0.22, 0.12], 0.12, [0.31, -0.95, 0], 0.27], // beside her,
+  [[0.97, -0.1, 0.22], 0.14, [0.35, -0.92, 0.18], 0.32], // and forward
+  [[0.97, -0.22, 0], 0.16, [0.27, -0.82, -0.51], 0.32], // running: swung back
+]);
 const SKIN = /(^|_)(Face|Body)_\d+_SKIN/i;
 const now = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now());
 
@@ -137,7 +159,7 @@ function restPrimitive(json, bin, node, p, W) {
     pos = P;
   }
   const idx = p.indices != null ? readAccessor(json, bin, p.indices) : Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
-  return { pos, nrm, idx, skinned, J, Wt, norm };
+  return { pos, nrm, idx, skinned, J, Wt, norm, joints: skinned ? json.skins[node.skin].joints : null };
 }
 
 const imageOfTexture = (json, t) => (t != null ? json.textures?.[t]?.source ?? null : null);
@@ -187,10 +209,12 @@ export const armsOf = (json, W = worldMatrices(json)) => ['left', 'right'].flatM
 /**
  * Position maps (one per skin picture): each texel's point of the body and normal. → { w, h, pos, nrm,
  * inside (1 in an island, 2 gutter), extra: Map(texel → [x, y, z, nx, ny, nz, …]) for texels the UVs give
- * two places of the body more than `shared` apart }
+ * two places of the body more than `shared` apart,
+ * borne: how much of a texel her shoulder and her arm carry, two a texel, where the parts say so (borneBy), else null }
  */
 export function positionMap(parts, w, h, { gutter = HIDE.gutter, shared = HIDE.shared } = {}) {
   const pos = new Float32Array(w * h * 3), nrm = new Float32Array(w * h * 3), inside = new Uint8Array(w * h);
+  const borne = parts.some((P) => P.borne) ? new Float32Array(w * h * 2) : null;
   const extra = new Map();
   const s2 = shared * shared;
   for (const P of parts) {
@@ -229,6 +253,7 @@ export function positionMap(parts, w, h, { gutter = HIDE.gutter, shared = HIDE.s
         inside[k] = 1;
         pos[k * 3] = qx; pos[k * 3 + 1] = qy; pos[k * 3 + 2] = qz;
         nrm[k * 3] = nx; nrm[k * 3 + 1] = ny; nrm[k * 3 + 2] = nz;
+        if (P.borne) for (let e = 0; e < 2; e++) borne[k * 2 + e] = P.borne[a * 2 + e] * l0 + P.borne[b * 2 + e] * l1 + P.borne[c * 2 + e] * l2;
       }
     }
   }
@@ -247,12 +272,13 @@ export function positionMap(parts, w, h, { gutter = HIDE.gutter, shared = HIDE.s
         if (inside[j]) continue;
         inside[j] = 2;
         for (let c = 0; c < 3; c++) { pos[j * 3 + c] = pos[k * 3 + c]; nrm[j * 3 + c] = nrm[k * 3 + c]; }
+        if (borne) for (let e = 0; e < 2; e++) borne[j * 2 + e] = borne[k * 2 + e];
         next.push(j);
       }
     }
     front = next;
   }
-  return { w, h, pos, nrm, inside, extra };
+  return { w, h, pos, nrm, inside, extra, borne };
 }
 
 // ---- the garments -------------------------------------------------------------------------------------------
@@ -311,7 +337,7 @@ export function garmentsOf(json, bin, items, W = worldMatrices(json)) {
       }
       out.push({
         id: it.id, refuse: it.hideSkin === false, material: p.material, alphaMode, cutoff: m.alphaCutoff ?? 0.5, skinned: r.skinned, prim: p,
-        pos: r.pos, idx: r.idx, uv: p.attributes.TEXCOORD_0 != null ? readAccessor(json, bin, p.attributes.TEXCOORD_0) : null, loose, pic,
+        pos: r.pos, idx: r.idx, uv: p.attributes.TEXCOORD_0 != null ? readAccessor(json, bin, p.attributes.TEXCOORD_0) : null, loose, pic, J: r.J, Wt: r.Wt, norm: r.norm, joints: r.joints,
       });
     }
   });
@@ -324,9 +350,10 @@ export function garmentsOf(json, bin, items, W = worldMatrices(json)) {
 // other, within 6° (`FOLD`, the cosine): that is a lining, which ends at the hem with its cloth. A blouse that puffs out
 // over a waistband folds back too, but hardly ever as flat. Until 2026-12-27 every seam of two fabrics counted as an
 // opening, and the skin kept beside it came through next to a bib when she danced.
-// Nor is an edge an opening that lies under another garment (g.under, underCloth's).
+// Nor is an edge an opening that lies under another garment (g.under, underCloth's). goesOn: (garment, a, b, c) → whether
+// an edge is none for another reason, given its two points and the third of its triangle.
 const FOLD = 0.995;
-function openEdges(garments, cell) {
+function openEdges(garments, cell, goesOn = null) {
   const Q = 1e4, single = new Map(), pts = []; // item and edge → the garments' edges of one triangle there
   for (const g of garments) {
     const keys = Array.from({ length: g.pos.length / 3 }, (_, i) => `${Math.round(g.pos[i * 3] * Q)},${Math.round(g.pos[i * 3 + 1] * Q)},${Math.round(g.pos[i * 3 + 2] * Q)}`), edges = new Map();
@@ -344,6 +371,7 @@ function openEdges(garments, cell) {
   };
   for (const there of single.values()) for (const r of there) {
     if (r.g.under?.points[r.a] && r.g.under.points[r.b]) continue;
+    if (goesOn?.(r.g, r.a, r.b, r.c)) continue;
     const s = there.length > 1 ? side(r) : null;
     if (s && there.some((q) => { if (q.g === r.g) return false; const o = side(q); return s[0] * o[0] + s[1] * o[1] + s[2] * o[2] < FOLD; })) continue;
     const { g: { pos }, a, b } = r, ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2], bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
@@ -595,6 +623,107 @@ function withoutCovered(json, garments, of) {
   return { swap, by };
 }
 
+// ---- as her arms hang ------------------------------------------------------------------------------------
+
+/** Her shoulders and upper arms at the file's rest pose: { sides: [{ side: 1 at +X or -1, shoulder, arm: where each begins }], of: Map(node → 0: her shoulder carries it, 1: her arm) }, or null without arms. */
+export function hangingOf(json, W = worldMatrices(json)) {
+  const bones = json.extensions?.VRMC_vrm?.humanoid?.humanBones ?? {}, up = parents(json.nodes), kind = new Map(), of = new Map(), sides = [];
+  for (const s of ['left', 'right']) {
+    const arm = bones[`${s}UpperArm`]?.node, shoulder = bones[`${s}Shoulder`]?.node ?? arm;
+    if (!W[arm] || !W[shoulder]) return null;
+    kind.set(shoulder, 0).set(arm, 1);
+    const [a, b] = [shoulder, arm].map((n) => [W[n][12], W[n][13], W[n][14]]);
+    sides.push({ side: b[0] < 0 ? -1 : 1, shoulder: a, arm: b });
+  }
+  for (let i = 0; i < json.nodes.length; i++) for (let n = i, k = 0; n != null && k <= json.nodes.length; n = up.get(n), k++) if (kind.has(n)) { of.set(i, kind.get(n)); break; }
+  return { sides, of };
+}
+
+/** How much of each point her shoulder and her arm carry, two a point. of: hangingOf's */
+function borneBy({ pos, J, Wt, norm, joints }, of) {
+  const out = new Float32Array((pos.length / 3) * 2);
+  if (J) for (let k = 0; k < J.length; k++) { const e = Wt[k] > 0 ? of.get(joints[J[k]]) : null; if (e != null) out[(k >> 2) * 2 + e] += Wt[k] / norm; }
+  return out;
+}
+
+// a bone that lay along (side, 0, 0) and now points to `to`, turned about itself first; t: the tangent of half that angle. → a matrix, row by row
+function turnTo(side, to, t) {
+  const l = hypot(to[0], to[1], to[2]), y = to[1] / l, z = to[2] / l, q = 1 + to[0] / l, a = -side * z, b = side * y, c = (1 - t * t) / (1 + t * t), s = (2 * t) / (1 + t * t);
+  const R = [1 - (a * a + b * b) / q, -b, a, b, 1 - (b * b) / q, (a * b) / q, -a, (a * b) / q, 1 - (a * a) / q];
+  return [0, 3, 6].flatMap((r) => [R[r], R[r + 1] * c + R[r + 2] * s, R[r + 2] * c - R[r + 1] * s]);
+}
+
+/** Where points are as her arms hang. P: three a point, borne: borneBy's; [shoulder, turn, arm, turn]: one of HANGING */
+function hung(P, borne, sides, [to, t, armTo, armT]) {
+  const out = Float32Array.from(P);
+  const M = sides.map(({ side, shoulder: o, arm }) => {
+    const S = turnTo(side, to, t), v = arm.map((x, c) => x - o[c]);
+    return [[S, o, o], [turnTo(side, armTo, armT), arm, [0, 1, 2].map((r) => o[r] + S[r * 3] * v[0] + S[r * 3 + 1] * v[1] + S[r * 3 + 2] * v[2])]];
+  });
+  for (let i = 0; i < P.length / 3; i++) for (let e = 0; e < 2; e++) {
+    const w = borne[i * 2 + e];
+    if (!w) continue;
+    const [R, from, now] = M[(P[i * 3] < 0) === (sides[0].side < 0) ? 0 : 1][e], x = P[i * 3] - from[0], y = P[i * 3 + 1] - from[1], z = P[i * 3 + 2] - from[2];
+    for (let r = 0; r < 3; r++) out[i * 3 + r] += w * (now[r] + R[r * 3] * x + R[r * 3 + 1] * y + R[r * 3 + 2] * z - P[i * 3 + r]);
+  }
+  return out;
+}
+
+/**
+ * Which places of her skin come out through the cloth as her arms hang (AS HER ARMS HANG, above): seen from level, from one of
+ * twelve sides, with cloth that faces the same way right behind them. spots: three a place; borne: two a place; garments:
+ * garmentsOf's; parts: her skin's meshes (skinOf), with their `borne`; sides, of: hangingOf's; postures: other ones than HANGING.
+ * → Uint8Array, 1 for a place that does
+ */
+export function comesOut(spots, borne, garments, parts, { sides, of, postures = HANGING }, { grid = HANG.grid, behind = HANG.behind, near = HANG.near } = {}) {
+  const n = spots.length / 3, out = new Uint8Array(n);
+  if (!n) return out;
+  // what lies near her shoulders, without the cloth that is left out of the file
+  const at = (P, i) => sides.some(({ arm }) => hypot(P[i * 3] - arm[0], P[i * 3 + 1] - arm[1], P[i * 3 + 2] - arm[2]) < near), all = [];
+  for (const [g, skin] of [...garments.filter((q) => q.skinned).map((q) => [q, false]), ...parts.map((q) => [q, true])]) {
+    const close = Uint8Array.from({ length: g.pos.length / 3 }, (_, i) => (at(g.pos, i) ? 1 : 0)), gone = g.under?.points, idx = [];
+    for (let t = 0; t < g.idx.length; t += 3) { const a = g.idx[t], b = g.idx[t + 1], c = g.idx[t + 2]; if ((close[a] || close[b] || close[c]) && !(gone && gone[a] && gone[b] && gone[c])) idx.push(a, b, c); }
+    if (idx.length) all.push({ pos: g.pos, borne: g.borne ?? borneBy(g, of), idx, skin });
+  }
+  const X = new Float32Array(all.reduce((m, q) => Math.max(m, q.pos.length), 0));
+  for (const posture of postures) {
+    const S = hung(spots, borne, sides, posture), now = all.map((q) => hung(q.pos, q.borne, sides, posture)), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < S.length; i += 3) for (let c = 0; c < 3; c++) { if (S[i + c] < lo[c]) lo[c] = S[i + c]; if (S[i + c] > hi[c]) hi[c] = S[i + c]; }
+    const mid = lo.map((v, c) => (v + hi[c]) / 2), half = hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 2 * grid, N = Math.ceil((2 * half) / grid) + 2;
+    const skinZ = new Float32Array(N * N), clothZ = new Float32Array(N * N), outside = new Uint8Array(N * N); // outside: it is the cloth's outside that one sees
+    for (const [a, b] of ROUND) {
+      // the eye is level: toward it, and to its right; up is up
+      const l = hypot(a, b), vx = a / l, vz = b / l;
+      skinZ.fill(-Infinity); clothZ.fill(-Infinity);
+      all.forEach(({ idx, skin }, q) => {
+        const P = now[q], Z = skin ? skinZ : clothZ;
+        for (let i = 0; i < P.length; i += 3) { const x = P[i] - mid[0], z = P[i + 2] - mid[2]; X[i] = (x * vz - z * vx + half) / grid; X[i + 1] = (P[i + 1] - mid[1] + half) / grid; X[i + 2] = x * vx + z * vz; }
+        for (let k = 0; k < idx.length; k += 3) {
+          const i = 3 * idx[k], j = 3 * idx[k + 1], h = 3 * idx[k + 2], ax = X[i], ay = X[i + 1], bx = X[j], by = X[j + 1], cx = X[h], cy = X[h + 1];
+          const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), x1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx)));
+          if (x0 > x1) continue;
+          const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy))), y1 = Math.min(N - 1, Math.floor(Math.max(ay, by, cy)));
+          const D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+          if (D < 1e-9 && (skin || D > -1e-9)) continue; // on edge, or her skin from inside
+          for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+            const f = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / D, g = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / D;
+            if (f < 0 || g < 0 || f + g > 1) continue;
+            const z = X[i + 2] + f * (X[j + 2] - X[i + 2]) + g * (X[h + 2] - X[i + 2]), r = y * N + x;
+            if (z > Z[r]) { Z[r] = z; if (!skin) outside[r] = D > 0 ? 1 : 0; }
+          }
+        }
+      });
+      for (let s = 0; s < n; s++) {
+        if (out[s]) continue;
+        const x = S[s * 3] - mid[0], z = S[s * 3 + 2] - mid[2], d = x * vx + z * vz, r = Math.round((S[s * 3 + 1] - mid[1] + half) / grid) * N + Math.round((x * vz - z * vx + half) / grid);
+        // nothing before it but itself, and the cloth it came through behind it
+        if (clothZ[r] < d && clothZ[r] > d - behind && outside[r] && skinZ[r] < d + 0.004) out[s] = 1;
+      }
+    }
+  }
+  return out;
+}
+
 // ---- coverage --------------------------------------------------------------------------------------------
 
 /**
@@ -602,9 +731,10 @@ function withoutCovered(json, garments, of) {
  * garment's number + 1], covered: [Uint8Array], why: refused rays by reason, by: { entry id: hidden texels },
  * parts: her skin's meshes (skinOf), which hide skin behind them from an eye; without them only the clothes do
  * shoulders: where her upper arms begin (shouldersOf); without them `reach` is not used
+ * hanging: hangingOf's, with maps that know what her arms carry; without it her arms stay out
  * edges: open-edge samples, ms }
  */
-export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, shoulder = HIDE.shoulder, tilt = HIDE.tilt, runOn = HIDE.runOn, shoulders = [], inward = HIDE.inward, near = HIDE.near, margin = HIDE.margin, poke = HIDE.poke, deep = HIDE.deep, over = HIDE.over, sight = HIDE.sight, round = HIDE.round, grid = HIDE.grid, parts = [] } = {}) {
+export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, shoulder = HIDE.shoulder, tilt = HIDE.tilt, runOn = HIDE.runOn, shoulders = [], inward = HIDE.inward, near = HIDE.near, margin = HIDE.margin, poke = HIDE.poke, deep = HIDE.deep, over = HIDE.over, sight = HIDE.sight, round = HIDE.round, grid = HIDE.grid, parts = [], hanging = null, away = HANG.away, cuff = HANG.cuff, rim = HANG.rim } = {}) {
   const t0 = now();
   const live = garments.filter((g) => g.skinned);
   // one surface over every garment, each triangle knowing whose it is: one ray per texel, not one per garment
@@ -621,20 +751,36 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
     }
     vo += g.pos.length / 3; to += n;
   });
-  const why = { seeThrough: 0, lace: 0, loose: 0, forbidden: 0, pokingThrough: 0, pokingNear: 0, underLoose: 0, comeOut: 0, seenPast: 0, roundShoulder: 0 };
+  const why = { seeThrough: 0, lace: 0, loose: 0, forbidden: 0, pokingThrough: 0, pokingNear: 0, underLoose: 0, comeOut: 0, seenPast: 0, roundShoulder: 0, hangsOut: 0 };
   const covered = maps.map((M) => new Uint8Array(M.w * M.h));
   const came1 = maps.map((M) => new Uint8Array(M.w * M.h)); // skin that has come out through the cloth
   const farAt = maps.map((M) => new Uint8Array(M.w * M.h)); // skin round her shoulders under cloth farther off than `out`
+  const maybe = maps.map((M) => (hanging && M.borne ? new Uint8Array(M.w * M.h) : null)); // skin round her shoulders under cloth farther off, too near an opening for `sight`: the garment's number + 1
   const outside = maps.map((M) => new Uint8Array(M.w * M.h)); // skin with cloth beneath it that faces the same way, however deep
   const hidden = maps.map((M) => new Uint8Array(M.w * M.h));
   const by = {};
-  if (!nt) return { covered, hidden, why, by, edges: 0, ms: { coverage: 0, sight: 0, inset: 0 } };
+  if (!nt) return { covered, hidden, why, by, edges: 0, ms: { coverage: 0, sight: 0, inset: 0, hang: 0 } };
   const surf = makeSurface(V, T, { cell: 0.02 });
   const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
   for (let i = 0; i < V.length; i += 3) for (let c = 0; c < 3; c++) { box[0][c] = Math.min(box[0][c], V[i + c]); box[1][c] = Math.max(box[1][c], V[i + c]); }
   const hemOf = live.map(fromHem), anyLoose = hemOf.some(Boolean), under = live.some((g) => g.under);
   const solid = live.filter((g) => g.alphaMode !== 'BLEND'), edges = openEdges(solid, margin), open = sight > 0 ? openEdges(solid, sight) : null;
   const o = [0, 0, 0], d = [0, 0, 0], oi = [0, 0, 0], di = [0, 0, 0];
+  // the openings round her shoulders for skin that comes out as her arms hang: without the edges beneath which another garment's cloth goes on
+  const mouths = !hanging ? null : live.length < 2 ? open : openEdges(solid, away, (g, a, b, c) => {
+    const p = [0, 1, 2].map((k) => (g.pos[a * 3 + k] + g.pos[b * 3 + k]) / 2);
+    if (!shoulders.some((j) => hypot(p[0] - j[0], p[1] - j[1], p[2] - j[2]) < HANG.near)) return false;
+    const [u, w] = [b, c].map((q) => [0, 1, 2].map((k) => g.pos[q * 3 + k] - g.pos[a * 3 + k])), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = hypot(n[0], n[1], n[2]);
+    if (!l) return false;
+    const inward = n.map((v) => -v / l);
+    for (let at = 1e-5, k = 0; k < 4 && at < HANG.lies; k++) { // past its own cloth, such as a lining
+      const h = rayTriangle(surf, p.map((v, i) => v + inward[i] * at), inward, HANG.lies - at), under = h && live[owner[h.tri]];
+      if (!h) return false;
+      if (under.id !== g.id) return !under.refuse && under.alphaMode !== 'BLEND';
+      at += h.t + 1e-5;
+    }
+    return false;
+  });
   // does the cloth of a triangle face the way the skin does?
   const facesWith = (tri, nx, ny, nz) => {
     const a = T[tri * 3] * 3, b = T[tri * 3 + 1] * 3, c = T[tri * 3 + 2] * 3;
@@ -642,7 +788,7 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
     const mx = uy * wz - uz * wy, my = uz * wx - ux * wz, mz = ux * wy - uy * wx;
     return mx * nx + my * ny + mz * nz > 0.5 * hypot(mx, my, mz);
   };
-  let cameOut = false, through = false, farOff = false;
+  let cameOut = false, through = false, farOff = false, perhaps = 0;
   // the cloth that a ray from `o` meets within `reach`, unless it does so near an opening
   const clothAway = (d) => { const h = rayTriangle(surf, o, d, reach); return h && !open.near(o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t, sight) ? { d, t: h.t, tri: h.tri } : null; };
   // the cloth that it meets there, if that cloth lies unseen under another garment: what is behind it does so too, however near an opening
@@ -654,7 +800,7 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
   };
   // → 0 not covered, else the garment's number + 1; `cameOut` says whether the skin lies outside the cloth there
   const coverAt = (x, y, z, nx, ny, nz) => {
-    cameOut = through = farOff = false;
+    cameOut = through = farOff = false; perhaps = 0;
     if (x < box[0][0] - out || x > box[1][0] + out || y < box[0][1] - out || y > box[1][1] + out || z < box[0][2] - out || z > box[1][2] + out) return 0;
     const n = hypot(nx, ny, nz) || 1;
     o[0] = x; o[1] = y; o[2] = z; d[0] = nx / n; d[1] = ny / n; d[2] = nz / n;
@@ -678,6 +824,10 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
     }
     if (tri < 0 && open && shoulders.some((j) => hypot(x - j[0], y - j[1], z - j[2]) < shoulder)) { // in front of the armpit: cloth farther off
       const far = beneath(d) ?? (open.near(x, y, z, sight) ? null : clothAway(d) ?? (tilt > 0 ? around() : null));
+      if (!far && hanging && !mouths.near(x, y, z, away)) {
+        const r = rayTriangle(surf, o, d, reach), g = r && live[owner[r.tri]];
+        if (g && !g.refuse && g.alphaMode !== 'BLEND' && !mouths.near(x + d[0] * r.t, y + d[1] * r.t, z + d[2] * r.t, cuff)) perhaps = owner[r.tri] + 1;
+      }
       if (far) { farOff = true; tri = far.tri; px = x + far.d[0] * far.t; py = y + far.d[1] * far.t; pz = z + far.d[2] * far.t; }
     }
     if (tri < 0) return 0;
@@ -706,6 +856,7 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
       if (c && farOff) farAt[mi][k] = 1;
       if (ex) for (let i = 0; i < ex.length && c; i += 6) { if (!coverAt(ex[i], ex[i + 1], ex[i + 2], ex[i + 3], ex[i + 4], ex[i + 5])) c = 0; came &&= cameOut; }
       C[k] = c;
+      if (!c && perhaps && maybe[mi]) maybe[mi][k] = perhaps;
       if (c && came) { came1[mi][k] = 1; why.comeOut++; }
     }
   });
@@ -771,7 +922,29 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
       by[id] = (by[id] || 0) + 1;
     }
   });
-  return { covered, hidden, why, by, edges: edges.count, ms: { coverage: t1 - t0, sight: t3 - t2, inset: now() - t3 + t2 - t1 } };
+  const t4 = now();
+  // and what comes out through the cloth as her arms hang, of the skin that has cloth over it with her arms out
+  if (hanging && open) {
+    const P = [], borne = [], who = [];
+    maps.forEach((M, mi) => {
+      if (!M.borne) return;
+      for (let k = 0; k < M.w * M.h; k++) {
+        const g = covered[mi][k] || maybe[mi][k], x = M.pos[k * 3], y = M.pos[k * 3 + 1], z = M.pos[k * 3 + 2];
+        if (!g || hidden[mi][k] || M.extra.has(k) || !shoulders.some((j) => hypot(x - j[0], y - j[1], z - j[2]) < shoulder) || mouths.near(x, y, z, away)) continue;
+        P.push(x, y, z); borne.push(M.borne[k * 2], M.borne[k * 2 + 1]); who.push([mi, k, g]);
+      }
+    });
+    const spots = [];
+    comesOut(P, borne, live, parts, hanging).forEach((yes, s) => { if (yes) spots.push(P[s * 3], P[s * 3 + 1], P[s * 3 + 2]); });
+    const beside = pointGrid(spots, rim);
+    why.hangsOut = spots.length / 3;
+    who.forEach(([mi, k, g], s) => {
+      if (!beside(P[s * 3], P[s * 3 + 1], P[s * 3 + 2], rim)) return;
+      hidden[mi][k] = g;
+      if (maps[mi].inside[k] === 1) by[live[g - 1].id] = (by[live[g - 1].id] || 0) + 1;
+    });
+  }
+  return { covered, hidden, why, by, edges: edges.count, ms: { coverage: t1 - t0, sight: t3 - t2, inset: t4 - t3 + t2 - t1, hang: now() - t4 } };
 }
 
 // ---- writing it ---------------------------------------------------------------------------------------
@@ -843,11 +1016,12 @@ export function hideSkin(bytes, items, { of = null, cloth = true, ...opts } = {}
   if (cloth && new Set(garments.map((g) => g.id)).size > 1) underCloth(garments, items.map((it) => it.id), { shoulders: shouldersOf(json, W), arms: armsOf(json, W), parts }).forEach((u, i) => { garments[i].under = u; });
   const msCloth = now() - tc;
   const pics = skins.map((s) => decodePng(bufferViewBytes(json, bin, json.images[s.image].bufferView)));
-  const t1 = now();
+  const t1 = now(), hanging = hangingOf(json, W);
+  if (hanging) for (const q of parts) q.borne = borneBy(q, hanging.of);
   const maps = skins.map((s, i) => positionMap(s.parts, pics[i].width, pics[i].height, opts));
   report.shared = maps.reduce((a, M) => a + M.extra.size, 0);
   const t2 = now();
-  const cov = coverage(maps, garments, { shoulders: shouldersOf(json, W), ...opts, parts });
+  const cov = coverage(maps, garments, { shoulders: shouldersOf(json, W), hanging, ...opts, parts });
   report.why = cov.why; report.edges = cov.edges;
   const t3 = now();
   // which garment numbers belong to which entry: the record names entries in the order they were given
