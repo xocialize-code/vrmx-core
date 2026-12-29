@@ -22,16 +22,32 @@ import { hypot } from '../math.js';
 import { layerGap } from './clear.js';
 // how far out from a place the mesh is looked for: below the hips further, where a skirt may flare wide of what is made
 // over it (above, a longer look would find a sleeve from the side of the chest)
-const REACH = 0.14, REACH_LOW = 0.6, ROUNDS = 8, EVEN = 60, KEEP = 0.985, CALM = 12, SLACK = 0.015, LYING = 0.012;
+const REACH = 0.14, REACH_LOW = 0.6, ROUNDS = 8, EVEN = 60, KEEP = 0.985, CALM = 12, SLACK = 0.015, LYING = 0.012, DEEP = 0.75;
 const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const unit = (v) => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-/** Whether a mesh hangs between the legs, before and behind, part way down the thigh: a skirt, whoever made it, and not trousers. */
+/**
+ * Whether a mesh hangs between the legs, before and behind, part way down the thigh: a skirt, whoever made it, and not
+ * trousers. Trousers can close before and behind there too, where their crotch hangs as low (sewn shorts on a petite
+ * figure, 2026-12-28), so two things more are asked. A skirt goes round both thighs: from its front to its back it is at
+ * least DEEP times as far as the legs' own lines are apart (skirts and dresses 0.97 and more, a crotch 0.51 and less,
+ * measured on eight figures). And between those lines it has no cloth, from there down to its hem or the knee.
+ */
 export function hangsAsSkirt(body, g) {
   const a = body.joints.leftUpperLeg, b = body.joints.leftLowerLeg;
   if (!a || !b) return false;
-  const p = [0, a[1] + (b[1] - a[1]) * 0.45, a[2]];
-  const met = (z) => g.parts.some((q) => !!rayTriangle(makeSurface(q.position, Int32Array.from(q.index), { cell: 0.03 }), p, [0, 0, z], 0.8));
-  return met(1) && met(-1);
+  const surfaces = g.parts.map((q) => makeSurface(q.position, Int32Array.from(q.index), { cell: 0.03 }));
+  const met = (from, way, far) => Math.min(...surfaces.map((s) => rayTriangle(s, from, way, far)?.t ?? Infinity));
+  // a place on the left leg's own line, k of the way from the hip's joint to the knee
+  const leg = (k) => [0, 1, 2].map((c) => a[c] + (b[c] - a[c]) * k), at = leg(0.45), p = [0, at[1], a[2]];
+  const deep = met(p, [0, 0, 1], 0.8) + met(p, [0, 0, -1], 0.8);
+  if (!(deep < Infinity) || deep < DEEP * 2 * Math.abs(at[0])) return false;
+  let low = Infinity;
+  for (const q of g.parts) for (let i = 1; i < q.position.length; i += 3) low = Math.min(low, q.position[i]);
+  low = Math.max(low, b[1]);
+  return [0, 0.4, 0.8].every((t) => {
+    const from = leg((a[1] - (at[1] + (low - at[1]) * t)) / (a[1] - b[1]));
+    return met(from, [from[0] > 0 ? -1 : 1, 0, 0], 2 * Math.abs(from[0])) === Infinity;
+  });
 }
 function wayOut(body, legs = false, sewn = false) {
   const J = body.joints, arm = Math.abs(J.leftUpperArm[0]), hipY = J.hips[1], chestY = J.leftUpperArm[1], mid = new Map();

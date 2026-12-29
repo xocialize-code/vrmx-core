@@ -193,7 +193,8 @@ test('the vocabulary: a jacket and a robe take a collar as a shirt does, and hol
     for (const k of ['collar', 'collarSize', 'cuff', 'cuffSize']) assert.ok(f.includes(k), `${style} ${k}`);
     const plain = newRecipe(style);
     for (const k of ['collar', 'collarSize']) assert.equal(k in plain.values, false, `${style} ${k}`);
-    assert.deepEqual(Object.keys(buildValues(plain)).filter((k) => FIELDS[k].optional), [], style);
+    // (of the optional values a new robe has its swing)
+    assert.deepEqual(Object.keys(buildValues(plain)).filter((k) => FIELDS[k].optional), style === 'robe' ? ['swing'] : [], style);
     assert.equal(plain.version, 1);
   }
   const v = new Validator(JSON.parse(JSON.stringify(RECIPE_SCHEMA)), '2020-12', false);

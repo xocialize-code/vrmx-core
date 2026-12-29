@@ -69,7 +69,8 @@ test('every preset is an item that checks clean, with a model that is the garmen
     if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');
     const glb = item.entries.get('model.glb');
     const { json } = parseGlb(glb);
-    assert.ok(json.nodes.length < 50 && bytes.length < 400 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
+    // (a robe swings: its cloth hangs from chains of its own bones)
+    assert.ok(json.nodes.length < (recipe.values.swing ? 240 : 50) && bytes.length < 400 * 1024, `${id}: ${json.nodes.length} nodes, ${bytes.length} bytes`);
     const c = lookColours(recipe);
     // a lined garment: each part's cloth one-sided, then its lining, the same vertices facing in, in the lining colour
     const lined = hasLining(recipe.look), stride = lined ? 2 : 1;
@@ -130,7 +131,7 @@ test('every preset is an item that checks clean, with a model that is the garmen
         for (let i = 0; i < q.weights.length; i += 4) {
           const s = q.weights[i] + q.weights[i + 1] + q.weights[i + 2] + q.weights[i + 3];
           assert.ok(Math.abs(s - 1) < 1e-5, `${id} weights ${s}`);
-          for (let c = 0; c < 4; c++) if (q.weights[i + c] > 0) assert.ok(humanNodes.has(q.skin.joints[q.joints[i + c]]), `${id}: a joint that is not humanoid`);
+          for (let c = 0; c < 4; c++) if (q.weights[i + c] > 0) assert.ok(humanNodes.has(q.skin.joints[q.joints[i + c]]) || (recipe.values.swing > 0 && /_swing_/.test(json.nodes[q.skin.joints[q.joints[i + c]]].name)), `${id}: a joint that is not humanoid`);
         }
       }
     });

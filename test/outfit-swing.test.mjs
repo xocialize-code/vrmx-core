@@ -4,6 +4,7 @@
 // is still built again from its recipe on a reshaped body.
 
 import { test } from 'node:test';
+import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Validator } from '@cfworker/json-schema';
@@ -23,7 +24,10 @@ import { createBundle } from '../src/vrmxa.js';
 import { checkItem } from '../src/checker.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { shapedOutfitBody } from '../src/outfit/body.js';
-import { shapedSkinning, makeSurface, nearest } from '../src/fit/index.js';
+import { shapedSkinning, makeSurface, nearest, rayHit } from '../src/fit/index.js';
+import { prepareItemModel } from '../src/closet/fit.js';
+import { mergeWorn } from '../src/closet/avatar.js';
+import { springBones } from './spring-bones.mjs';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { invert, multiply, parents, worldMatrix } from '../src/math.js';
 import { specVrm, noSpec } from './helpers.mjs';
@@ -41,7 +45,7 @@ const SWEPT = ['skirt', 'dress', 'robe', 'apron'];
 
 test('the value: optional, 0 to 1, on the swept garments only', () => {
   assert.deepEqual([FIELDS.swing.type, FIELDS.swing.min, FIELDS.swing.max, FIELDS.swing.default, FIELDS.swing.optional], ['number', 0, 1, 0, true]);
-  for (const id of SWEPT) { const r = mk(id); assert.ok(fieldsOf(r.family, r.style).includes('swing'), id); assert.ok(!('swing' in r.values), `${id}: a new recipe leaves it out`); }
+  for (const id of SWEPT) { const r = mk(id); assert.ok(fieldsOf(r.family, r.style).includes('swing'), id); assert.equal('swing' in r.values, id === 'robe', `${id}: a new recipe leaves it out, but for a robe`); }
   for (const id of ['tshirt', 'pants', 'jacket', 'rabbittail']) { const r = mk(id); assert.ok(!fieldsOf(r.family, r.style).includes('swing'), id); }
   const v = new Validator(structuredClone(RECIPE_SCHEMA), '2020-12', false);
   assert.ok(v.validate(mk('skirt')).valid);
@@ -52,9 +56,10 @@ test('the value: optional, 0 to 1, on the swept garments only', () => {
 
 test('left out or 0, a garment is the one it was: no bones, the same model', { skip: noSpec }, async () => {
   for (const id of SWEPT) {
-    const a = makeGarment(body(), mk(id)), b = makeGarment(body(), mk(id, { swing: 0 }));
+    const without = mk(id); delete without.values.swing;
+    const a = makeGarment(body(), without), b = makeGarment(body(), mk(id, { swing: 0 }));
     assert.equal(a.rig, null, id); assert.equal(b.rig, null, id);
-    const ia = await outfitItem(spec(), mk(id), { meta: META, body: body() }), ib = await outfitItem(spec(), mk(id, { swing: 0 }), { meta: META, body: body() });
+    const ia = await outfitItem(spec(), without, { meta: META, body: body() }), ib = await outfitItem(spec(), mk(id, { swing: 0 }), { meta: META, body: body() });
     assert.equal(sha(ia.item.entries.get('model.glb')), sha(ib.item.entries.get('model.glb')), id);
     assert.equal(parseGlb(ia.item.entries.get('model.glb')).json.extensions?.VRMC_springBone, undefined, `${id}: no springs`);
   }
@@ -166,6 +171,8 @@ test('nothing is pushed while the body stands still: colliders inside the skin, 
     assert.ok(rig, id);
     for (const c of rig.colliders) {
       assert.ok(/^(left|right)(Upper|Lower)Leg$/.test(c.bone));
+      // (a robe's own for the calves are as wide as its back needs them: the test after this one)
+      if (id === 'robe' && c.r === SWING.robe.wide) continue;
       // the capsule's side at its two ends and its middle, in four directions: under the skin
       for (const t of [0, 0.5, 1]) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const q = [c.a[0] + (c.b[0] - c.a[0]) * t + dx * c.r, c.a[1] + (c.b[1] - c.a[1]) * t, c.a[2] + (c.b[2] - c.a[2]) * t + dz * c.r];
@@ -175,12 +182,69 @@ test('nothing is pushed while the body stands still: colliders inside the skin, 
     }
     for (const s of rig.springs) s.hitRadius.forEach((r, k) => {
       assert.ok(r >= SWING.hitLeast && r <= SWING.hit);
-      assert.ok(r <= Math.max(SWING.hitLeast, roomAt(rig.bones[s.joints[k + 1]].at, rig.colliders) - SWING.hitMargin) + 1e-6, `${id}: ${s.name} joint ${k} would be pushed at rest`);
+      assert.ok(r <= Math.max(SWING.hitLeast, roomAt(rig.bones[s.joints[k + 1]].at, s.meets ? s.meets.map((q) => rig.colliders[q]) : rig.colliders) - SWING.hitMargin) + 1e-6, `${id}: ${s.name} joint ${k} would be pushed at rest`);
     });
   }
   // a hem near the knee or below it brings the lower legs' colliders; a short one does not
   assert.equal(legColliders(body(), 0.75).length, 4);
   assert.equal(legColliders(body(), 0.3).length, 6);
+});
+
+test('the back of a robe goes with the calves: wide capsules of its own, and shares of the knees\' turn by the side it hangs on', { skip: noSpec }, async () => {
+  const skin = makeSurface(body().pos, body().index, { cell: 0.02 }), Jt = body().joints, middle = (Jt.leftUpperLeg[2] + Jt.rightUpperLeg[2]) / 2;
+  for (const id of ['robe', 'longrobe']) {
+    const { rig } = makeGarment(body(), mk(id)), legs = rig.colliders.filter((c) => c.r !== SWING.robe.wide), shins = legs.map((c, q) => (c.bone.endsWith('LowerLeg') ? q : -1)).filter((q) => q >= 0);
+    assert.equal(legs.length, 6, id); assert.equal(shins.length, 2);
+    let behind = 0;
+    for (const s of rig.springs) {
+      const c = s.name.match(/_(\d+)(_k)?$/)[1], [x, , z] = rig.bones[rig.bones.findIndex((b) => b.name === `robe_swing_${c}_0`)].at, r = Math.sqrt(x * x + (z - middle) ** 2), way = [x / r, (z - middle) / r];
+      const wide = s.meets.filter((q) => rig.colliders[q].r === SWING.robe.wide);
+      if (way[1] < -SWING.robe.behind) {
+        behind++;
+        assert.equal(wide.length, 2, `${s.name}: one a leg`); assert.ok(!s.meets.some((q) => shins.includes(q)), `${s.name}: and not the narrow ones as well`);
+        for (const q of wide) { // it ends a little beyond the calf on the chain's side, and no farther
+          const d = rig.colliders[q], end = [0, 1, 2].map((k) => (d.a[k] + d.b[k]) / 2 + d.r * [way[0], 0, way[1]][k]), h = nearest(skin, end, 0.2);
+          assert.ok(h && h.d > 0 && h.d < SWING.robe.past + 0.03, `${s.name}: ${((h?.d ?? 1) * 1000).toFixed(0)} mm off the skin`);
+        }
+      } else assert.deepEqual(s.meets, legs.map((_, q) => q), `${s.name}: beside and in front the legs as they are`);
+      if (s.name.endsWith('_k')) { const turn = rig.bones.filter((b) => new RegExp(`_${c}_[cd]\\d$`).test(b.name)).reduce((n, b) => n + b.follow.weight, 0), want = SWING.kneeTurn + ((way[1] > 0 ? SWING.robe.front : SWING.robe.back) - SWING.kneeTurn) * Math.abs(way[1]); assert.ok(Math.abs(turn - want) < 1e-4, `${s.name}: ${turn} of the knees' turn, ${want}`); }
+    }
+    assert.ok(behind >= 6, `${id}: ${behind} lengths of chain hang behind her`);
+    // in the item, a group for each set of capsules, the first under the name there was
+    const { item } = await outfitItem(spec(), mk(id), { meta: META, body: body() }), sb = parseGlb(item.entries.get('model.glb')).json.extensions.VRMC_springBone;
+    assert.ok(sb.colliderGroups.length > 2 && /_legs$/.test(sb.colliderGroups[0].name)); assert.equal(new Set(sb.colliderGroups.map((g) => g.name)).size, sb.colliderGroups.length);
+    rig.springs.forEach((s) => { const f = sb.springs.find((x) => x.name === s.name); assert.deepEqual(sb.colliderGroups[f.colliderGroups[0]].colliders, s.meets, s.name); });
+  }
+  // a robe too short to have a knee, a skirt, a dress and an apron: all of the legs' capsules, in one group
+  for (const [id, values] of [['robe', { length: 0.3 }], ['skirt', { length: 0.9, flare: 0.7 }], ['dress', { length: 1 }], ['apron', { length: 1 }]]) {
+    const { rig } = makeGarment(body(), mk(id, { ...values, swing: 1 }));
+    assert.ok(rig.springs.every((s) => !s.meets) && rig.colliders.every((c) => c.r !== SWING.robe.wide), id);
+  }
+});
+
+test('a calf that swings up behind stays behind a long robe', { skip: noSpec }, async () => {
+  const { item } = await outfitItem(spec(), mk('longrobe'), { meta: META, body: body() }), g = parseGlb(mergeWorn(spec(), { items: [{ prepared: prepareItemModel(item.entries.get('model.glb'), item.manifest) }] })), { json } = g;
+  const objs = json.nodes.map((n) => { const o = new THREE.Object3D(); if (n.translation) o.position.fromArray(n.translation); if (n.rotation) o.quaternion.fromArray(n.rotation); if (n.scale) o.scale.fromArray(n.scale); return o; }), par = parents(json.nodes), scene = new THREE.Group();
+  objs.forEach((o, i) => (par.has(i) ? objs[par.get(i)] : scene).add(o)); scene.updateMatrixWorld(true);
+  const human = (b) => objs[json.extensions.VRMC_vrm.humanoid.humanBones[b].node], springs = springBones(json, objs, {}), rest = objs.map((o) => o.quaternion.clone());
+  const follows = json.nodes.flatMap((n, i) => { const c = n.extensions?.VRMC_node_constraint?.constraint?.rotation; return c ? [{ i, source: c.source, weight: c.weight ?? 1 }] : []; });
+  // the left leg behind her, its knee bent: turned about the axis across her, whichever way the bone's own axes lie
+  const bend = (b, deg) => { const o = human(b), up = o.parent.getWorldQuaternion(new THREE.Quaternion()), turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (deg * Math.PI) / 180); o.quaternion.copy(up.clone().invert().multiply(turn).multiply(up).multiply(rest[objs.indexOf(o)])); o.updateMatrixWorld(true); };
+  for (let f = 1; f <= 90; f++) {
+    const t = Math.min(1, f / 20); bend('leftUpperLeg', 12 * t); bend('leftLowerLeg', 55 * t);
+    for (const { i, source, weight } of follows) { const turned = rest[i].clone().multiply(rest[source].clone().invert().multiply(objs[source].quaternion)); objs[i].quaternion.copy(rest[i]).slerp(turned, weight); }
+    scene.updateMatrixWorld(true); springs.update(1 / 60);
+  }
+  scene.updateMatrixWorld(true);
+  // the robe's cloth where it hangs now
+  const P = [], I = [];
+  json.nodes.forEach((n) => { if (n.mesh == null || !/robe/i.test(json.meshes[n.mesh].name ?? n.name ?? '')) return; const sk = json.skins[n.skin], ibm = readAccessor(json, g.bin, sk.inverseBindMatrices), M = sk.joints.map((j, k) => objs[j].matrixWorld.clone().multiply(new THREE.Matrix4().fromArray(ibm, 16 * k))); for (const q of json.meshes[n.mesh].primitives) { const p = readAccessor(json, g.bin, q.attributes.POSITION), J = readAccessor(json, g.bin, q.attributes.JOINTS_0), W = readAccessor(json, g.bin, q.attributes.WEIGHTS_0), at = P.length / 3, v = new THREE.Vector3(); for (let i = 0; i < p.length / 3; i++) { const o = new THREE.Vector3(); for (let k = 0; k < 4; k++) if (W[4 * i + k]) o.addScaledVector(v.fromArray(p, 3 * i).applyMatrix4(M[J[4 * i + k]]), W[4 * i + k]); P.push(o.x, o.y, o.z); } for (const i of readAccessor(json, g.bin, q.indices)) I.push(at + i); } });
+  assert.ok(P.length > 3000, 'the robe is in the model');
+  const cloth = makeSurface(new Float32Array(P), Uint32Array.from(I), { cell: 0.03 }), knee = human('leftLowerLeg').getWorldPosition(new THREE.Vector3()), foot = human('leftFoot').getWorldPosition(new THREE.Vector3()), down = foot.clone().sub(knee), back = new THREE.Vector3(0, down.z, -down.y).normalize().multiplyScalar(-1);
+  assert.ok(back.z < 0, 'square to the shin, away from her');
+  let met = 0;
+  for (const t of [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75]) { const p = knee.clone().addScaledVector(down, t), d = rayHit(cloth, p.toArray(), back.toArray(), 0.8); if (d === Infinity) continue; met++; assert.ok(d > 0.055, `${Math.round(100 * t)} % down the shin the cloth lies ${(1000 * d).toFixed(0)} mm behind its middle: the calf is outside`); }
+  assert.ok(met >= 5, `${met} places met the cloth`);
 });
 
 test('past the knee a chain has two lengths, and the fold between them is spread over steps that follow the lower legs', { skip: noSpec }, () => {

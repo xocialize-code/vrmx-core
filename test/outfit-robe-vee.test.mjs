@@ -117,7 +117,8 @@ test('a V that swings: its chains hang over the hem\'s span, and the item checks
 test('a drop: the skirt starts lower and the body comes down to meet it, with room to sit at any height', { skip: noSpec }, () => {
   const b = body();
   const span = (p) => { let lo = Infinity, hi = -Infinity; for (let i = 1; i < p.position.length; i += 3) { lo = Math.min(lo, p.position[i]); hi = Math.max(hi, p.position[i]); } return [lo, hi]; };
-  const at = (drop) => { const g = makeGarment(b, mk('longrobe', { drop })); return { skirt: span(skirtOf(g)), shell: span(g.parts.find((p) => p.name === 'shell')), g }; };
+  // (its cloth carried by the legs: this pose runs no springs)
+  const at = (drop) => { const g = makeGarment(b, mk('longrobe', { drop, swing: 0 })); return { skirt: span(skirtOf(g)), shell: span(g.parts.find((p) => p.name === 'shell')), g }; };
   const waist = at(0), mid = at(0.5), hip = at(1);
   // the skirt's top goes down, and the shell's foot with it, always under the skirt's top
   assert.ok(waist.skirt[1] - mid.skirt[1] > 0.04 && mid.skirt[1] - hip.skirt[1] > 0.04, `${waist.skirt[1]} ${mid.skirt[1]} ${hip.skirt[1]}`);

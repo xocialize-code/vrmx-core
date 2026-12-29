@@ -31,7 +31,7 @@
 //
 // Plain arrays, no three.js.
 
-import { invert, multiply, rotationOf, transformPoint } from '../math.js';
+import { hypot, invert, multiply, rotationOf, transformPoint } from '../math.js';
 import { BODY_REGIONS } from './body.js';
 
 export const SWING = Object.freeze({
@@ -82,6 +82,17 @@ export const SWING = Object.freeze({
    * `kneeTurn` of the knees' turn between them.
    */
   kneeSteps: 3, kneeSpan: 0.1, kneeTurn: 0.5,
+  /**
+   * A robe's back (2026-12-28). Its middle hangs between the two legs, and a shin is narrow: a calf that swung up behind
+   * pushed the two chains beside it apart and came out between them. So on a robe that passes the knee every chain
+   * behind the body by more than `behind` (1 is straight behind) meets the lower legs as wide capsules of its own,
+   * of the radius `wide`, metres, that end `past` metres beyond the calf on its side: they push it straight away from
+   * the body. (`past`: trousers stand 1 to 3 cm off the calf.) What hangs to a leg's side goes `side` times as much with
+   * that leg. Of the knees' turn a chain straight in front takes `front` and one straight behind `back`: so when the
+   * body sits on the floor the fronts lie down over the knees instead of standing up beside the face, and the back lies
+   * flat; with the whole turn it hung down through the floor. Skirts, dresses and aprons are as they were.
+   */
+  robe: Object.freeze({ behind: 0.3, wide: 0.3, past: 0.035, side: 1.7, front: 1, back: 0.4 }),
   /** A tail's one chain: a joint about this far apart along its line, metres, and never fewer than two lengths. */
   tailEvery: 0.1,
 });
@@ -128,6 +139,31 @@ export function legColliders(body, hemY) {
       const len = Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2), k = Math.min(0.45, r / (len || 1));
       out.push({ bone, a: [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)], b: [lerp(b[0], a[0], k), lerp(b[1], a[1], k), lerp(b[2], a[2], k)], r: +r.toFixed(5) });
     }
+  }
+  return out;
+}
+
+/**
+ * The lower legs as a chain meets them that hangs from the body the way `way` points ([sideways, forward], a unit
+ * vector): each a capsule of the radius `wide` that ends `past` beyond the calf that way. Only the calf the hem covers
+ * counts, and 2 cm more: farther out than the cloth hangs, a capsule would push it while the body stands still.
+ * legs: legColliders's. → [{ bone, a, b, r }]
+ */
+export function calvesTo(body, legs, way, hemY, { wide, past } = SWING.robe) {
+  const R = BODY_REGIONS.length, LEG = BODY_REGIONS.indexOf('leg'), out = [];
+  for (const { bone, a, b } of legs) {
+    if (!bone.endsWith('LowerLeg')) continue;
+    const sx = Math.sign(a[0]) || 1, low = Math.max(b[1], hemY - 0.02);
+    let far = -Infinity;
+    for (let i = 0; i < body.count; i++) {
+      const x = body.pos[i * 3], y = body.pos[i * 3 + 1];
+      if (y > a[1] || y < low || body.regionW[i * R + LEG] < 0.5 || Math.sign(x) !== sx) continue;
+      const t = (a[1] - y) / (a[1] - b[1]);
+      far = Math.max(far, (x - lerp(a[0], b[0], t)) * way[0] + (body.pos[i * 3 + 2] - lerp(a[2], b[2], t)) * way[1]);
+    }
+    if (far === -Infinity) continue;
+    const by = far + past - wide, to = (p) => [p[0] + by * way[0], p[1], p[2] + by * way[1]].map((v) => +v.toFixed(7));
+    out.push({ bone, a: to(a), b: to(b), r: wide });
   }
   return out;
 }
@@ -192,6 +228,7 @@ export function swingValues(share = 1) {
  *   name:  what its bones are named after
  *   standoff: (ring, turn) → the cloth's distance from the nearest skin there
  *   share: each ring's share (ringShares), for its joints' spring values
+ *   robe:  whether it is a robe's, whose back goes with the calves (SWING.robe)
  *   plan:  { ys, hipY, kneeY }: the rings' heights, the hips' joint's and the knees' on the body the garment is cut
  *          on. The chains (how many joints, on which rings, with or without a knee) and the weights are decided
  *          there, so they are the same on every body it is built on; the bones' places, the colliders and the hit
@@ -201,12 +238,13 @@ export function swingValues(share = 1) {
  *     ({ bone, weight }) on a node that turns with a humanoid bone by that share of its turn, and stands as it
  *     stands, at its joint,
  *   springs: [{ name, joints: [bone indices, root to tail], hitRadius, stiffness, dragForce: [one a joint but the
- *     tail], gravityPower, gravityDir }],
- *   colliders: legColliders's,
+ *     tail], gravityPower, gravityDir, meets (a robe's that passes the knee: which of the colliders its joints meet;
+ *     left out: all of them) }],
+ *   colliders: legColliders's, and after them a robe's calvesTo's,
  *   skin(ring, turn): the weights the chains give the cloth there, [[joint, weight]]
  * }
  */
-export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, standoff = null, share = null, own, name = 'skirt', plan = null }) {
+export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, standoff = null, share = null, own, name = 'skirt', robe = false, plan = null }) {
   const hips = body.boneIndexOfHuman.hips, J = body.joints;
   const py = plan?.ys || ys, hipY = plan?.hipY ?? J.leftUpperLeg?.[1];
   if (!(swing > 0) || hips === undefined || hipY === undefined || !J.leftUpperLeg || !J.rightUpperLeg || body.meshWorld) return null;
@@ -238,7 +276,8 @@ export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, 
   const whole = to - from >= 1 - 1e-9;
   const nC = whole ? SWING.round : Math.max(2, Math.round(SWING.round * (to - from)) + 1);
   const turnOf = (c) => (whole ? c / nC : lerp(from, to, c / (nC - 1)));
-  const colliders = legColliders(body, hemY);
+  const legs = legColliders(body, hemY), colliders = legs.slice(), calves = robe && kK.length > 0;
+  const middle = (J.leftUpperLeg[2] + J.rightUpperLeg[2]) / 2;
   const bones = [], springs = [];
   // a bone's place on the cloth, to a tenth of a micron: the sweep gives it through a cosine and a sine, whose last
   // digit is not the same in every engine, and an item is the same bytes wherever it is made
@@ -249,7 +288,17 @@ export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, 
   for (let c = 0; c < nC; c++) {
     const first = bones.length, f = turnOf(c), slot = [];
     const sd = Math.max(-1, Math.min(1, side ? side(k0, f) : Math.cos(f * 2 * Math.PI)));
-    const wL = +((1 + sd) / 2).toFixed(6), wR = +(1 - wL).toFixed(6);
+    // which way it hangs from the middle of the hips' joints, and which of the colliders it meets
+    let way = [0, 1], meets = null;
+    if (calves) {
+      const [x, , z] = placed(k0, f), r = hypot(x, z - middle) || 1;
+      way = [x / r, (z - middle) / r];
+      meets = legs.map((_, q) => q);
+      if (way[1] < -SWING.robe.behind) meets = [...meets.filter((q) => !legs[q].bone.endsWith('LowerLeg')), ...calvesTo(body, legs, way, hemY).map((d) => colliders.push(d) - 1)];
+    }
+    const met = meets ? meets.map((q) => colliders[q]) : colliders, turn = calves ? lerp(SWING.kneeTurn, way[1] > 0 ? SWING.robe.front : SWING.robe.back, Math.abs(way[1])) : SWING.kneeTurn;
+    const to = calves ? Math.max(-1, Math.min(1, sd * SWING.robe.side)) : sd;
+    const wL = +((1 + to) / 2).toFixed(6), wR = +(1 - wL).toFixed(6);
     const add = (b) => bones.push(b) - 1;
     // its root's two nodes: with the left leg, and on that with the right
     let top = add({ name: `${name}_swing_${c}_a`, parent: 'hips', at: [...J.leftUpperLeg], follow: { bone: 'leftUpperLeg', weight: wL } });
@@ -257,7 +306,7 @@ export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, 
     lengths.forEach(({ n, rows, values }, g) => {
       if (g) {
         // the knee, under the upper length's end: a pair of nodes a step, a carrier on each but the last
-        const part = SWING.kneeTurn / kK.length;
+        const part = turn / kK.length;
         for (let l = 0; l < kK.length; l++) {
           top = add({ name: `${name}_swing_${c}_c${l}`, parent: top, at: [...J.leftLowerLeg], follow: { bone: 'leftLowerLeg', weight: +(part * wL).toFixed(6) } });
           top = add({ name: `${name}_swing_${c}_d${l}`, parent: top, at: [...J.rightLowerLeg], follow: { bone: 'rightLowerLeg', weight: +(part * wR).toFixed(6) } });
@@ -270,10 +319,10 @@ export function planSwing(body, { swing, ys, from = 0, to = 1, at, side = null, 
       for (let s = 0; s < n; s++) {
         // (a joint's sphere is at the next joint's place) the skin's own reach past the collider there, and half the
         // way from the skin to the cloth: a leg pushes the chain before it touches the cloth, not as soon as it moves
-        const room = roomAt(bones[joints[s + 1]].at, colliders), off = standoff ? standoff(rows[s + 1], f) : 0;
+        const room = roomAt(bones[joints[s + 1]].at, met), off = standoff ? standoff(rows[s + 1], f) : 0;
         hitRadius.push(+Math.max(SWING.hitLeast, Math.min(SWING.hit, room - Math.max(SWING.hitMargin, off * SWING.slack))).toFixed(5));
       }
-      springs.push({ name: `${name}_swing_${c}${g ? '_k' : ''}`, joints, hitRadius, stiffness: values.map((v) => v.stiffness), dragForce: values.map((v) => v.dragForce), gravityPower: SWING.gravityPower, gravityDir: [0, -1, 0] });
+      springs.push({ name: `${name}_swing_${c}${g ? '_k' : ''}`, joints, hitRadius, stiffness: values.map((v) => v.stiffness), dragForce: values.map((v) => v.dragForce), gravityPower: SWING.gravityPower, gravityDir: [0, -1, 0], ...(meets ? { meets } : {}) });
     });
     per = bones.length - first; slots = slot;
   }
@@ -368,7 +417,7 @@ export function planTail(body, { swing, path, rows, radius, own, name = 'tail' }
  * same axes). A collider is given in its bone's own frame.
  * → { bones: [{ name, parent ('hips' … | index), world, translation, rotation (or null: none), follow ({ bone, weight } or null) }],
  *     colliders: [{ bone, offset, tail, radius }],
- *     springs: [{ name, colliders (whether its joints meet the colliders), joints: [{ bone (index), hitRadius, stiffness, gravityPower, gravityDir, dragForce }] }] }
+ *     springs: [{ name, colliders (whether its joints meet the colliders), meets (which of them, where not all), joints: [{ bone (index), hitRadius, stiffness, gravityPower, gravityDir, dragForce }] }] }
  */
 export function rigRest(rig, worldOf) {
   const world = [];
@@ -384,7 +433,7 @@ export function rigRest(rig, worldOf) {
   });
   const colliders = rig.colliders.map((c) => { const inv = invert(worldOf(c.bone)); return { bone: c.bone, offset: transformPoint(inv, c.a), tail: transformPoint(inv, c.b), radius: c.r }; });
   const springs = rig.springs.map((sp) => ({
-    name: sp.name, colliders: rig.colliders.length > 0,
+    name: sp.name, colliders: rig.colliders.length > 0, ...(sp.meets ? { meets: [...sp.meets] } : {}),
     // (the tail's values are never read: it takes the last joint's)
     joints: sp.joints.map((b, k) => { const q = Math.min(k, sp.hitRadius.length - 1); return { bone: b, hitRadius: sp.hitRadius[q], stiffness: sp.stiffness[q], gravityPower: sp.gravityPower, gravityDir: [...sp.gravityDir], dragForce: sp.dragForce[q] }; }),
   }));

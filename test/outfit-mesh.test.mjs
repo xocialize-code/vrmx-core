@@ -226,6 +226,9 @@ test('a robe and an apron keep their room off a skirt known only by its mesh, an
   const body = { joints: { leftUpperLeg: [0.07, 0.4, 0], leftLowerLeg: [0.07, 0.1, 0] } }, leg = (x) => { const p = tube(0.05); for (let i = 0; i < p.position.length; i += 3) p.position[i] += x; return p; };
   assert.equal(hangsAsSkirt(body, { parts: [tube(0.12)] }), true);
   assert.equal(hangsAsSkirt(body, { parts: [leg(0.07), leg(-0.07)] }), false);
+  // legs so wide that each reaches past the middle are legs still, and so is a crotch that hangs that low
+  assert.equal(hangsAsSkirt(body, { parts: [leg(0.045), leg(-0.045)] }), false);
+  assert.equal(hangsAsSkirt(body, { parts: [tube(0.03)] }), false);
 });
 
 test('a robe made to swing is still over a dress that does not, whichever way that is known, and swings over anything else', { skip: noSpec }, async () => {

@@ -42,6 +42,8 @@ import { placeList, applyPlace, coveredPlaced, isPlacedPair } from './place.js';
  * weights where it lies close to the legs, and in front of the legs the hips keep no more of it than a thigh raised
  * level leaves room for (sweepSkirt; a robe's skirt and an apron's panel are as they were). A skirt takes a slit, a
  * value recipes made before do not hold.
+ * (2026-12-28, still 4, as above.) A robe that swings hangs behind the legs from chains that go with the calves
+ * (./swing.js SWING.robe), and both robes' presets swing.
  */
 export const OUTFIT_BUILDER_VERSION = 4;
 
@@ -1848,7 +1850,7 @@ function sweepSkirt(body, v, L, { topY, length, flare, pleats, knife = false, ba
     chains = planSwing(body, {
       // (with a V the chains hang over the hem's span, so that none is in the opening; the cloth above it beside the
       // opening takes the outermost chain's weights)
-      swing, ys: ys.slice(0, nR), from: spanOf(nR - 1)[0], to: spanOf(nR - 1)[1], own: body.skinJoints.length, name, share,
+      swing, ys: ys.slice(0, nR), from: spanOf(nR - 1)[0], to: spanOf(nR - 1)[1], own: body.skinJoints.length, name, robe: name === 'robe', share,
       plan: { ys: Array.from({ length: nR }, (_, k) => lerp(cutTop, cutHem, k / (nR - 1))), hipY: cut ? cut.hipY : body.joints.leftUpperLeg?.[1], kneeY: cut ? cut.kneeY : body.joints.leftLowerLeg?.[1] },
       at: (k, f) => { const [r, th] = radius(k, stepOf(k, f)); return [Math.cos(th) * r, ys[k], cz + Math.sin(th) * r]; },
       side: (k, f) => Math.cos(radius(k, stepOf(k, f))[1]),

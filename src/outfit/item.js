@@ -193,13 +193,19 @@ export function writeRig(json, srcBin, body, rig, name, acc) {
   sb.colliders ||= []; sb.colliderGroups ||= []; sb.springs ||= [];
   const c0 = sb.colliders.length;
   for (const c of rest.colliders) sb.colliders.push({ node: nodeOf(c.bone), shape: { capsule: { offset: c.offset, radius: c.radius, tail: c.tail } } });
-  sb.colliderGroups.push({ name: `${name}_legs`, colliders: rest.colliders.map((_, i) => c0 + i) });
-  const group = sb.colliderGroups.length - 1;
+  // a group for each set of colliders a spring meets: one of them all, where none says which (./swing.js `meets`)
+  const groups = new Map(), all = rest.colliders.map((_, i) => i);
+  const groupOf = (meets) => {
+    const key = meets.join();
+    if (!groups.has(key)) groups.set(key, sb.colliderGroups.push({ name: `${name}_legs${groups.size ? `_${groups.size + 1}` : ''}`, colliders: meets.map((i) => c0 + i) }) - 1);
+    return groups.get(key);
+  };
+  if (!rest.springs.some((sp) => sp.meets)) groupOf(all);
   for (const sp of rest.springs) {
     sb.springs.push({
       name: sp.name,
       joints: sp.joints.map((j) => ({ node: first + j.bone, hitRadius: j.hitRadius, stiffness: j.stiffness, gravityPower: j.gravityPower, gravityDir: j.gravityDir, dragForce: j.dragForce })),
-      ...(sp.colliders ? { colliderGroups: [group] } : {}),
+      ...(sp.colliders ? { colliderGroups: [groupOf(sp.meets ?? all)] } : {}),
     });
   }
   json.extensionsUsed ||= [];

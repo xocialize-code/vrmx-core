@@ -17,7 +17,7 @@ export { outfitBody, regionWeight, BODY_REGIONS, shapedOutfitBody } from './body
 export { makeGarment, buildValues, mayHaveBones, legsReach, legsMeet, footwearOverLegs, legTuckTaken, SPEC_LEGS, skirtWeights, detailFrame, ringSpan, BAND_NAMES, HANG_NAMES, HOOD_LIP, OUTFIT_BUILDER_VERSION } from './build.js';
 export { OUTFIT_EXTENSION, OUTFIT_RECIPE_FILE, OUTFIT_PICTURES, OUTFIT_TOOL, BAKED_SHADE, lookColours, liningColours, liningOf, hasLining, bakesAny, pictureOf, garmentModel, garmentNameOf, recipeDocument, rebuildFromDocument, outfitItem, outfitItems, placedItem, remadeOver, recipeOfItem, picturesOfItem } from './item.js';
 export { underOf, swingOf, layersOf, isOverTop, wornOver, tuckOf, buildOrder, buildOutfit, buildKey, buildKeys, madeKey, isTights, TIGHTS_MAX, isArmBand } from './layers.js';
-export { SWING, planSwing, legColliders, roomAt, freedom, ringShares, swingSkin, swingValues, rigRest, tailRows, tailSkin, planTail } from './swing.js';
+export { SWING, planSwing, legColliders, calvesTo, roomAt, freedom, ringShares, swingSkin, swingValues, rigRest, tailRows, tailSkin, planTail } from './swing.js';
 export { TAIL_CLEAR, tailLine } from './pins.js';
 export { clearInner, clothThickness, layerGap } from './clear.js';
 export { OUTFIT_BAKE_VERSION, BAKED_PATTERNS, DETAIL_TEXEL, needsBake, partLook, partLooks, closureOf, coveredWith, liningLook, bakePart, clothScale, encodePng } from './bake.js';
