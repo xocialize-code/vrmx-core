@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readItem, writeItem, parseGlb, buildGlb, readBundle, writeBundle, checkBundle } from '../src/index.js';
 import { bufferViewBytes } from '../src/glb.js';
 import { addItem, putOn, drawAvatar, redrawAvatar } from '../src/closet/index.js';
-import { HIDE, coverage, garmentsOf, hideSkin, skinOf, skinOutside, positionMap } from '../src/closet/hide.js';
+import { HIDE, coverage, garmentsOf, hideSkin, skinOf, skinOutside, positionMap, shouldersOf } from '../src/closet/hide.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { decodePng } from '../src/edit/png.js';
@@ -295,4 +295,48 @@ test('and in a file: the fixture top cut in two materials hides the same texels'
   t.diagnostic(`in one material ${one.hidden} texels, in two ${share.hidden}`);
   assert.equal(garmentsOf(json, bin, items).length, garmentsOf(json, bin, [{ id: ids[0], materials: mats }]).length + 1);
   assert.equal(share.hidden, one.hidden);
+});
+
+test('round a shoulder cloth that stands farther off covers too, away from openings and where nobody looks in (2026-12-28)', () => {
+  // a limb of 10 cm across along x, and a wide tube of cloth round it, 8 cm off, that ends at `end`
+  const tube = (r, x0, x1) => {
+    const pos = [], nrm = [], uv = [], idx = [], N = 48, rows = Math.round((x1 - x0) * 100);
+    for (let j = 0; j <= rows; j++) for (let i = 0; i <= N; i++) { const a = (2 * Math.PI * (i % N)) / N, y = Math.cos(a), z = Math.sin(a); pos.push(x0 + j / 100, r * y, r * z); nrm.push(0, y, z); uv.push(0.02 + (0.96 * i) / N, 0.98 - (0.96 * j) / rows); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+    return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv), idx: Uint32Array.from(idx) };
+  };
+  const limb = tube(0.05, -0.5, 0.5), map = positionMap([limb], 256, 256), at = [[0, 0, 0]];
+  const hides = (cloth, more = {}, opts = {}) => {
+    const g = { id: 'c-1', refuse: false, alphaMode: 'OPAQUE', skinned: true, pos: cloth.pos, idx: cloth.idx, uv: cloth.uv, loose: null, pic: null, ...more }, { hidden, why } = coverage([map], [g], { parts: [limb], ...opts }), xs = [], ys = [];
+    for (let k = 0; k < hidden[0].length; k++) if (hidden[0][k] && map.inside[k] === 1) { xs.push(map.pos[k * 3]); ys.push([map.pos[k * 3], map.pos[k * 3 + 1]]); }
+    return { xs, ys, why };
+  };
+  const long = tube(0.13, -0.5, 0.5);
+  assert.equal(hides(long).xs.length, 0, 'without a shoulder there, cloth 8 cm off hides nothing');
+  const there = hides(long, {}, { shoulders: at }), rim = Math.sqrt(HIDE.shoulder ** 2 - 0.05 ** 2);
+  assert.ok(there.xs.length > 500 && there.why.roundShoulder >= there.xs.length); assert.ok(hi(there.xs) < rim - 0.013 && lo(there.xs) > -rim + 0.013 && hi(there.xs) > 0.1, `from ${lo(there.xs).toFixed(3)} to ${hi(there.xs).toFixed(3)} m`);
+  // near an opening it stays, cloth farther off than `reach` doesn't count, nor cloth that swings or that one sees through
+  const cut = hides(tube(0.13, -0.5, 0.12), {}, { shoulders: at }).xs; assert.ok(cut.length > 100 && hi(cut) < 0.12 - 0.05, `${hi(cut).toFixed(3)} m`);
+  assert.equal(hides(tube(0.05 + HIDE.reach + 0.02, -0.5, 0.5), {}, { shoulders: at }).xs.length, 0);
+  assert.equal(hides(long, { loose: new Uint8Array(long.pos.length / 3).fill(1) }, { shoulders: at, over: 0 }).xs.length, 0);
+  assert.equal(hides(long, { alphaMode: 'BLEND' }, { shoulders: at }).xs.length, 0);
+  // a short wide sleeve: from below one looks in at its end, and what one sees there, her arm's underside, stays
+  const { ys } = hides(tube(0.13, -0.16, 0.16), {}, { shoulders: at }), end = (under) => ys.filter(([x, y]) => x > 0.032 && x < 0.05 && (under ? y < -0.045 : y > 0.045)).length;
+  assert.ok(end(false) > 50 && end(true) === 0, `${end(false)} above, ${end(true)} beneath`);
+});
+
+test('skin that looks along a sleeve and meets nothing is covered when cloth lies all round (2026-12-28)', () => {
+  // a round patch of skin, 2.5 cm in radius, that faces along x, in a sleeve that is closed half a metre on, so that nobody looks in
+  const disc = (r, x) => { const pos = [], nrm = [], uv = [], idx = [], N = 32; pos.push(x, 0, 0); nrm.push(1, 0, 0); uv.push(0.5, 0.5); for (let i = 0; i < N; i++) { const a = (2 * Math.PI * i) / N, y = Math.cos(a), z = Math.sin(a); pos.push(x, r * y, r * z); nrm.push(1, 0, 0); uv.push(0.5 + 0.45 * y, 0.5 + 0.45 * z); idx.push(0, 1 + i, 1 + ((i + 1) % N)); } return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv), idx: Uint32Array.from(idx) }; };
+  // from: how far round the sleeve goes, 1 for all of it
+  const sleeve = (r, to = 0.5, from = 1) => { const N = 48, pos = [], uv = [], idx = [], rows = Math.round((to + 0.3) * 50), end = disc(r, to); for (let j = 0; j <= rows; j++) for (let i = 0; i < N; i++) { const a = (2 * Math.PI * i) / N; pos.push(-0.3 + j / 50, r * Math.cos(a), r * Math.sin(a)); uv.push(0.5, 0.5); } for (let j = 0; j < rows; j++) for (let i = 0; i < N * from; i++) { const a = j * N + i, b = j * N + ((i + 1) % N); idx.push(a, b, a + N, b, b + N, a + N); } const n = pos.length / 3; return { pos: Float32Array.from([...pos, ...end.pos]), uv: Float32Array.from([...uv, ...end.uv]), idx: Uint32Array.from([...idx, ...[...end.idx].map((v) => v + n)]) }; };
+  const skin = disc(0.025, 0), map = positionMap([skin], 128, 128), all = map.inside.reduce((n, v) => n + (v === 1), 0);
+  const hides = (cloth, opts = {}) => { const { hidden } = coverage([map], [{ id: 'c-1', refuse: false, alphaMode: 'OPAQUE', skinned: true, ...cloth, loose: null, pic: null }], { parts: [skin], shoulders: [[0, 0, 0]], ...opts }); return hidden[0].reduce((n, v, k) => n + (v && map.inside[k] === 1), 0); };
+  assert.ok(hides(sleeve(0.055)) > 0.95 * all, `${hides(sleeve(0.055))} of ${all}`); assert.equal(hides(sleeve(0.055), { tilt: 0 }), 0, 'by the cloth straight ahead it would stay'); assert.equal(hides(sleeve(0.055), { shoulders: [] }), 0, 'anywhere else on her it does stay');
+  assert.equal(hides(sleeve(0.16)), 0, 'in a wide sleeve too, where one looks in'); assert.equal(hides(sleeve(0.055, 0.04)), 0, 'and where the sleeve ends close by'); assert.equal(hides(sleeve(0.055, 0.5, 0.5)), 0, 'or is open along one side');
+});
+
+test('her shoulders are read at the file\'s rest pose, one on each side', { skip: noSpec }, () => {
+  const s = shouldersOf(parseGlb(SPEC).json); assert.equal(s.length, 2);
+  assert.ok(s[0][0] > 0.05 && Math.abs(s[0][0] + s[1][0]) < 1e-4 && Math.abs(s[0][1] - s[1][1]) < 1e-4 && s[0][1] > 1.1 && s[0][1] < 1.4, JSON.stringify(s)); assert.deepEqual(shouldersOf({ nodes: [] }), []);
 });
