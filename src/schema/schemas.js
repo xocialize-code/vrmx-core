@@ -2870,8 +2870,8 @@ export default {
  "vrmxa-hidden.schema.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xocialize-code/vrmxa-spec/raw/main/schemas/vrmxa-hidden.schema.json",
-  "title": "Skin hidden under worn items (a skin material's extras.vrmxaHidden in avatar.vrm)",
-  "description": "VRMXA §5.2, D37. A writer that hides skin under worn items in avatar.vrm records it on each skin material it changed, so a reader that changes what is worn redraws the skin from the bundle.",
+  "title": "Skin, or a garment, hidden under worn items (a material's extras.vrmxaHidden in avatar.vrm)",
+  "description": "VRMXA §5.2, D37, D57. A writer that hides skin, or parts of a garment, under worn items in avatar.vrm records it on each material it changed, so a reader that changes what is worn redraws the character from the bundle.",
   "type": "object",
   "required": [
    "by",
@@ -2884,7 +2884,7 @@ export default {
     "items": {
      "$ref": "defs.schema.json#/$defs/uuid"
     },
-    "x-rule": "by lists the closet entries the skin is hidden under, by id"
+    "x-rule": "by lists the closet entries it is hidden under, by id"
    },
    "of": {
     "$ref": "defs.schema.json#/$defs/sha256",
