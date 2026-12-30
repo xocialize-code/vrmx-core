@@ -60,11 +60,11 @@ test('every preset is an item that checks clean, with a model that is the garmen
     assert.deepEqual(await checkItem(bytes), [], id);
     const m = item.manifest;
     // (its family's type, or its style's own: the leggings style is legwear, VRMX-W §6, W44)
-    assert.equal(m.type, itemTypeOf(p.family, p.style).type, id);
-    // (underwear's and swimwear's tops are innerTop and a suit innerSuit, W51)
-    const own = { leggings: 'legwear', bra: 'innerTop', sporttop: 'innerTop', bandeau: 'innerTop', swimsuit: 'innerSuit' };
+    assert.equal(m.type, itemTypeOf(p.family, p.style, recipe.values).type, id);
+    // (underwear's and swimwear's tops are innerTop and a suit innerSuit, W51; a tail that swings is worn, W42)
+    const own = { leggings: 'legwear', bra: 'innerTop', sporttop: 'innerTop', bandeau: 'innerTop', swimsuit: 'innerSuit', cattail: 'bodyAccessory', foxtail: 'bodyAccessory' };
     assert.equal(m.type, own[id] || ITEM_TYPE_OF[p.family].type, id);
-    assert.equal(m.kind, ITEM_TYPE_OF[p.family].kind === 'pin' ? 'pin' : 'worn', id);
+    assert.equal(m.kind, ITEM_TYPE_OF[p.family].kind === 'pin' && !recipe.values.swing ? 'pin' : 'worn', id);
     assert.deepEqual(Object.keys(ITEM_TYPE_OF).filter((f) => ITEM_TYPE_OF[f].kind === 'pin'), ['headwear', 'eyewear', 'tail']);
     if (m.kind === 'pin') assert.equal(m.attach.bone, p.family === 'tail' ? 'hips' : 'head');
     const glb = item.entries.get('model.glb');
@@ -131,7 +131,7 @@ test('every preset is an item that checks clean, with a model that is the garmen
         for (let i = 0; i < q.weights.length; i += 4) {
           const s = q.weights[i] + q.weights[i + 1] + q.weights[i + 2] + q.weights[i + 3];
           assert.ok(Math.abs(s - 1) < 1e-5, `${id} weights ${s}`);
-          for (let c = 0; c < 4; c++) if (q.weights[i + c] > 0) assert.ok(humanNodes.has(q.skin.joints[q.joints[i + c]]) || (recipe.values.swing > 0 && /_swing_/.test(json.nodes[q.skin.joints[q.joints[i + c]]].name)), `${id}: a joint that is not humanoid`);
+          for (let c = 0; c < 4; c++) if (q.weights[i + c] > 0) assert.ok(humanNodes.has(q.skin.joints[q.joints[i + c]]) || (recipe.values.swing > 0 && /_(swing|lift)_/.test(json.nodes[q.skin.joints[q.joints[i + c]]].name)), `${id}: a joint that is not humanoid`);
         }
       }
     });

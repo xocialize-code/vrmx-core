@@ -24,7 +24,7 @@ import { clearInner, clearHung, layerGap } from './clear.js';
 import { clearMesh, hangsAsSkirt } from './clearmesh.js';
 import { tieOf, bowOf } from './neckwear.js';
 import { earsOf, tailOf, tailLine, glassesOf } from './pins.js';
-import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, planTail } from './swing.js';
+import { planSwing, freedom, ringShares, swingSkin, tailRows, tailSkin, tailLifts, planTail } from './swing.js';
 import { placeList, applyPlace, coveredPlaced, isPlacedPair } from './place.js';
 
 /**
@@ -44,6 +44,8 @@ import { placeList, applyPlace, coveredPlaced, isPlacedPair } from './place.js';
  * value recipes made before do not hold.
  * (2026-12-28, still 4, as above.) A robe that swings hangs behind the legs from chains that go with the calves
  * (./swing.js SWING.robe), and both robes' presets swing.
+ * (2026-12-30, still 4, as above.) A tail that swings lifts as its wearer's back bends (./swing.js LIFT), and a cat's
+ * and a fox's presets swing. A choker stays on the neck under a neckline or a collar (./clear.js `inside`).
  */
 export const OUTFIT_BUILDER_VERSION = 4;
 
@@ -301,6 +303,10 @@ const CUFF_FRAME = Object.freeze({ sleeve: 1 });
 
 // ---- a band round the neck, a limb or the waist ------------------------------------------------------------------
 
+// a choker goes on the neck, under a neckline that lies on its lower edge or stands off beside it, and over cloth only
+// where that lies this close all round, as a turtleneck does (./clear.js `inside`). Until 2026-12-30 every cloth
+// counted: a sewn top's neckline held it 1 to 3 cm off the neck all round
+const CHOKER_ROOM = 0.004;
 const isRing = (fam, st) => fam === 'wrap' || (fam === 'neckwear' && st === 'choker');
 const apart = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const toward = (a, b) => { const l = apart(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l]; };
@@ -2649,9 +2655,9 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
     // from the recipe's values alone, and stands on the line the tail takes on this body
     const hipsJ = body.boneIndexOfHuman.hips, own = body.skinJoints.length;
     const rows = swing > 0 && st !== 'puff' && hipsJ !== undefined && !body.meshWorld ? (({ steps, long, clear }) => tailRows(steps, long, clear))(tailLine(st, v)) : null;
-    const made = tailOf(body, v, st, { root: [0, y, out], spine, outside, skinOf: rows ? (k) => tailSkin(rows, k, own, hipsJ) : null });
+    const made = tailOf(body, v, st, { root: [0, y, out], spine, outside, skinOf: rows ? (k) => tailSkin(rows, k, own, hipsJ, tailLifts(body)) : null });
     parts.push(lathePart(body, made, 'tail'));
-    if (rows) tailed = planTail(body, { swing, path: made.path, rows, radius: made.radius, own });
+    if (rows) tailed = planTail(body, { swing, path: made.path, rows, radius: made.radius, own, lie: tailLine(st, v).lie });
   } else if (laid) {
     // made where it lies: on the skin, or on the cloth under it (so it is not cleared over that afterwards)
     parts.push(lathePart(body, (st === 'tie' ? tieOf : bowOf)(chestFront(body, L, inner, v), v), st));
@@ -2745,7 +2751,7 @@ export function makeGarment(body, recipe, { under = 0, inner = [], on = null, sw
   const skirts = hangsOver ? inner.flatMap((g) => (['skirt', 'dress'].includes(g?.family) ? g.parts.filter((p) => p.name === 'skirt').map((part) => ({ part, cloth: g.cloth })) : [])) : [];
   const hungOut = skirts.length ? clearHung([...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], skirts, v.thickness, body.skinJoints.length) : null;
   if (hungOut) inner = inner.map((g) => (['skirt', 'dress'].includes(g?.family) ? { ...g, parts: g.parts.filter((p) => p.name !== 'skirt') } : g));
-  const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown, already: hungOut?.went }) : { moved: 0, most: 0 };
+  const cleared = inner.length && (!laid || placing.length) && fam !== 'tail' ? clearInner(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], inner, v.thickness, skinSurface(body), { under: ring, edges, grown, already: hungOut?.went, inside: fam === 'neckwear' && st === 'choker' ? CHOKER_ROOM : 0 }) : { moved: 0, most: 0 };
   if (overMesh.length) {
     const m = clearMesh(body, [...parts, ...made.filter((b) => !b.rides).map((b) => b.part)], belted ? all : overMesh, v.thickness, { belt: belted, room: robed ? (p) => (p.name === 'skirt' ? ROBE_OFF : 0) : fam === 'apron' ? (p) => (p.name === 'panel' ? APRON_OFF : 0) : null });
     cleared.moved += m.moved; cleared.most = Math.max(cleared.most, m.most);

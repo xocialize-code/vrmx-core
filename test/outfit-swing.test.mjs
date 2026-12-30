@@ -537,13 +537,17 @@ test('an apron made to hang still, put on over a dress that swings: built over i
 
 // ---- a tail's chain ----
 
+// the humanoid bone a tail's chain hangs from, up past the six nodes it lifts on
+const rootOf = (json, first, human) => { let n = first; for (let k = 0; k < 7; k++) n = json.nodes.findIndex((x) => (x.children || []).includes(n)); return human.get(n); };
+
+const mm = (m) => (m * 1000).toFixed(0);
 const TAILS = [['cattail', {}], ['cattail', { rise: 0.8, sway: 0 }], ['cattail', { length: 0.2, rise: 0 }], ['cattail', { length: 1 }], ['foxtail', {}], ['foxtail', { length: 0 }]];
 
 test('a tail\'s value: a cat\'s and a fox\'s take it, a puff does not', () => {
   for (const id of ['cattail', 'foxtail']) {
     const r = mk(id);
     assert.ok(fieldsOf(r.family, r.style).includes('swing'), id);
-    assert.ok(!('swing' in r.values), `${id}: a new recipe leaves it out`);
+    assert.ok(r.values.swing > 0, `${id}: a new one swings`);
     assert.deepEqual(checkRecipe(mk(id, { swing: 0.5 })), []);
     // the item it is written as follows the value: the pin it was, or a worn accessory
     const pin = { kind: 'pin', type: 'tail', slot: 'accessory', bone: 'hips' };
@@ -594,11 +598,14 @@ test('a tail\'s joints come from its line alone, and its rings hang from the bon
   assert.deepEqual(tailSkin([0, 4, 9, 13, 18, 22], 0, own, hips), [[own, 0.5], [hips, 0.5]]);
 });
 
-test('a tail at none is the pinned tail it was; above none the same mesh, on one chain rooted on the hips', { skip: noSpec }, async () => {
+// a tail's recipe that says nothing of swing, as they were made until 2026-12-30
+const unsaid = (id, values) => { const r = mk(id, values); delete r.values.swing; return r; };
+
+test('a tail at none is the pinned tail it was; above none the same mesh, on one chain on the nodes it lifts on', { skip: noSpec }, async () => {
   const dec = (v, n) => Math.abs(v - +v.toFixed(n)) === 0;
   for (const [id, values] of TAILS) {
     const label = `${id} ${JSON.stringify(values)}`;
-    const still = makeGarment(body(), mk(id, values)), zero = makeGarment(body(), mk(id, { ...values, swing: 0 })), g = makeGarment(body(), mk(id, { ...values, swing: 1 }));
+    const still = makeGarment(body(), unsaid(id, values)), zero = makeGarment(body(), mk(id, { ...values, swing: 0 })), g = makeGarment(body(), mk(id, { ...values, swing: 1 }));
     assert.equal(still.rig, null, label); assert.equal(zero.rig, null, label);
     const a = still.parts[0], p = g.parts[0];
     for (const k of ['position', 'normal', 'uv', 'index']) assert.deepEqual(p[k], a[k], `${label}: ${k}`);
@@ -606,33 +613,37 @@ test('a tail at none is the pinned tail it was; above none the same mesh, on one
     const r = mk(id, values), line = tailLine(r.style, buildValues(r)), rows = tailRows(line.steps, line.long, line.clear);
     assert.ok(rows[0] === line.clear && rows[0] >= line.steps / 4, `${label}: the chain begins a quarter along`);
     const { rig } = g, m = rows.length - 1, J = body().skinJoints.length;
-    assert.deepEqual(rig.bones.map((b) => [b.name, b.parent]), rows.map((_, s) => [`tail_swing_${s}`, s ? s - 1 : 'hips']), label);
-    assert.ok(rig.bones.every((b) => !b.follow && b.at.every((v) => dec(v, 7))), `${label}: no bone follows a leg, and each place is rounded`);
+    // first the nodes it lifts on, a pair on each of three steps before the chain: they turn with her back
+    const lift = rig.bones.slice(0, 6), chain = rig.bones.slice(6);
+    assert.deepEqual(lift.map((b) => [b.name, b.parent, b.follow.bone]), [0, 1, 2].flatMap((l) => ['spine', 'upperChest'].map((bone, b) => [`tail_lift_${l}_${b}`, 2 * l + b ? 2 * l + b - 1 : 'hips', bone])), label);
+    assert.ok(lift.every((b) => b.follow.weight === lift[0].follow.weight && b.follow.weight > 0 && b.follow.weight <= 1), label);
+    assert.deepEqual(chain.map((b) => [b.name, b.parent]), rows.map((_, s) => [`tail_swing_${s}`, 5 + s]), label);
+    assert.ok(chain.every((b) => !b.follow) && rig.bones.every((b) => b.at.every((v) => dec(v, 7))), `${label}: only those follow, and each place is rounded`);
     assert.equal(rig.springs.length, 1);
     const sp = rig.springs[0], vals = swingValues(1);
-    assert.deepEqual(sp.joints, rows.map((_, s) => s));
+    assert.deepEqual(sp.joints, rows.map((_, s) => 6 + s));
     assert.deepEqual([sp.hitRadius.length, sp.stiffness.length, sp.dragForce.length], [m, m, m]);
     assert.ok(sp.stiffness.every((x) => x === vals.stiffness) && sp.dragForce.every((x) => x === vals.dragForce) && sp.gravityPower === 0, `${label}: the skirt's values, no gravity`);
     // nothing is pushed at rest: a joint's sphere is no wider than the tail there, and clear of the legs' colliders
     assert.ok(rig.colliders.length >= 4 && rig.colliders.every((c) => /^(left|right)(Upper|Lower)Leg$/.test(c.bone)));
     sp.hitRadius.forEach((x, k) => {
       assert.ok(dec(x, 5) && x >= SWING.hitLeast && x <= 0.09, `${label}: joint ${k}'s hit radius ${x}`);
-      assert.ok(x <= Math.max(SWING.hitLeast, roomAt(rig.bones[k + 1].at, rig.colliders) - SWING.hitMargin) + 1e-6, `${label}: joint ${k} would be pushed at rest`);
+      assert.ok(x <= Math.max(SWING.hitLeast, roomAt(chain[k + 1].at, rig.colliders) - SWING.hitMargin) + 1e-6, `${label}: joint ${k} would be pushed at rest`);
     });
-    // the weights: one whole a vertex; the rings before the root the hips' alone (a quarter of the line), the rest
-    // of the tail on its own bones, none on the end
+    // the weights: one whole a vertex; the first ring, inside the back, the hips' alone, the rest of the tail on its own
+    // bones, none on the end
     let own = 0, onEnd = 0;
     const perRing = (r.style === 'cat' ? 8 : 10) + 1, hipsJ = body().boneIndexOfHuman.hips;
     for (let i = 0; i < p.count; i++) {
       let sum = 0;
-      for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; sum += w; if (p.joints[i * 4 + k] >= J) own += w; if (p.joints[i * 4 + k] === J + m) onEnd += w; }
+      for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; sum += w; if (p.joints[i * 4 + k] >= J) own += w; if (p.joints[i * 4 + k] === J + 6 + m) onEnd += w; }
       assert.ok(Math.abs(sum - 1) < 1e-6);
-      if (i < line.clear * perRing) assert.ok(p.joints[i * 4] === hipsJ && Math.abs(p.weights[i * 4] - 1) < 1e-6, `${label}: vertex ${i}, before the root, is the hips' alone`);
+      if (i < perRing) assert.ok(p.joints[i * 4] === hipsJ && Math.abs(p.weights[i * 4] - 1) < 1e-6, `${label}: vertex ${i}, in the back, is the hips' alone`);
     }
-    assert.ok(own / p.count > 0.65 && own / p.count < 0.8, `${label}: ${(own / p.count).toFixed(2)} of it hangs from its chain`);
+    assert.ok(own / p.count > 0.85 && own / p.count < 0.97, `${label}: ${(own / p.count).toFixed(2)} of it hangs from its own bones`);
     assert.equal(onEnd, 0);
     // the items: a pin as before, the same bytes with 0; above none a worn accessory that checks clean
-    const i0 = await outfitItem(spec(), mk(id, values), { meta: META, body: body() }), iz = await outfitItem(spec(), mk(id, { ...values, swing: 0 }), { meta: META, body: body() });
+    const i0 = await outfitItem(spec(), unsaid(id, values), { meta: META, body: body() }), iz = await outfitItem(spec(), mk(id, { ...values, swing: 0 }), { meta: META, body: body() });
     assert.deepEqual([i0.item.manifest.kind, i0.item.manifest.type, i0.item.manifest.fit.method], ['pin', 'tail', 'pin'], label);
     assert.equal(sha(i0.item.entries.get('model.glb')), sha(iz.item.entries.get('model.glb')), label);
     assert.equal(parseGlb(i0.item.entries.get('model.glb')).json.extensions?.VRMC_springBone, undefined);
@@ -640,13 +651,38 @@ test('a tail at none is the pinned tail it was; above none the same mesh, on one
     assert.deepEqual(await checkItem(i1.bytes), [], label);
     assert.deepEqual([i1.item.manifest.kind, i1.item.manifest.type, i1.item.manifest.slot, i1.item.manifest.fit.method], ['worn', 'bodyAccessory', 'accessory', 'bones'], label);
     const { json } = parseGlb(i1.item.entries.get('model.glb')), sb = json.extensions.VRMC_springBone, human = humanOf(json);
-    assert.ok(json.extensionsUsed.includes('VRMC_springBone') && !json.extensionsUsed.includes('VRMC_node_constraint'), `${label}: springs, and no node that follows a leg`);
+    assert.ok(json.extensionsUsed.includes('VRMC_springBone') && json.extensionsUsed.includes('VRMC_node_constraint'), `${label}: springs, and nodes that follow her back`);
     assert.deepEqual(sb.springs.map((x) => [x.name, x.joints.length]), [['tail_swing', m + 1]]);
-    const first = sb.springs[0].joints[0].node;
-    assert.equal(human.get(json.nodes.findIndex((n) => (n.children || []).includes(first))), 'hips', `${label}: rooted on the hips`);
+    assert.equal(rootOf(json, sb.springs[0].joints[0].node, human), 'hips', `${label}: rooted on the hips`);
     assert.ok(json.nodes.some((n) => n.mesh != null && n.skin != null) && !json.nodes.some((n) => n.mesh != null && n.skin == null), 'its mesh is skinned');
     // and it builds again from its recipe as it was made
-    assert.equal(rebuildFromDocument(body(), await recipeOfItem(i1.item)).rig.bones.length, m + 1);
+    assert.equal(rebuildFromDocument(body(), await recipeOfItem(i1.item)).rig.bones.length, 6 + m + 1);
+  }
+});
+
+test('a tail lifts as her back bends: sitting on the floor it lies behind her, and does not go through it', { skip: noSpec }, () => {
+  // her hips tipped back and her back bent forward, as sitting on the floor has them (degrees about the axis from side
+  // to side, all of these bones' turns are about it): the floor is where her seat then is
+  const TURN = { hips: -57, spine: 28, upperChest: 35 }, DEG = Math.PI / 180, hip = body().joints.hips, J = body().skinJoints.length;
+  const about = (p, c, a) => { const cos = Math.cos(a * DEG), sin = Math.sin(a * DEG), y = p[1] - c[1], z = p[2] - c[2]; return [p[0], c[1] + y * cos - z * sin, c[2] + y * sin + z * cos]; };
+  let seat = 0;
+  for (let i = 0, P = body().pos; i < P.length; i += 3) if (Math.abs(P[i]) < 0.15 && Math.abs(P[i + 1] - hip[1]) < 0.12 && P[i + 2] < hip[2]) seat = Math.min(seat, about([P[i], P[i + 1], P[i + 2]], hip, TURN.hips)[1] - hip[1]);
+  for (const [id, values] of [['cattail', {}], ['cattail', { rise: 0 }], ['cattail', { rise: 0.5 }], ['cattail', { rise: 1 }], ['foxtail', {}], ['foxtail', { rise: 0 }], ['foxtail', { rise: 1 }]]) {
+    const g = makeGarment(body(), mk(id, { sway: 0, ...values })), p = g.parts[0], label = `${id} ${JSON.stringify(values)}`;
+    // where a point goes that hangs from a bone: turned about it, then about each it hangs from
+    const goes = (v, b) => { let q = v; for (let k = b; typeof k === 'number'; k = g.rig.bones[k].parent) if (g.rig.bones[k].follow) q = about(q, g.rig.bones[k].at, TURN[g.rig.bones[k].follow.bone] * g.rig.bones[k].follow.weight); return about(q, hip, TURN.hips); };
+    const low = (still) => {
+      let y = Infinity;
+      for (let i = 0; i < p.count; i++) {
+        const v = Array.from(p.position.slice(3 * i, 3 * i + 3)), at = [0, 0, 0];
+        for (let k = 0; k < 4; k++) { const w = p.weights[4 * i + k], j = p.joints[4 * i + k]; if (w) goes(v, still || j < J ? 'hips' : j - J).forEach((x, c) => { at[c] += w * x; }); }
+        y = Math.min(y, at[1]);
+      }
+      return y - hip[1];
+    };
+    assert.ok(low(false) > seat - 0.002, `${label}: ${mm(low(false))} mm from her hips' joint at its lowest, her seat ${mm(seat)}`);
+    // (pinned to the hips one that hangs goes far through it)
+    if (!(values.rise > 0.5)) assert.ok(low(true) < seat - 0.1, `${label}: pinned, ${mm(low(true))} mm`);
   }
 });
 
@@ -682,7 +718,7 @@ test('a swinging tail worn: built again from its recipe on reshaped bodies and o
       const springs = json.extensions.VRMC_springBone.springs.filter((x) => x.name === 'tail_swing');
       assert.equal(springs.length, 1, label);
       const human = new Map(Object.entries(humanBones(json)).map(([k, v]) => [v, k]));
-      assert.equal(human.get(json.nodes.findIndex((n) => (n.children || []).includes(springs[0].joints[0].node))), 'hips', label);
+      assert.equal(rootOf(json, springs[0].joints[0].node, human), 'hips', label);
       const node = json.nodes.find((n) => n.mesh != null && n.skin != null && n.extras?.vrmxaFit?.item === ids.at(-1));
       const skin = json.skins[node.skin], prim = json.meshes[node.mesh].primitives[0], par = parents(json.nodes);
       const P = readAccessor(json, bin, prim.attributes.POSITION), Jn = readAccessor(json, bin, prim.attributes.JOINTS_0), W = readAccessor(json, bin, prim.attributes.WEIGHTS_0);

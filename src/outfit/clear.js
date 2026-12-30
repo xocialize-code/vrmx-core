@@ -313,6 +313,17 @@ function turnEdges(part, n, place, near, space) {
   for (let i = 0; i < part.count; i++) if (place[i] !== i) { const f = place[i] * 3, j = i * 3; n[j] = n[f]; n[j + 1] = n[f + 1]; n[j + 2] = n[f + 2]; }
 }
 
+// How far a band's place p and the cloth at q stand off the skin, both read to the skin nearest p: that is the skin the
+// band lies on (a neckline's cloth beside the neck is nearer to the shoulder's). → { p, q, n (the skin's way out) } or null
+function offSkin(skin, q, p) {
+  const at = nearest(skin, p, SEARCH);
+  if (!at) return null;
+  const out = (v) => (v[0] - at.q[0]) * at.n[0] + (v[1] - at.q[1]) * at.n[1] + (v[2] - at.q[2]) * at.n[2];
+  return { p: out(p), q: out(q), n: at.n };
+}
+const TUCK_UNDER = 0.0025, TUCK_SKIN = 0.0012; // how far under cloth that lies over it a band goes, and how near the skin at most (metres)
+const ALL_ROUND = 0.9; // cloth that lies close on so much of a band goes all round under it
+
 /**
  * Move `parts` (a garment's, as makeGarment builds them) out past the inner garments' cloth, in place.
  * inner: [{ parts, cloth }] (makeGarment's results; cloth is the inner cloth's thickness value), thickness: the outer
@@ -331,10 +342,15 @@ function turnEdges(part, n, place, near, space) {
  * outward normals from the way they were grown (byGrowth), not from the nearest skin point (FITTING.md §5.8 rule 9:
  * footwear over socks or a leg garment). A boot's top edge leans its normal down, and a trouser vertex 44 to
  * 54 mm above it read as inside the boot: pushed out by 26 to 31 mm, a lump at the back of the calf.
+ * inside: for a band that goes under what it is worn with unless that lies close on the skin all round (a choker: over
+ * a turtleneck, under a neckline or a shirt's collar), how close, in metres: cloth is not counted where it stands off
+ * the skin by so much more than the band does, and none is where any of the band but a tenth has none that counts;
+ * what lies close over it there is what the band then tucks in under (TUCK_UNDER).
+ * 0: every cloth counts, wherever it is.
  * already: how far each part's places were moved out before (clearHung's `went`): the push that is only spread from a
  * neighbour is less by that, or a jacket's front already out over a skirt's top went out twice.
  */
-export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null, grown = null, already = null } = {}) {
+export function clearInner(body, parts, inner, thickness, skin, { under = false, edges = null, grown = null, already = null, inside = 0 } = {}) {
   const keep = inner.map((g) => !!g?.parts?.length), layers = inner.filter((g, k) => keep[k]), edgeOf = edges ? edges.filter((e, k) => keep[k]) : null;
   const grownOf = grown ? grown.filter((e, k) => keep[k]) : null;
   if (!layers.length || !parts.length) return { moved: 0, most: 0 };
@@ -367,7 +383,7 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false,
     const near = neighboursOf(part, place);
     if (part.grown && !under) turnEdges(part, n, place, near, space);
     const need = new Float32Array(part.count);
-    const P = [0, 0, 0];
+    const P = [0, 0, 0], tuck = new Map();
     for (let i = 0; i < part.count; i++) {
       const j = i * 3;
       if (place[i] !== i) { need[i] = need[place[i]]; continue; }
@@ -377,10 +393,28 @@ export function clearInner(body, parts, inner, thickness, skin, { under = false,
         if (!hit) continue;
         const past = open && pastEdge(surface, open, hit, P);
         if (past && under) continue;
+        const off = inside ? offSkin(skin, hit.q, P) : null;
+        if (off) {
+          const deep = Math.min(TUCK_UNDER - (off.q - off.p), off.p - TUCK_SKIN);
+          if (deep > 0 && off.q > off.p - TUCK_UNDER && deep > (tuck.get(i)?.deep ?? 0)) tuck.set(i, { deep, n: off.n });
+          if (off.q > off.p + inside) continue;
+        }
         const facing = hit.n[0] * n[j] + hit.n[1] * n[j + 1] + hit.n[2] * n[j + 2];
         if (facing < FACING) continue; // inner cloth facing another way (an underarm, a hem's far side)
         const d = past ? hypot(P[0] - hit.q[0], P[1] - hit.q[1], P[2] - hit.q[2]) : (P[0] - hit.q[0]) * hit.n[0] + (P[1] - hit.q[1]) * hit.n[1] + (P[2] - hit.q[2]) * hit.n[2];
         if (d < gap) need[i] = Math.max(need[i], (gap - d) / Math.max(facing, 0.5));
+      }
+    }
+    if (inside) {
+      let all = 0, on = 0;
+      for (let i = 0; i < part.count; i++) if (place[i] === i) { all++; if (need[i]) on++; }
+      if (on < ALL_ROUND * all) {
+        need.fill(0);
+        for (let i = 0; i < part.count; i++) {
+          const d = tuck.get(place[i]), j = i * 3;
+          if (d) { pos[j] -= d.n[0] * d.deep; pos[j + 1] -= d.n[1] * d.deep; pos[j + 2] -= d.n[2] * d.deep; }
+        }
+        if (tuck.size) recomputeNormals(part, smooth);
       }
     }
     // spread the push to the neighbours, falling off, so the cloth bulges over what is under it

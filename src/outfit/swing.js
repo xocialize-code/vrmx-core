@@ -1,6 +1,7 @@
 // A swept skirt's swing: chains of the item's own bones that its loose cloth hangs from, with the springs and the
 // colliders that move them (VRMX-W §5.5, VRMC_springBone), on roots that follow the legs (VRMC_node_constraint).
-// And a tail's: one chain along its line, rooted on the hips (tailRows, tailSkin, planTail, at the end).
+// And a tail's: one chain along its line, on nodes that hang from the hips and follow the back (tailRows, tailSkin,
+// planTail, at the end).
 // Our own plan (vrmx-studio Docs/plans/CLOTHING-NEXT.md, B5), with the hair designer's two lessons: colliders sit
 // inside the skin, and a joint's hit radius is no more than the room it has at rest, so nothing is pushed while the
 // body stands still.
@@ -358,28 +359,48 @@ export function tailRows(steps, long, clear = 0) {
   return Array.from({ length: m + 1 }, (_, s) => clear + Math.round((s * free) / m));
 }
 
+// A tail lifts as its wearer's back bends forward, so it does not go through the floor she sits on, where her hips tip
+// it down: before its chain it bends on three steps of its line, on nodes that turn with these bones of the back. In all
+// it turns by so many times the back's bend: one that hangs down a lot (`hung` at 60° down), one that stands straight
+// back less (`level`), so that either then lies a little above level; never more than `hung` nor less than `least`.
+const LIFT = { bones: ['spine', 'upperChest'], hung: 2.4, level: 1.3, least: 0.9 };
+const liftTurn = (lie) => +(Math.max(LIFT.least, Math.min(LIFT.hung, LIFT.level - (lie / 60) * (LIFT.hung - LIFT.level))) / 3).toFixed(4);
+const liftSteps = (rows) => [1, Math.round(rows[0] / 2), rows[0] - 1];
+/** How many nodes of its own a tail has on each step it lifts on, on this body (tailSkin's `lifts`). */
+export const tailLifts = (body) => LIFT.bones.filter((b) => body.boneIndexOfHuman[b] !== undefined).length;
+
 /**
  * The weights a tail's chain gives ring k of its line. rows: tailRows's; own: the index its first bone takes among
  * the part's joints; hips: the hips' joint. A ring is carried by the bone of the length it lies on, and shares with
  * the neighbour toward the nearer joint, half and half at the joint itself, so the tube bends over a length and not
- * on a line; the first half length shares with the hips, which hold its root. A ring before the root is the hips'
- * alone: it stands in the back or on the skin, and moves as a pinned tail's does. → [[joint, weight]]
+ * on a line; the first half length shares with what holds its root. A ring before the root hangs from the nodes the
+ * tail lifts on (`lifts` of them a step, tailLifts), and before the first of those from the hips; with none, from the
+ * hips alone. → [[joint, weight]]
  */
-export function tailSkin(rows, k, own, hips) {
-  if (k < rows[0]) return [[hips, 1]];
+export function tailSkin(rows, k, own, hips, lifts = 0) {
+  // the nodes it lifts on come first among its own bones, `lifts` on each step (planTail); half and half on a step itself
+  const steps = lifts ? liftSteps(rows) : [], on = steps.map((_, l) => own + (l + 1) * lifts - 1), root = on.length ? on[on.length - 1] : hips, chain = own + steps.length * lifts;
+  if (k < rows[0]) {
+    if (!on.length || k < steps[0]) return [[hips, 1]];
+    let l = 0;
+    while (l < steps.length - 1 && steps[l + 1] <= k) l++;
+    return k === steps[l] ? [[on[l], 0.5], [l ? on[l - 1] : hips, 0.5]] : [[on[l], 1]];
+  }
   const m = rows.length - 1;
   let s = 0;
   while (s < m - 1 && rows[s + 1] <= k) s++;
   const u = clamp01((k - rows[s]) / (rows[s + 1] - rows[s]));
   const before = Math.max(0, 0.5 - u), after = s < m - 1 ? Math.max(0, u - 0.5) : 0;
-  return [[own + s, 1 - before - after], [s ? own + s - 1 : hips, before], [own + s + 1, after]].filter((x) => x[1] > 1e-6);
+  return [[chain + s, 1 - before - after], [s ? chain + s - 1 : root, before], [chain + s + 1, after]].filter((x) => x[1] > 1e-6);
 }
 
 /**
- * A tail's chain: one, rooted on the hips, along its line from where it is clear of the body.
+ * A tail's chain: one, along its line from where it is clear of the body, on the nodes it lifts on (LIFT), which hang
+ * from the hips.
  *   path:   the tail's line on this body, ring by ring (./pins.js tailOf)
  *   rows:   tailRows's (decided from the recipe alone)
  *   radius: (s) → how thick the tail is at s from 0 to 1 along its line
+ *   lie:    which way it stands, degrees up from straight back (./pins.js tailLine)
  *   own, name: as planSwing's
  * Its springs take the values of `swing` all along (swingValues: a tail stands free of the legs or it does not, by
  * how it was drawn, and one value says how soft it is). A joint's hit radius is the tail's own over the far half of
@@ -389,21 +410,25 @@ export function tailSkin(rows, k, own, hips) {
  * → null with no swing, no hips, or a body mesh that is not in bind space; else { bones, springs, colliders } as
  *   planSwing's
  */
-export function planTail(body, { swing, path, rows, radius, own, name = 'tail' }) {
+export function planTail(body, { swing, path, rows, radius, own, lie = 0, name = 'tail' }) {
   if (!(swing > 0) || body.boneIndexOfHuman.hips === undefined || body.meshWorld) return null;
   const m = rows.length - 1, n = path.length - 1;
   let low = Infinity;
   for (const p of path) low = Math.min(low, p[1]);
   const colliders = legColliders(body, low);
   // (a bone's place to a tenth of a micron, as planSwing's: the line comes through cosines and sines)
-  const bones = rows.map((r, s) => ({ name: `${name}_swing_${s}`, parent: s ? s - 1 : 'hips', at: path[r].map((v) => +v.toFixed(7)) }));
+  const bones = [], placed = (r) => path[r].map((v) => +v.toFixed(7)), back = LIFT.bones.filter((b) => body.boneIndexOfHuman[b] !== undefined);
+  let top = 'hips';
+  liftSteps(rows).forEach((r, l) => back.forEach((bone, b) => { top = bones.push({ name: `${name}_lift_${l}_${b}`, parent: top, at: placed(r), follow: { bone, weight: liftTurn(lie) } }) - 1; }));
+  const first = bones.length;
+  rows.forEach((r, s) => bones.push({ name: `${name}_swing_${s}`, parent: s ? first + s - 1 : top, at: placed(r) }));
   const values = swingValues(swing), hitRadius = [];
   for (let s = 0; s < m; s++) {
     let wide = 0;
     for (let k = Math.ceil((rows[s] + rows[s + 1]) / 2); k <= rows[s + 1]; k++) wide = Math.max(wide, radius(k / n));
-    hitRadius.push(+Math.max(SWING.hitLeast, Math.min(wide, roomAt(bones[s + 1].at, colliders) - SWING.hitMargin)).toFixed(5));
+    hitRadius.push(+Math.max(SWING.hitLeast, Math.min(wide, roomAt(bones[first + s + 1].at, colliders) - SWING.hitMargin)).toFixed(5));
   }
-  const springs = [{ name: `${name}_swing`, joints: bones.map((_, s) => s), hitRadius, stiffness: Array(m).fill(values.stiffness), dragForce: Array(m).fill(values.dragForce), gravityPower: SWING.gravityPower, gravityDir: [0, -1, 0] }];
+  const springs = [{ name: `${name}_swing`, joints: rows.map((_, s) => first + s), hitRadius, stiffness: Array(m).fill(values.stiffness), dragForce: Array(m).fill(values.dragForce), gravityPower: SWING.gravityPower, gravityDir: [0, -1, 0] }];
   return { bones, springs, colliders, own };
 }
 

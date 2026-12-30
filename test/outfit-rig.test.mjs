@@ -97,7 +97,8 @@ test('what is kept between draws: an item replaced under its id by one with the 
 test('an item whose bones are not its recipe\'s is prepared with its recipe\'s: the model the builder writes now', { skip: noSpec, timeout: 120000 }, async () => {
   const old = await readItem(firstChain()), doc = await recipeOfItem(old), now = await readItem(await madeNow(firstChain()));
   assert.equal(jointsOf(old.entries.get('model.glb')), 7);
-  assert.equal(jointsOf(now.entries.get('model.glb')), 5);
+  // (the hips, its chain's four, and one on each step it lifts on: the other three nodes there carry nothing)
+  assert.equal(jointsOf(now.entries.get('model.glb')), 8);
   const r = recipeRig(old, doc, specModelFor(spec()), new Map());
   assert.ok(r, 'prepared');
   assert.equal(r.why, 'its own bones are not the ones its recipe builds');
@@ -138,7 +139,7 @@ test('worn, it is the item made now: built for the body and over what is worn, a
   const w = await wornPieces(b, { spec: spec(), cache: new Map() }), plain = await wornPieces(b);
   assert.equal(Object.keys(w.bones).length, 1);
   assert.deepEqual(plain.bones, {});
-  assert.equal(w.items[0].prepared.json.skins[0].joints.length, 5);
+  assert.equal(w.items[0].prepared.json.skins[0].joints.length, 8);
   assert.equal(plain.items[0].prepared.json.skins[0].joints.length, 7);
   // (and the closet's item is the file it was)
   const kept = [...b.entries.keys()].filter((k) => k.endsWith('.vrmxw'));
@@ -186,7 +187,7 @@ test('left as they are: a mesh that is not its recipe\'s, another builder\'s ite
   const old = await readItem(firstChain()), doc = await recipeOfItem(old);
   assert.equal(recipeRig(old, { ...doc, builder: doc.builder - 1 }, specModel, new Map()), null);
   // a pinned tail (Swing none) and a garment that has no bones and could have none: no build is spent on them
-  for (const bytes of [await item('cattail'), await item('tshirt'), await item('skirt')]) {
+  for (const bytes of [await item('cattail', { swing: 0 }), await item('tshirt'), await item('skirt')]) {
     const it = await readItem(bytes);
     assert.equal(recipeRig(it, await recipeOfItem(it), specModel, new Map()), null);
   }

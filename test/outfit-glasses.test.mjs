@@ -209,7 +209,7 @@ test('paint: solid lenses are in the trim colour whatever the trim\'s width, fra
 });
 
 test('items: glasses are glasses pinned to the head, worn with ears and a tail (each an accessory), carried by the head on a changed body', { skip: noSpec }, async (t) => {
-  const recipes = ['glasses', 'sunglasses', 'catears', 'cattail', 'longsleeve', 'skirt'].map((id) => newRecipe(id));
+  const recipes = ['glasses', 'sunglasses', 'catears', 'rabbittail', 'longsleeve', 'skirt'].map((id) => newRecipe(id));
   const made = await outfitItems(spec(), recipes, { meta: META });
   const read = [];
   for (const [i, m] of made.entries()) { assert.deepEqual(await checkItem(m.bytes), [], recipes[i].preset); read.push(await readItem(m.bytes)); }

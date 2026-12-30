@@ -48,8 +48,8 @@ export const PRESETS = Object.freeze({
   sunglasses: { label: 'Sunglasses', family: 'eyewear', style: 'square', values: { length: 0.7, flare: 0.35, thickness: 0.6, rise: 0.5, fit: 0.17, lens: 'solid' }, look: look('#1c1c22', '#444444', '#3a3f4a', { trimWidth: 0 }) },
   catears: { label: 'Cat ears', family: 'headwear', style: 'catEars', values: { length: 0.45, flare: 0.5, thickness: 0.4 }, look: look('#2b2b33', '#444444', '#f2b8c0', { trimWidth: 0.01 }) },
   rabbitears: { label: 'Rabbit ears', family: 'headwear', style: 'rabbitEars', values: { length: 0.5, flare: 0.4, thickness: 0.4 }, look: look('#f4f1ea', '#444444', '#f2b8c0', { trimWidth: 0.01 }) },
-  cattail: { label: 'Cat tail', family: 'tail', style: 'cat', values: { length: 0.7, flare: 0.35, rise: 0.08, sway: 0.45 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0 }) },
-  foxtail: { label: 'Fox tail', family: 'tail', style: 'fox', values: { length: 0.6, flare: 0.5, rise: 0.6 }, look: look('#c8642d', '#444444', '#f8f6f1', { trimWidth: 0.01 }) },
+  cattail: { label: 'Cat tail', family: 'tail', style: 'cat', values: { length: 0.7, flare: 0.35, rise: 0.08, sway: 0.45, swing: 0.35 }, look: look('#2b2b33', '#444444', '#2b2b33', { trimWidth: 0 }) },
+  foxtail: { label: 'Fox tail', family: 'tail', style: 'fox', values: { length: 0.6, flare: 0.5, rise: 0.6, swing: 0.35 }, look: look('#c8642d', '#444444', '#f8f6f1', { trimWidth: 0.01 }) },
   rabbittail: { label: 'Rabbit tail', family: 'tail', style: 'puff', values: { length: 0.4, flare: 0.4, rise: 0.5 }, look: look('#f4f1ea', '#444444', '#f4f1ea', { trimWidth: 0 }) },
   // underwear and swimwear: one construction, and the look says which. A swimsuit is the same recipe as a body
   // would be, in another look

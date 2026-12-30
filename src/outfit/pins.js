@@ -122,8 +122,7 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null,
   const R = cat ? lerp(0.011, 0.022, v.flare) : lerp(0.04, 0.085, v.flare);
   // the way it goes, as an angle up from straight back: it leaves along the spine's line turned up by 8° (hanging) to
   // 62° (lifted), and ends hanging straight down or turned right up; a cat's tip curls further
-  const from = spine + (cat ? lerp(8, 62, v.rise) : lerp(12, 72, v.rise)) * DEG, to = (cat ? lerp(-85, 120, v.rise) : lerp(-78, 95, v.rise)) * DEG;
-  const curl = cat ? 55 * DEG : 0, sway = (v.sway || 0) * 30 * DEG;
+  const slope = tailSlope(kind, v, spine), sway = (v.sway || 0) * 30 * DEG;
   // a cat's: nearly even, a round end; a fox's: thin at its root, widest three fifths along, to a point
   const radius = cat
     ? (s) => R * (1 - 0.2 * s) * (s > 0.95 ? Math.sqrt(Math.max(0, 1 - ((s - 0.95) / 0.05) ** 2)) : 1)
@@ -131,9 +130,7 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null,
   const step = long / n, path = [start.slice()];
   let p = start.slice(), turned = 0;
   for (let k = 1; k <= n; k++) {
-    const s = (k - 0.5) / n, c = Math.max(0, (s - 0.68) / 0.32);
-    // (it leaves the body before it turns: the turn comes on along it)
-    const a = lerp(from, to, s ** 1.4) + curl * c * c;
+    const s = (k - 0.5) / n, a = slope(s);
     // clear of the body: it starts inside the back, and by a quarter of its length each ring's middle is as far
     // outside the skin as the ring is wide. A step that would leave it nearer is turned toward straight back, 6° at
     // a time and no further than that, and the steps after it keep most of the turn
@@ -157,6 +154,14 @@ export function tailOf(body, v, kind, { root, spine = -65 * DEG, outside = null,
   return { ...mesh.done(), path, radius };
 }
 
+// how steep a cat's or a fox's line is at s from 0 to 1 along it, as an angle up from straight back (tailOf)
+function tailSlope(kind, v, spine) {
+  const cat = kind === 'cat', curl = cat ? 55 * DEG : 0;
+  const from = spine + (cat ? lerp(8, 62, v.rise) : lerp(12, 72, v.rise)) * DEG, to = (cat ? lerp(-85, 120, v.rise) : lerp(-78, 95, v.rise)) * DEG;
+  // (it leaves the body before it turns: the turn comes on along it)
+  return (s) => { const c = Math.max(0, (s - 0.68) / 0.32); return lerp(from, to, s ** 1.4) + curl * c * c; };
+}
+
 /**
  * How far along its line a cat's or a fox's tail is clear of the body: tailOf turns the line so that from here on
  * each ring's middle is as far outside the skin, and outside what is worn, as the ring is wide and 4 mm more.
@@ -165,12 +170,16 @@ export const TAIL_CLEAR = 0.25;
 
 /**
  * A cat's or a fox's line, from the recipe's values alone: how long it is (metres), in how many steps it is made,
- * and the first step that is clear of the body (the first at or past TAIL_CLEAR of the line). A chain along it is
- * planned from these, so it is the same on every body and over every outfit.
+ * the first step that is clear of the body (the first at or past TAIL_CLEAR of the line), and which way it stands,
+ * from its root to its tip, in degrees up from straight back (`lie`). A chain along it is planned from these, so it is
+ * the same on every body and over every outfit.
  */
 export function tailLine(kind, v) {
   const cat = kind === 'cat', steps = cat ? 22 : 16;
-  return { long: cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length), steps, clear: Math.ceil(steps * TAIL_CLEAR) };
+  const slope = tailSlope(kind, v, -65 * DEG);
+  let up = 0, back = 0;
+  for (let k = 1; k <= steps; k++) { const a = slope((k - 0.5) / steps); up += Math.sin(a); back += Math.cos(a); }
+  return { long: cat ? lerp(0.3, 0.7, v.length) : lerp(0.25, 0.5, v.length), steps, clear: Math.ceil(steps * TAIL_CLEAR), lie: Math.round(Math.atan2(up, back) / DEG) };
 }
 
 /**

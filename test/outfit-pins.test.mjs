@@ -94,7 +94,7 @@ test('a tail goes on from where the spine ends: from inside the back at the top 
   const line = (p, around) => { const pts = []; for (let i = 0; i + around < p.count + 1; i += around + 1) { const c = [0, 0, 0]; for (let k = 0; k < around; k++) for (let q = 0; q < 3; q++) c[q] += p.position[3 * (i + k) + q] / around; pts.push(c); } return pts; };
   const long = (pts) => pts.slice(1).reduce((s, c, k) => s + Math.hypot(c[0] - pts[k][0], c[1] - pts[k][1], c[2] - pts[k][2]), 0);
   for (const [id, around, lengths] of [['cattail', 8, [0.3, 0.7]], ['foxtail', 10, [0.25, 0.5]]]) for (const rise of [0, 0.5, 1]) for (const length of [0, 1]) {
-    const g = makeGarment(body(), newRecipe(id, { values: { rise, length, sway: 0 } })), p = g.parts[0], tag = `${id} rise ${rise} length ${length}`;
+    const g = makeGarment(body(), newRecipe(id, { values: { rise, length, sway: 0, swing: 0 } })), p = g.parts[0], tag = `${id} rise ${rise} length ${length}`;
     assert.deepEqual([g.parts.length, p.name], [1, 'tail'], tag);
     assert.ok(rigid(p, 'hips'), `${tag}: follows the hips alone`);
     const pts = line(p, around), want = lengths[0] + (lengths[1] - lengths[0]) * length;
@@ -251,7 +251,7 @@ test('paint: an ear\'s inside and a fox tail\'s tip are in the trim colour when 
 });
 
 test('items: ears are a hat pinned to the head, a tail a tail pinned to the hips; worn with a hat, and on a changed body', { skip: noSpec }, async (t) => {
-  const recipes = ['catears', 'foxtail', 'headband', 'longsleeve', 'skirt'].map((id) => newRecipe(id));
+  const recipes = ['catears', 'foxtail', 'headband', 'longsleeve', 'skirt'].map((id) => newRecipe(id, id === 'foxtail' ? { values: { swing: 0 } } : {}));
   const made = await outfitItems(spec(), recipes, { meta: META });
   const read = [];
   for (const [i, m] of made.entries()) { assert.deepEqual(await checkItem(m.bytes), [], recipes[i].preset); read.push(await readItem(m.bytes)); }

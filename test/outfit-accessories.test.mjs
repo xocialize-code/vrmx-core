@@ -22,6 +22,7 @@ import { shapedOutfitBody } from '../src/outfit/body.js';
 import { shapedSkinning, makeSurface, nearest } from '../src/fit/index.js';
 import { humanBones } from '../src/measure/bodyMeasure.js';
 import { specVrm, noSpec } from './helpers.mjs';
+import { clearInner } from '../src/outfit/clear.js';
 
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
 const BANDS = ['choker', 'wristbands', 'armcovers', 'garter', 'belt'];
@@ -303,6 +304,31 @@ test('layers: a belt over the shirt and the skirt, wristbands over a sleeve and 
   }
   t.diagnostic(`a jacket over wristbands: ${built[2].cleared.moved} of its vertices pushed out, by up to ${mm(built[2].cleared.most)} mm; of the ${beside} of a band's vertices beside its sleeve, ${outside} outside it`);
   assert.ok(beside > 40 && outside === 0, `${outside} of ${beside} outside the sleeve, by up to ${mm(most)} mm`);
+});
+
+test('a choker goes on the neck: over cloth that lies close all round, under any other', { skip: noSpec }, () => {
+  const skin = makeSurface(body().pos, body().index, { cell: 0.02 }), choker = () => makeGarment(body(), newRecipe('choker')).parts[0], alone = choker();
+  // cloth round the neck, higher and lower than the choker, this far off the skin; from the back only as far as `share`
+  const cloth = (off, share = 1) => {
+    const p = makeGarment(body(), newRecipe('choker', { values: { length: 1, thickness: 0 } })).parts[0], g = { ...p, position: p.position.slice() };
+    for (let i = 0; i < p.count; i++) { const v = at(p, i), h = nearest(skin, v, 0.1); for (let c = 0; c < 3; c++) g.position[3 * i + c] = h.q[c] + h.n[c] * off; }
+    if (share < 1) { const z = Array.from({ length: p.count }, (_, i) => p.position[3 * i + 2]).sort((a, b) => a - b)[Math.floor(share * p.count)], t = []; for (let i = 0; i < p.index.length; i += 3) if ([0, 1, 2].every((k) => p.position[3 * p.index[i + k] + 2] <= z)) t.push(p.index[i], p.index[i + 1], p.index[i + 2]); g.index = Uint32Array.from(t); }
+    return { parts: [g], cloth: 0.2 };
+  };
+  const off = (p) => Array.from({ length: p.count }, (_, i) => { const v = at(p, i), h = nearest(skin, v, 0.1); return (v[0] - h.q[0]) * h.n[0] + (v[1] - h.q[1]) * h.n[1] + (v[2] - h.q[2]) * h.n[2]; });
+  const over = (inner) => { const p = choker(); clearInner(body(), [p], [inner], 0.2, skin, { under: true, inside: 0.004 }); return p; };
+  // tight cloth all round, a turtleneck: over it
+  const tight = off(over(cloth(0.004)));
+  assert.ok(Math.min(...tight) > 0.0045, `over a turtleneck: ${mm(Math.min(...tight))} mm off the skin`);
+  // wide cloth all round, a neckline: as if it were not there
+  assert.deepEqual(over(cloth(0.02)).position, alone.position);
+  // cloth that lies on it at the back, or all round but for the front (a shirt's collar): under it, and never into the neck
+  const was = off(alone);
+  for (const share of [0.35, 0.8]) {
+    const tucked = off(over(cloth(0.004, share)));
+    assert.ok(tucked.every((x, i) => x <= was[i] + 1e-6 && x > 0.0008), 'nowhere further out, nowhere in the skin');
+    assert.ok(tucked.filter((x, i) => x < was[i] - 0.0005).length > 5, 'and tucked in under it there');
+  }
 });
 
 test('paint on a band: trim on both edges, a border and lace along either; one bake pinned', { skip: noSpec }, (t) => {
