@@ -34,6 +34,7 @@ import { outfitBody, shapedOutfitBody } from '../outfit/body.js';
 import { makeGarment, OUTFIT_BUILDER_VERSION, mayHaveBones, legsReach } from '../outfit/build.js';
 import { outfitLandmarks } from '../outfit/levels.js';
 import { clearMesh } from '../outfit/clearmesh.js';
+import { shaftUnder } from '../outfit/shaft.js';
 import { garmentModel, garmentNameOf, OUTFIT_EXTENSION } from '../outfit/item.js';
 import { buildOutfit, buildKey, madeKey, wornOver, underOf, swingOf, isTights, isOverTop } from '../outfit/layers.js';
 import { buildValues } from '../outfit/build.js';
@@ -479,7 +480,9 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
     const r = here ? { pos: bones, normals: null, targets: null, pushed: new Uint8Array(n), stats: { groups: 0, pushed: 0, ms: 0, ratios: {} } } : moveGarment(coords, spec, target, tgtGarment, { bones, inner, identity: sk.identity, covered: sameSkin ? coords.covered : null, shape: shape ? (seg, s, th) => shape(it.id, seg, s, th) : null });
     rec.stats = r.stats;
     // what lies over clothes that keep a recipe, cleared of them as they are drawn (W57)
-    const over = recipes?.ok ? plan.bare.get(it.id) : null, cleared = over ? clearedOver(it, g, r, blends, over.map((id) => drawnAt(id, items, json, bin, sk, out, plan, recipes, cache)), recipes, cache) : null;
+    const over = recipes?.ok ? plan.bare.get(it.id) : null;
+    if (over) shaftsUnder(it, g, r, over, items, json, bin, sk, out, plan, recipes);
+    const cleared = over ? clearedOver(it, g, r, blends, over.map((id) => drawnAt(id, items, json, bin, sk, out, plan, recipes, cache)), recipes, cache) : null;
     if (over) rec.clearedOver = over;
     if (cleared) { rec.cleared = { moved: cleared.moved, most: cleared.most }; r.pos = cleared.pos; r.normals = cleared.normals; }
     if (checks && !sk.identity && !here) {
@@ -942,6 +945,40 @@ function drawnAt(id, items, json, bin, sk, out, plan, ctx, cache) {
   return { parts, cloth: buildValues(r).thickness ?? 0.3, reach: r.family === 'footwear' ? SHOE_REACH : Infinity };
 }
 const SHOE_REACH = 0.045;
+
+/**
+ * The boots under a leg garment that keeps no recipe, drawn close on the leg where it hides them (W57c; outfit/shaft.js),
+ * before that garment is cleared of them. r: its fit. Not a boot whose automatic fit is switched off: it is as made.
+ * Only a boot that is fitted by now, or is not fitted at all, is where it will be drawn.
+ */
+function shaftsUnder(it, g, r, over, items, json, bin, sk, out, plan, ctx) {
+  if ((it.manifest.slot !== 'bottoms' && it.manifest.slot !== 'onepiece') || it.manifest.type === 'skirt') return;
+  let cloth = null;
+  for (const id of over) {
+    const boot = items.find((x) => x.id === id), recipe = plan.byId.get(id)?.doc.recipe;
+    if (recipe?.family !== 'footwear' || boot.fitting?.auto === false) continue;
+    const b = itemGeometry(json, bin, id), rec = out.items.find((x) => x.id === id);
+    if (!b || !rec) continue;
+    const at = rec.fitted?.pos || (sk.identity ? b.pos : skinPositions(sk.Kof, b.pos, b.nodes, b.weights));
+    cloth ||= { position: r.pos, normal: vertexNormals(r.pos, g.tris), index: g.tris };
+    const pos = shaftUnder(ctx.on || ctx.body, at, b.tris, cloth);
+    if (!pos) continue;
+    rec.shaftUnder = it.id;
+    rec.fitted = { pos, tris: b.tris };
+    // back into Spec's bind space, each vertex by the skinning it is drawn with
+    for (const p of b.parts) {
+      const had = out.accessors.get(p.acc), entry = had || { item: id, pos: b.pos.slice(p.offset * 3, (p.offset + p.n) * 3), normalAcc: p.normalAcc, normals: null, targets: new Map() };
+      const nodes = entry.skin?.nodes || b.nodes.subarray(p.offset * 4, (p.offset + p.n) * 4), weights = entry.skin?.weights || b.weights.subarray(p.offset * 4, (p.offset + p.n) * 4);
+      for (let i = 0; i < p.n; i++) {
+        const k = (p.offset + i) * 3, d = [pos[k] - at[k], pos[k + 1] - at[k + 1], pos[k + 2] - at[k + 2]];
+        if (!d[0] && !d[1] && !d[2]) continue;
+        const v = apply3(inv3(blendK(sk.Kof, nodes, weights, i * 4).M), d);
+        for (let c = 0; c < 3; c++) entry.pos[i * 3 + c] += v[c];
+      }
+      if (!had) out.accessors.set(p.acc, entry);
+    }
+  }
+}
 
 /**
  * A garment that keeps no recipe, cleared of the clothes under it that keep theirs (VRMX-W W57; FITTING.md §5.8 rule 7):

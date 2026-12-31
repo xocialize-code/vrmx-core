@@ -7,15 +7,16 @@ import assert from 'node:assert/strict';
 import { newRecipe, outfitItems, recipeOfItem, OUTFIT_EXTENSION, OUTFIT_BUILDER_VERSION } from '../src/outfit/index.js';
 import { clearMesh, hangsAsSkirt } from '../src/outfit/clearmesh.js';
 import { parseGlb, readAccessor } from '../src/index.js';
-import { addItem, putOn, drawAvatar, wornPieces, mergeWorn } from '../src/closet/index.js';
+import { addItem, putOn, setFitting, drawAvatar, wornPieces, mergeWorn } from '../src/closet/index.js';
 import { createBundle } from '../src/vrmxa.js';
 import { newEdits, setEdits } from '../src/edit/index.js';
 import { readItem, writeItem } from '../src/vrmxw.js';
 import { makeSurface, seenFromOutside, waysOut, wornPlan, fitWorn, wornApart, specContextFor, specModelFor } from '../src/fit/index.js';
-import { rayTriangle } from '../src/fit/geom.js';
+import { rayTriangle, nearest } from '../src/fit/geom.js';
 import { worldMatrix, parents, multiply } from '../src/math.js';
 import { specVrm, noSpec } from './helpers.mjs';
 
+const mm = (x) => +(x * 1000).toFixed(1);
 const META = { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' };
 const THIN = { 'body.slender': 1, 'body.waistSize': -1 }, TALL = { 'body.height': 1, 'body.legLength': 1 };
 let SPEC; const spec = () => (SPEC ??= specVrm());
@@ -167,11 +168,40 @@ for (const [over, under] of [['jacket', 'shirt'], ['jacket', 'dress'], ['jacket'
       // (a leg garment's boots are wider than its legs at the ankle and end under its hem: a little stays, and less than before)
       assert.ok(is <= (under === 'boots' ? 0.03 : 0.01) && is <= was + 0.002, `${label}: ${(is * 100).toFixed(2)} % shows through, ${(was * 100).toFixed(2)} % before`);
       assert.deepEqual(B.cloth[1].tris, A.cloth[1].tris, `${label}: its own triangles`);
-      assert.deepEqual(B.cloth[0].verts, A.cloth[0].verts, `${label}: the garment under is where it was`);
+      if (under !== 'boots') assert.deepEqual(B.cloth[0].verts, A.cloth[0].verts, `${label}: the garment under is where it was`);
       if (is < was) assert.ok(q.cleared.moved > 0 && q.cleared.most < 0.2, `${label}: ${JSON.stringify(q.cleared)}`);
     }
   });
 }
+
+test('the shaft of a boot under trousers that keep no recipe is drawn close on the leg, and they hang nearly as without it (W57c)', { skip: noSpec }, async (t) => {
+  const boots = await one('boots'), pants = await bare(await one(['pants', { fit: 0.3 }])), shoes = await one('shoes'), kilt = await bare(await one(['skirt', { length: 1 }])), notes = [];
+  const drawn = async (items, e, change = null) => { const w = await wearing(items, e); if (change) await change(w); const r = await draw(w.b); return { S: await surfaces(r.bytes, items), said: w.ids.map((id) => report(r, id)?.shaftUnder), ids: w.ids }; };
+  const far = (a, b, i, dy = 0) => Math.hypot(a[i] - b[i], a[i + 1] - dy - b[i + 1], a[i + 2] - b[i + 2]), top = (Q) => Q.reduce((m, y, i) => (i % 3 === 1 ? Math.max(m, y) : m), -Infinity);
+  for (const [label, e] of [['spec', null], ['thin', THIN], ['tall', TALL]]) {
+    const on = await drawn([boots, pants], e), off = await drawn([boots, pants], e, (w) => setFitting(w.b, w.ids[0], { auto: false }));
+    assert.deepEqual([on.said[0], off.said[0]], [on.ids[1], undefined], label);
+    const [B, P] = on.S.cloth.map((x) => x.verts), was = (await drawn([boots], e)).S.cloth[0].verts, hem = Math.min(...P.filter((_, i) => i % 3 === 1));
+    assert.deepEqual(off.S.cloth[0].verts, was, `${label}: as made with its automatic fit off`);
+    let near = 0, wide = 0, foot = 0;
+    const offLeg = (Q, i) => Math.abs(nearest(on.S.skin, [Q[i], Q[i + 1], Q[i + 2]], 0.1).d);
+    for (let i = 0; i < was.length; i += 3) {
+      const up = was[i + 1] - hem;
+      if (up < 0.02) foot = Math.max(foot, far(B, was, i));
+      if (up > 0.12) { near = Math.max(near, offLeg(B, i)); wide = Math.max(wide, offLeg(was, i)); }
+    }
+    assert.equal(foot, 0, `${label}: what is seen of it is as made`);
+    // how far the trousers go out over it above the hem, against the same trousers without it (the boot raises her)
+    const alone = (await drawn([pants], e)).S.cloth[0].verts, out = (Q) => { const dy = top(Q) - top(alone); let m = 0; for (let i = 0; i < Q.length; i += 3) if (Q[i + 1] > hem + 0.12) m = Math.max(m, far(Q, alone, i, dy)); return m; };
+    const [a, b] = [out(off.S.cloth[1].verts), out(P)];
+    notes.push(`${label}: the shaft ${mm(wide)} → ${mm(near)} mm off the leg, the trousers out by ${mm(a)} → ${mm(b)}`);
+    assert.ok(near < 0.0065 && wide > 0.012, notes.at(-1));
+    assert.ok(b < a / 2, notes.at(-1));
+  }
+  // not a low shoe, and nothing under a skirt
+  for (const items of [[shoes, pants], [boots, kilt]]) { const a = await drawn(items, null), alone = await drawn(items.slice(0, 1), null); assert.equal(a.said[0], undefined); assert.deepEqual(a.S.cloth[0].verts, alone.S.cloth[0].verts); }
+  t.diagnostic(notes.join('; '));
+});
 
 test('cleared of what is under it, a mesh keeps its layers in order, takes its small solids along and keeps its own normals where it did not move (W57)', () => {
   const pos = tube(0.1).position, body = { count: pos.length / 3, pos, joints: { hips: [0, 0.1, 0], leftUpperArm: [0.3, 0.45, 0], leftLowerArm: [0.5, 0.45, 0], leftHand: [0.7, 0.45, 0], rightUpperArm: [-0.3, 0.45, 0], rightLowerArm: [-0.5, 0.45, 0], rightHand: [-0.7, 0.45, 0] } };
