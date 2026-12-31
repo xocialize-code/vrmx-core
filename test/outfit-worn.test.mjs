@@ -273,8 +273,10 @@ test('each kind that lies over other clothes is the same mesh whatever it is bui
   t.diagnostic(`${kinds.length} kinds over ${SETS.length} sets: the same vertices and triangles as alone`);
 });
 
-test('a tail made alone comes out over another outfit\'s skirt, on Spec and on four bodies; off again, it is as it was made', { skip: noSpec }, async (t) => {
-  const [tail] = await outfit(['cattail']), clothes = await outfit(['longsleeve', 'skirt']);
+// a tail that doesn't swing is pinned to the hips; the presets swing, on bones of their own
+const stiff = (id) => [id, { swing: 0 }];
+for (const [kind, recipe, asMade] of [['pinned', stiff('cattail'), 'pin'], ['that swings', 'cattail', 'recipe']]) test(`a tail ${kind}, made alone, comes out over another outfit's skirt, on Spec and on four bodies; off again, it is as it was made`, { skip: noSpec }, async (t) => {
+  const [tail] = await outfit([recipe]), clothes = await outfit(['longsleeve', 'skirt']);
   const notes = [];
   for (const [name, edits] of [['Spec', null], ...Object.entries(SHAPES)]) {
     const { b, ids } = await wearing([...clothes, tail], edits), r = await draw(b), meshes = worldMeshes(r.bytes);
@@ -282,11 +284,11 @@ test('a tail made alone comes out over another outfit\'s skirt, on Spec and on f
     assert.equal(x.n, 0, `${name}: ${x.n} of ${x.of} behind the cloth`);
     assert.equal(r.methods[ids[2]], 'recipe', name);
     assert.deepEqual(r.fit.items.find((q) => q.id === ids[2]).over, [ids[0], ids[1]], name);
-    assert.ok(!named(meshes, 'Cat_tail')[0].skinned, 'still pinned');
+    assert.equal(!!named(meshes, 'Cat_tail')[0].skinned, asMade !== 'pin', 'pinned or on its bones, as it was made');
     // as written (the automatic fit switched off for it): under the skirt
     await setFitting(b, ids[2], { auto: false });
     const asWritten = await draw(b), m2 = worldMeshes(asWritten.bytes), y = behind(named(m2, 'Cat_tail'), surfaces(m2, ['Long_sleeve', 'Skirt']), 0.3);
-    assert.equal(asWritten.methods[ids[2]], 'pin', name);
+    assert.equal(asWritten.methods[ids[2]], asMade === 'pin' ? 'pin' : 'bones', name);
     assert.ok(y.n > 40, `${name}: as written ${y.n} behind`);
     notes.push(`${name} ${y.n} of ${y.of} → ${x.n}`);
   }
@@ -298,7 +300,7 @@ test('a tail made alone comes out over another outfit\'s skirt, on Spec and on f
   await takeOff(b, ids[0]); await takeOff(b, ids[1]);
   const off = await draw(b), back = named(worldMeshes(off.bytes), 'Cat_tail')[0];
   assert.ok(same(back.pos, made.pos), 'off again: as made');
-  assert.equal(off.methods[ids[2]], 'pin');
+  assert.equal(off.methods[ids[2]], asMade);
   t.diagnostic(`a cat tail's vertices behind the cloth, as written → built over what is worn: ${notes.join('; ')}`);
 });
 
@@ -440,16 +442,16 @@ test('a jacket adjusted by hand is still built over what is worn, the adjustment
 });
 
 test('while a worn garment keeps no recipe, what could lie over it stays as it was made and says so, asked not to build over its mesh', { skip: noSpec }, async () => {
-  const whole = await outfit(['shirt', 'skirt', 'necktie', 'jacket', 'cattail']);
+  const whole = await outfit(['shirt', 'skirt', 'necktie', 'jacket', 'cattail', stiff('foxtail')]);
   const unread = [await bare(whole[0]), ...whole.slice(1)];
   assert.equal(await recipeOfItem(unread[0]), null);
   for (const edits of [null, SHAPES.heavy]) {
     const a = await draw((await wearing(whole, edits)).b), w = await wearing(unread, edits), r = await draw(w.b, { overMesh: false });
-    for (const name of ['Tie', 'Jacket', 'Cat_tail', 'Skirt']) sameWritten(written(r.bytes, name), written(a.bytes, name), name, 0);
+    for (const name of ['Tie', 'Jacket', 'Cat_tail', 'Fox_tail', 'Skirt']) sameWritten(written(r.bytes, name), written(a.bytes, name), name, 0);
     const of = (k) => r.fit.items.find((q) => q.id === w.ids[k]);
-    assert.deepEqual([2, 3, 4].map((k) => of(k).asMade), [HELD_BY_UNREAD, HELD_BY_UNREAD, HELD_BY_UNREAD]);
-    assert.deepEqual([1, 2, 3, 4].map((k) => of(k).over), [undefined, undefined, undefined, undefined]);
-    assert.deepEqual(w.ids.map((id) => r.methods[id]), ['spec-fit', 'recipe', 'recipe', 'recipe', 'pin']);
+    for (const k of [2, 3, 4, 5]) assert.equal(of(k).asMade, HELD_BY_UNREAD, k);
+    for (const k of [1, 2, 3, 4, 5]) assert.equal(of(k).over, undefined, k);
+    assert.deepEqual(w.ids.map((id) => r.methods[id]), ['spec-fit', 'recipe', 'recipe', 'recipe', 'recipe', 'pin']);
   }
   // an accessory made alone and worn with it: as it was made too (it was built over nothing it can read, and still
   // is: nothing held it from anything)
@@ -460,19 +462,19 @@ test('while a worn garment keeps no recipe, what could lie over it stays as it w
 });
 
 test('worn with what it was made with, every item is as written: on Spec nothing is built over anything', { skip: noSpec }, async () => {
-  const made = await outfit(['longsleeve', 'skirt', 'necktie', 'belt', 'foxtail', 'catears']);
+  const made = await outfit(['longsleeve', 'skirt', 'necktie', 'belt', 'foxtail', stiff('cattail'), 'catears']);
   const { b, ids } = await wearing(made), w = await wornPieces(b), merged = parseGlb(mergeWorn(spec(), w));
   const items = await Promise.all(w.items.map(async (x) => ({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) })));
   assert.deepEqual(wornApart(items), []);
   const opts = () => ({ spec: specContextFor(spec()), specModel: specModelFor(spec()), cache: new Map() });
   const r = fitWorn(merged.json, merged.bin, items, {}, opts());
-  assert.deepEqual(ids.map((id) => r.items.find((x) => x.id === id).method), ['recipe', 'recipe', 'recipe', 'recipe', 'pin', 'pin']);
+  assert.deepEqual(ids.map((id) => r.items.find((x) => x.id === id).method), ['recipe', 'recipe', 'recipe', 'recipe', 'recipe', 'pin', 'pin']);
   for (const [acc, e] of r.accessors) assert.ok(same(e.pos, readAccessor(merged.json, merged.bin, acc)), `accessor ${acc}: as written`);
   for (const x of r.items) assert.equal(x.recipe?.over, undefined, x.id);
   // the live view's question: on Spec's body, only what is built over other clothes than it was made over
   assert.equal(fitWorn(merged.json, merged.bin, items, {}, { ...opts(), moved: true }).accessors.size, 0);
   // with another outfit's tail: that one alone
-  const tail = (await outfit(['cattail']))[0], mixed = await wearing([...made.slice(0, 4), tail]), w2 = await wornPieces(mixed.b), m2 = parseGlb(mergeWorn(spec(), w2));
+  const tail = (await outfit([stiff('cattail')]))[0], mixed = await wearing([...made.slice(0, 4), tail]), w2 = await wornPieces(mixed.b), m2 = parseGlb(mergeWorn(spec(), w2));
   const items2 = await Promise.all(w2.items.map(async (x) => ({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) })));
   const r2 = fitWorn(m2.json, m2.bin, items2, {}, { ...opts(), moved: true });
   assert.deepEqual([...new Set([...r2.accessors.values()].map((e) => e.item))], [mixed.ids[4]]);
@@ -480,8 +482,8 @@ test('worn with what it was made with, every item is as written: on Spec nothing
   assert.ok([...r2.accessors.values()].every((e) => !e.skin), 'a pinned mesh takes no weights');
 });
 
-test('where it cannot be built over what is worn, it stays as written and says why', { skip: noSpec }, async () => {
-  const tail = (await outfit(['cattail']))[0], clothes = await outfit(['longsleeve', 'skirt']);
+for (const [kind, recipe, method] of [['pinned', stiff('cattail'), 'pin'], ['that swings', 'cattail', 'bones']]) test(`where a tail ${kind} cannot be built over what is worn, it stays as written and says why`, { skip: noSpec }, async () => {
+  const tail = (await outfit([recipe]))[0], clothes = await outfit(['longsleeve', 'skirt']);
   const { b, ids } = await wearing([...clothes, tail]), w = await wornPieces(b), merged = parseGlb(mergeWorn(spec(), w));
   const read = async (change = (x) => x) => Promise.all(w.items.map(async (x) => change({ id: x.id, manifest: x.item.manifest, fitting: null, recipe: await recipeOfItem(x.item) })));
   const fit = (items, opts = {}) => fitWorn(merged.json, merged.bin, items, {}, { spec: specContextFor(spec()), specModel: specModelFor(spec()), cache: new Map(), ...opts });
@@ -489,17 +491,17 @@ test('where it cannot be built over what is worn, it stays as written and says w
   assert.equal(of(fit(await read())).method, 'recipe');
   // its recipe is not what its model is (FITTING.md §5.8 rule 2)
   const odd = of(fit(await read((it) => (it.id === ids[2] ? { ...it, recipe: { ...it.recipe, recipe: { ...it.recipe.recipe, values: { ...it.recipe.recipe.values, length: 0.2 } } } } : it))));
-  assert.deepEqual([odd.method, odd.recipeRefused, odd.fitted], ['pin', 'its model is not what its recipe builds on Spec', undefined]);
+  assert.deepEqual([odd.method, odd.recipeRefused, odd.fitted], [method, 'its model is not what its recipe builds on Spec', undefined]);
   // no Spec model to build on; the character switched the fit off; adjusted by hand
-  assert.equal(of(fit(await read(), { specModel: null })).method, 'pin');
+  assert.equal(of(fit(await read(), { specModel: null })).method, method);
   for (const fitting of [{ auto: false }, { adjust: { offset: [0, 0, 0.01] } }]) {
     const r = fit(await read((it) => (it.id === ids[2] ? { ...it, fitting } : it)));
-    assert.deepEqual([of(r).method, [...r.accessors.values()].some((e) => e.item === ids[2])], ['pin', false], JSON.stringify(fitting));
+    assert.deepEqual([of(r).method, [...r.accessors.values()].some((e) => e.item === ids[2])], [method, false], JSON.stringify(fitting));
   }
 });
 
 test('a pinned mesh takes its bone\'s size in avatar.vrm: where the bone\'s own move puts it, on five bodies with shoes that lift', { skip: noSpec }, async (t) => {
-  const made = await outfit(['catears', 'glasses', 'foxtail', 'boots']), clothes = await outfit(['longsleeve', 'skirt']), tail = (await outfit(['cattail']))[0];
+  const made = await outfit(['catears', 'glasses', stiff('foxtail'), 'boots']), clothes = await outfit(['longsleeve', 'skirt']), tail = (await outfit([stiff('cattail')]))[0];
   const plain = worldMeshes((await draw((await wearing(made.slice(0, 3))).b)).bytes);
   const notes = [];
   for (const [name, edits] of [...Object.entries(SHAPES), ['bigHead', { 'body.headSize': 1, 'body.headWidth': 1 }]]) {
