@@ -43,6 +43,9 @@ import { layerOf, layerOfRecipe } from '../outfit/families.js';
 export { SPEC_FIT_SLOTS };
 // when two worn items share a layer number, the slot says which is beneath (SPEC-QUESTIONS #53)
 // (underwear and swimwear first, then legwear, FITTING.md §5.5, D51c, D48d: what is worn over them is fitted after)
+/** The order garments are fitted in, from the skin outwards (FITTING.md §5.5): [the slot's place, layer, when it was put on]. manifest: the item's; k: its place among what is worn. */
+export const fitRank = (manifest, k) => [SLOT_RANK[manifest.slot] ?? 2, Number.isFinite(manifest.layer) ? manifest.layer : 0, k];
+export const byRank = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 const SLOT_RANK = { inner: -2, legwear: -1, socks: 0, gloves: 0, bottoms: 1, onepiece: 1, shoes: 1, tops: 2, outer: 3, accessory: 4, hair: 5 };
 
 /**
@@ -434,8 +437,7 @@ export function fitWorn(json, bin, items, edits = {}, { spec, cache = new Map(),
   const recipes = specModel && asked.some((it) => it.recipe || laid(it)) ? recipeContext(specModel, json, sk, cache, plan) : null;
   if (recipes?.ok && overMesh) recipes.meshes = wornMeshes(items, json, bin, sk, out, recipes.body);
   if (checks || verdict || asked.some((it) => !(recipes?.ok && it.recipe) && !again(it))) measure();
-  const order = asked.map((it, k) => ({ it, k, rank: [SLOT_RANK[it.manifest.slot] ?? 2, Number.isFinite(it.manifest.layer) ? it.manifest.layer : 0, k] }))
-    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
+  const order = asked.map((it, k) => ({ it, k, rank: fitRank(it.manifest, k) })).sort((a, b) => byRank(a.rank, b.rank));
   const done = []; // fitted inner garments: { rank, src surface, tgt surface }
   for (const { it, rank } of overMesh ? afterMeshes(order, plan) : order) {
     const rec = { id: it.id, method: 'spec-fit' };

@@ -71,8 +71,8 @@ test('skin that looks at cloth left out goes with it, near an opening too, where
 });
 
 test('in a drawn character: a jacket over a long sleeve, triangles of the lower one left out at her shoulders, nothing else touched', { skip: noSpec }, async (t) => {
-  const b = createBundle({ avatar: SPEC }), ids = [];
-  for (const { bytes } of await outfitItems(SPEC, [newRecipe('longsleeve'), newRecipe('jacket')], { meta: { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' } })) { const { id } = await addItem(b, bytes); await putOn(b, id); ids.push(id); }
+  const b = createBundle({ avatar: SPEC }), ids = [], made = [];
+  for (const { bytes } of await outfitItems(SPEC, [newRecipe('longsleeve'), newRecipe('jacket')], { meta: { authors: ['Test'], licenseUrl: 'https://vrm.dev/licenses/1.0/' } })) { const { id } = await addItem(b, bytes); await putOn(b, id); ids.push(id); made.push(bytes); }
   const off = await drawAvatar(b, { spec: SPEC, hideSkin: false }), on = await drawAvatar(b, { spec: SPEC }), A = parseGlb(off.bytes), B = parseGlb(on.bytes);
   const tris = (g, id) => { const mats = on.hidden.items.find((i) => i.id === id).materials; return g.json.meshes.flatMap((m) => m.primitives).filter((p) => mats.includes(p.material)).reduce((n, p) => n + g.json.accessors[p.indices].count / 3, 0); };
   const [low, top] = on.hidden.items.map((i) => i.id); t.diagnostic(`${JSON.stringify(on.hidden.cloth)} of ${tris(A, low)}, ${Math.round(on.hidden.ms.cloth)} ms`);
@@ -84,6 +84,9 @@ test('in a drawn character: a jacket over a long sleeve, triangles of the lower 
   assert.ok(record(low).length); for (const r of record(low)) { assert.deepEqual(r.by, [top]); assert.match(r.of, /^[0-9a-f]{64}$/); } assert.deepEqual(record(top), []);
   assert.deepEqual((await drawAvatar(b, { spec: SPEC, hideSkin: false })).hidden, null);
   assert.ok(same(on.bytes, (await drawAvatar(b, { spec: SPEC })).bytes), 'drawn twice, the same bytes');
+  // which is over which doesn't go by what was put on first: the slots say it, as where they are fitted
+  const c = createBundle({ avatar: SPEC }); for (const bytes of [...made].reverse()) await putOn(c, (await addItem(c, bytes)).id);
+  const other = (await drawAvatar(c, { spec: SPEC })).hidden; assert.deepEqual(other.items.map((i) => i.id), [top, low]); assert.deepEqual(other.cloth, on.hidden.cloth);
   await redrawAvatar(b, { spec: SPEC }); assert.deepEqual(codes(await checkBundle(await writeBundle(b))), []);
   const lines = armsOf(parseGlb(SPEC).json); assert.equal(lines.length, 4); assert.ok(lines.every(([p, q]) => Math.abs(q[0]) > Math.abs(p[0]) + 0.1)); assert.deepEqual(armsOf({ nodes: [] }), []);
 });

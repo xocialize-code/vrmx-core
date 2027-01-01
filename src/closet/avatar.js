@@ -13,6 +13,7 @@ import { mergeItemModel } from '../edit/merge.js';
 import { closetOf, itemOf } from './ops.js';
 import { prepareItemModel, methodFor, rebuilds, settles } from './fit.js';
 import { fitMerged, specContextFor, specModelFor, recipeRig } from '../fit/index.js';
+import { fitRank, byRank } from '../fit/worn.js';
 import { recipeOfItem } from '../outfit/item.js';
 import { effectiveMeta } from '../character/details.js';
 import { statesOf } from '../states/index.js';
@@ -170,7 +171,9 @@ export async function drawAvatar(bundle, { spec, meta, fitCache, fitWeights = tr
   let bytes = r.bytes, hidden = null;
   if (hideSkin && w.items.length) {
     const items = w.items.map((x, i) => ({ id: x.id, materials: r.itemMaterials?.[i] || [], hideSkin: x.item.manifest.fit?.hideSkin !== false }));
-    const h = hideSkinUnder(bytes, items, { of });
+    // which garment lies over which: as they are fitted (FITTING.md §5.5), whatever was put on first
+    const worn = w.items.map((x, i) => [x.id, fitRank(x.item.manifest, i)]).sort((a, b) => byRank(a[1], b[1])).map(([id]) => id);
+    const h = hideSkinUnder(bytes, items, { of, worn });
     bytes = h.bytes;
     hidden = h.report;
   }
