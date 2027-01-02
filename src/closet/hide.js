@@ -36,6 +36,8 @@
 //     its pocket as she moved. Two kinds count all the same: cloth that swings, since what lies beneath it then doesn't always, and
 //     edges within `bared` of a place where she is bare. A collar that is turned down has no edge where one looks in, at its
 //     fold, and it shifts as her arms hang: without the band beside it a sliver of her neck was gone, seen from above.
+//     Cloth may all but touch the edge, as a shirt does under a pocket's strip: what lies within EDGE of it counts unless it is among
+//     the triangles round the edge.
 //   - Covered skin that can be SEEN past an opening stays (within `sight` of an open edge): a hood or a collar stands
 //     off the neck, and the ray along the skin's normal meets it all the same. Until 2026-12-26 that strip was left
 //     out, and one saw through the neck beside a hood. Asked with depth pictures from 36 sides, `grid` to a cell;
@@ -68,7 +70,8 @@
 //     short, that skin stayed, since its cloth lies less than `sight` from the cuff: in front of a blouse's puffed sleeves a spot of
 //     up to 17 cm² showed with every step until 2026-12-29. So her shoulders and arms are turned as they are when she stands,
 //     walks and runs (`HANGING`), and skin that is seen in front of cloth there goes, however near bare skin. Only round her
-//     shoulders, and only if cloth lies over it with her arms out, both away from openings (`away`, `cuff`). An edge that lies
+//     shoulders (`HANG.shoulder`, a little farther than above: on a broad chest it comes out 15 to 15.5 cm from the joint), and only
+//     if cloth lies over it with her arms out, both away from openings (`away`, `cuff`). An edge that lies
 //     on another garment is no opening here: past a corset's upper edge the blouse goes on (`lies`).
 //     Smaller distances for everybody were tried first. They cured the blouse as well, but with raised arms one looked into a
 //     T-shirt's sleeves at up to 8 cm² of skin that wasn't there.
@@ -101,8 +104,8 @@ export const UNDER = Object.freeze({ shoulder: 0.17, arm: 0.12, reach: 0.12, sig
  * a skirt that ends above the coat's hem.
  */
 export const COAT = Object.freeze({ long: 0.18, skirt: 0.13, between: 0.02, hem: 0.04, front: 0.05, open: 0.2, ups: Object.freeze([-0.3, 0.3, 0.8]), near: 0.02, far: 0.25, poke: 0.006, inside: 0.03 });
-/** Skin that comes out as her arms hang (above), in metres: away: how far from an opening it lies at least, cuff: how far the cloth over it does; behind: how far behind it the cloth is at most that it has come through; rim: what goes with it all round; near: how far from her shoulders the clothes and her body are looked at; lies: how close beneath a garment's edge another one's cloth is at most for that edge to be no opening; grid: a cell of the pictures. */
-export const HANG = Object.freeze({ away: 0.07, cuff: 0.05, behind: 0.02, rim: 0.006, near: 0.4, lies: 0.03, grid: 0.003 });
+/** Skin that comes out as her arms hang (above), in metres: shoulder: how far from the joint it is looked for (on a broad chest it comes out a little past `HIDE.shoulder`); away: how far from an opening it lies at least, cuff: how far the cloth over it does; behind: how far behind it the cloth is at most that it has come through; rim: what goes with it all round; near: how far from her shoulders the clothes and her body are looked at; lies: how close beneath a garment's edge another one's cloth is at most for that edge to be no opening; grid: a cell of the pictures. */
+export const HANG = Object.freeze({ shoulder: 0.17, away: 0.07, cuff: 0.05, behind: 0.02, rim: 0.006, near: 0.4, lies: 0.03, grid: 0.003 });
 /**
  * How her arms hang and swing, measured on the idle, walk and run in assets/motions: where the shoulder's bone points and the tangent of
  * half the angle it is turned by about itself, then the same for the upper arm, both from straight out along +X. The other side mirrors it.
@@ -382,8 +385,8 @@ export function garmentsOf(json, bin, items, W = worldMatrices(json)) {
 // over a waistband folds back too, but hardly ever as flat. Until 2026-12-27 every seam of two fabrics counted as an
 // opening, and the skin kept beside it came through next to a bib when she danced.
 // Nor is an edge an opening that lies under another garment (g.under, underCloth's). goesOn: (garment, a, b, c) → whether
-// an edge is none for another reason, given its two points and the third of its triangle. own: (garment, x, y, z) → whether the
-// garment goes on at this place, beneath or over it: then that bit of an edge is none, unless the cloth swings or bare says, of
+// an edge is none for another reason, given its two points and the third of its triangle. own: (garment, x, y, z, a, b) → whether the
+// garment goes on at this place past its edge from a to b, beneath or over it: then that bit of an edge is none, unless the cloth swings or bare says, of
 // (x, y, z), that she is bare near it. lying: an array that takes the points left out for that, three numbers each.
 const FOLD = 0.995;
 const STEP = 0.002; // an open edge is a row of points this far apart
@@ -413,7 +416,7 @@ function openEdges(garments, cell, goesOn = null, { own = null, bare = null, lyi
     const { g: { pos }, a, b } = r, ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2], bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
     const steps = Math.max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / STEP));
     const asks = own && !(r.g.loose && (r.g.loose[a] || r.g.loose[b])), v = asks && side(r);
-    for (let k = 0; k <= steps; k++) { const x = ax + (bx - ax) * k / steps, y = ay + (by - ay) * k / steps, z = az + (bz - az) * k / steps; (asks && !bare?.(x, y, z) && PAST.some((d) => own(r.g, x - d * v[0], y - d * v[1], z - d * v[2])) ? lying ?? [] : pts).push(x, y, z); }
+    for (let k = 0; k <= steps; k++) { const x = ax + (bx - ax) * k / steps, y = ay + (by - ay) * k / steps, z = az + (bz - az) * k / steps; (asks && !bare?.(x, y, z) && PAST.some((d) => own(r.g, x - d * v[0], y - d * v[1], z - d * v[2], a, b)) ? lying ?? [] : pts).push(x, y, z); }
   }
   return { count: pts.length / 3, near: pointGrid(pts, cell) };
 }
@@ -895,13 +898,32 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
     const near = pointGrid(bare, bared);
     return (x, y, z) => near(x, y, z, bared);
   };
-  const onItsOwn = (g, x, y, z) => {
+  // is the cloth that a ray meets there this garment's, and such that hides what is behind it?
+  const goesOnAt = (g, tri, from, to, t) => {
+    const o = live[owner[tri]], i = local[tri] * 3;
+    return o.id === g.id && !o.refuse && o.alphaMode !== 'BLEND' && !(o.loose && (o.loose[o.idx[i]] || o.loose[o.idx[i + 1]] || o.loose[o.idx[i + 2]])) && solidAt(o, local[tri], from[0] + to[0] * t, from[1] + to[1] * t, from[2] + to[2] * t);
+  };
+  // the triangles round an edge, from its two points on: those that touch it, and those that touch these
+  const meeting = new Map(), roundEdge = (g, a, b) => {
+    const spot = (v) => `${Math.round(V[v * 3] * 1e4)},${Math.round(V[v * 3 + 1] * 1e4)},${Math.round(V[v * 3 + 2] * 1e4)}`;
+    let of = meeting.get(g.id); if (!of) { meeting.set(g.id, of = new Map()); for (let t = 0; t < owner.length; t++) if (live[owner[t]].id === g.id) for (let k = 0; k < 3; k++) { const s = spot(T[t * 3 + k]), l = of.get(s); if (l) l.push(t); else of.set(s, [t]); } }
+    const first = [a, b].map((v) => `${Math.round(g.pos[v * 3] * 1e4)},${Math.round(g.pos[v * 3 + 1] * 1e4)},${Math.round(g.pos[v * 3 + 2] * 1e4)}`), out = new Set();
+    for (const s of first) for (const t of of.get(s) ?? []) for (let k = 0; k < 3; k++) for (const u of of.get(spot(T[t * 3 + k]))) out.add(u);
+    return out;
+  };
+  const onItsOwn = (g, x, y, z, a, b) => {
     let q = null, d = Math.max(sight, margin); const e = [x, y, z]; for (const s of skin) { const r = nearest(s, e, d); if (r) { const l = hypot(x - r.q[0], y - r.q[1], z - r.q[2]); if (l < d) { d = l; q = r.q; } } }
     if (!q || d < 1e-4) return false;
     const to = e.map((v, k) => (v - q[k]) / d);
     for (const [from, far] of [[q.map((v, k) => v - to[k] * poke), d + poke - EDGE], [e.map((v, k) => v + to[k] * EDGE), lies]]) { // (from a little beneath the skin, which may have come out through that cloth)
-      const h = far > 0 && rayTriangle(surf, from, to, far), o = h && live[owner[h.tri]], i = h && local[h.tri] * 3;
-      if (h && o.id === g.id && !o.refuse && o.alphaMode !== 'BLEND' && !(o.loose && (o.loose[o.idx[i]] || o.loose[o.idx[i + 1]] || o.loose[o.idx[i + 2]])) && solidAt(o, local[h.tri], from[0] + to[0] * h.t, from[1] + to[1] * h.t, from[2] + to[2] * h.t)) return true;
+      const h = far > 0 && rayTriangle(surf, from, to, far);
+      if (h && goesOnAt(g, h.tri, from, to, h.t)) return true;
+    }
+    // and cloth that all but touches the edge, such as the front of a shirt under a pocket's strip: it mustn't be the edge's own, two triangles deep
+    for (let at = -EDGE, k = 0, mine = null; k < 4 && at < EDGE; k++) {
+      const from = e.map((v, c) => v + to[c] * at), h = rayTriangle(surf, from, to, EDGE - at); if (!h) break;
+      if (goesOnAt(g, h.tri, from, to, h.t) && !(mine ??= roundEdge(g, a, b)).has(h.tri)) return true;
+      at += h.t + 1e-5;
     }
     return false;
   };
@@ -966,8 +988,9 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
       const r = nearest(surf, o, near);
       if (r && !edges.near(r.q[0], r.q[1], r.q[2], margin)) { why.pokingNear++; tri = r.tri; px = r.q[0]; py = r.q[1]; pz = r.q[2]; }
     }
-    if (tri < 0 && open && shoulders.some((j) => hypot(x - j[0], y - j[1], z - j[2]) < shoulder)) { // in front of the armpit: cloth farther off
-      const far = beneath(d) ?? (open.near(x, y, z, sight) ? null : clothAway(d) ?? (tilt > 0 ? around() : null));
+    const joint = tri < 0 && open ? shoulders.reduce((m, j) => Math.min(m, hypot(x - j[0], y - j[1], z - j[2])), Infinity) : Infinity;
+    if (joint < (hanging ? Math.max(shoulder, HANG.shoulder) : shoulder)) { // in front of the armpit: cloth farther off
+      const far = joint >= shoulder ? null : beneath(d) ?? (open.near(x, y, z, sight) ? null : clothAway(d) ?? (tilt > 0 ? around() : null));
       if (!far && hanging && !mouths.near(x, y, z, away)) {
         const r = rayTriangle(surf, o, d, reach), g = r && live[owner[r.tri]];
         if (g && !g.refuse && g.alphaMode !== 'BLEND' && !mouths.near(x + d[0] * r.t, y + d[1] * r.t, z + d[2] * r.t, cuff)) perhaps = owner[r.tri] + 1;
@@ -1074,7 +1097,7 @@ export function coverage(maps, garments, { out = HIDE.out, reach = HIDE.reach, s
       if (!M.borne) return;
       for (let k = 0; k < M.w * M.h; k++) {
         const g = covered[mi][k] || maybe[mi][k], x = M.pos[k * 3], y = M.pos[k * 3 + 1], z = M.pos[k * 3 + 2];
-        if (!g || hidden[mi][k] || M.extra.has(k) || !shoulders.some((j) => hypot(x - j[0], y - j[1], z - j[2]) < shoulder) || mouths.near(x, y, z, away)) continue;
+        if (!g || hidden[mi][k] || M.extra.has(k) || !shoulders.some((j) => hypot(x - j[0], y - j[1], z - j[2]) < Math.max(shoulder, HANG.shoulder)) || mouths.near(x, y, z, away)) continue;
         P.push(x, y, z); borne.push(M.borne[k * 2], M.borne[k * 2 + 1]); who.push([mi, k, g]);
       }
     });

@@ -2,7 +2,7 @@
 // with her arms out, too near a short sleeve's cuff for the other rules, and stands in front of the cloth as she walks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverage, positionMap, comesOut, hangingOf, HANG, HANGING } from '../src/closet/hide.js';
+import { coverage, positionMap, comesOut, hangingOf, HANG, HANGING, HIDE } from '../src/closet/hide.js';
 import { hypot } from '../src/math.js';
 
 // shoulders at 10 cm from the middle, arms from 15 cm on; `carried`: 1 for what the arm carries, 0 for what stays with the body
@@ -43,6 +43,9 @@ test('that skin is hidden, though it lies too near an opening for the other rule
   const low = sheet([0.19, 1.15, 0.1], [0.16, 0, 0], [0, 0, -0.2], 1), waist = sheet([-0.15, 0.8, 0.1], [0.3, 0, 0], [0, 0.1, 0], 0), cloth = [wall, low, waist], was = hides(cloth), now = hides(cloth, { hanging: HANGS });
   assert.ok(now.n > was.n + 500, `${was.n} → ${now.n} texels`);
   assert.ok(now.why.hangsOut > 0);
+  // on a broad chest it comes out a little farther from the joint than the other rules look (2027-01-01): with the joint 2.5 cm higher the lowest of it does
+  const high = shoulders.map(([x, y, z]) => [x, y + 0.025, z]), gone = new Set(hides(cloth, { shoulders: high }).xs.map(String)), far = hides(cloth, { hanging: HANGS, shoulders: high }).xs.filter((q) => !gone.has(String(q))).reduce((m, [y, z]) => Math.max(m, hypot(0.04, y - 1.225, z)), 0);
+  assert.ok(far > HIDE.shoulder + 0.005 && far < HANG.shoulder + HANG.rim, `as far as ${(100 * far).toFixed(1)} cm`);
   // the wall alone swings away and nothing comes out; without her arms nothing is asked; far from her shoulders neither
   assert.equal(hides([wall, waist], { hanging: HANGS }).n, hides([wall, waist]).n);
   assert.equal(hides(cloth, { hanging: HANGS, shoulders: [] }).n, hides(cloth, { shoulders: [] }).n);

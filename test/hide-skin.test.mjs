@@ -52,15 +52,16 @@ function hiddenPoints(off, on, re) {
   return out;
 }
 
-test('the fixture top at Bust +1 hides what the trial measured, and along its seams: 24.8 % of the body skin, none of the face (D37)', { skip: noSpec }, async (t) => {
+test('the fixture top at Bust +1 hides what the trial measured, and along its seams: 25.5 % of the body skin, none of the face (D37)', { skip: noSpec }, async (t) => {
   const { b, ids } = await wearing([TOP], { 'body.bustSize': 1 });
   const off = await drawAvatar(b, { spec: SPEC, hideSkin: false });
   const r = await drawAvatar(b, { spec: SPEC });
   const { json } = parseGlb(r.bytes);
   const body = imageBy(r.hidden, BODY, json), face = imageBy(r.hidden, FACE, json);
   t.diagnostic(`body ${body.hidden} texels (${body.share} %), ${Math.round(r.hidden.ms.total)} ms (${Object.entries(r.hidden.ms).map(([k, v]) => `${k} ${Math.round(v)}`).join(', ')}); file ${off.bytes.length} → ${r.bytes.length} bytes`);
-  // 23.9 in the trial, and until 2027-01-01: the points along its seams are a little apart, and each seam counted as two open edges
-  assert.ok(Math.abs(body.share - 24.84) < 0.3, `body ${body.share} %`);
+  // 23.9 in the trial, and until 2027-01-01: the points along its seams are a little apart, and each seam counted as two open edges. 24.8 while cloth within a
+  // millimetre of an edge passed for the edge's own: the seams down her back and round the armholes still did
+  assert.ok(Math.abs(body.share - 25.52) < 0.3, `body ${body.share} %`);
   assert.equal(face.hidden, 0);
   assert.equal(r.hidden.shared, 0, 'Spec\'s skin UVs show each texel one place of the body');
   assert.deepEqual(r.hidden.by, { [ids[0]]: body.hidden });
@@ -294,6 +295,8 @@ test('an edge that lies on its own garment is no opening: a pocket on a front, a
   const hides = (...cloth) => { const { hidden } = coverage([map], cloth, { parts: [leg] }), at = []; for (let k = 0; k < hidden[0].length; k++) if (hidden[0][k] && map.inside[k] === 1) at.push(k); return at; }, top = (at) => at.reduce((m, k) => Math.max(m, map.pos[k * 3 + 1]), -Infinity);
   const tube = fabric(part(0.054, -0.1, 20)), plain = hides(tube), pocket = (more, at) => fabric(part(0.056, -0.04, 6, -0.6, 0.6, at), more); assert.ok(plain.length > 1000);
   assert.deepEqual(hides(tube, pocket()), plain, 'a pocket'); assert.deepEqual(hides(tube, pocket({ material: 2 }, { flip: true })), plain, 'in another fabric, facing in');
+  // a strip of a pocket that all but touches the front (until 2027-01-01 cloth within a millimetre was taken for the edge's own), or that dips into it
+  for (const r of [0.0545, 0.0537]) assert.deepEqual(hides(tube, fabric(part(r, -0.04, 2, -0.6, 0.6))), plain, `a strip ${(1000 * r - 54).toFixed(1)} mm off`);
   // what one of the two can do without the other keeps its band: another garment's edge, and cloth that swings
   assert.ok(hides(tube, pocket({ id: 'c-2' })).length < plain.length - 50); const p = pocket(); assert.ok(hides(tube, { ...p, loose: new Uint8Array(p.pos.length / 3).fill(1) }).length < plain.length - 50);
   // a patch that reaches over the hem is an opening there
