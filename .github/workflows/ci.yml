@@ -17,7 +17,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # GitHub's runners come at two speeds, 1.5 times apart. On a slow one the tests took 18 minutes at the end of
+    # December 2026 and 25 on 2027-01-02, when a check was stopped at the old limit of 25 with no test failed.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: vrmx-core
